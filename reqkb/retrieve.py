@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from functools import lru_cache
 
 from .graph import Node, build_graph, file_scores, pagerank, reverse_edges
 from .parse import FileInfo
@@ -29,6 +30,7 @@ STOPWORDS = {
 }
 
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_IDENTIFIER_PART_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
 _QUALIFIED_REF_RE = re.compile(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)(?:\(\))?")
 _SQL_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)([^\n]*?)(?<!`)\1(?!`)")
@@ -96,6 +98,19 @@ def split_markdown_sections(lines: list[str]) -> list[dict]:
     return sections
 
 
+def _identifier_tokens(identifier: str) -> tuple[str, ...]:
+    tokens = []
+    for part in identifier.split("_"):
+        for piece in _IDENTIFIER_PART_RE.findall(part):
+            token = piece.lower()
+            if len(token) >= 2 and token not in STOPWORDS:
+                tokens.append(token)
+    return tuple(tokens)
+
+
+_cached_identifier_tokens = lru_cache(maxsize=8192)(_identifier_tokens)
+
+
 def tokenize(text: str) -> list[str]:
     """Split identifiers on underscores and camelCase humps.
 
@@ -108,12 +123,9 @@ def tokenize(text: str) -> list[str]:
     """
     out: list[str] = []
     for raw in _TOKEN_RE.findall(text):
-        parts = re.split(r"_", raw)
-        for part in parts:
-            for piece in re.findall(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+", part):
-                token = piece.lower()
-                if len(token) >= 2 and token not in STOPWORDS:
-                    out.append(token)
+        # Reuse ordinary identifier splits without retaining long source blobs.
+        split = _cached_identifier_tokens if len(raw) <= 128 else _identifier_tokens
+        out.extend(split(raw))
     for run in _CJK_RE.findall(text):
         for ch in run:
             out.append("zh_" + ch)
