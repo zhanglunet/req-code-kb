@@ -11,7 +11,9 @@ dependency-free and small.
 from __future__ import annotations
 
 import ast
+import errno
 import os
+import stat
 from collections.abc import Iterable
 
 from .treesitter import EXTENSIONS, load_language, parse_code
@@ -21,6 +23,7 @@ SKIP_DIRS = {
     ".tox", "build", "dist", ".eggs", "egg-info",
 }
 MAX_MD_BYTES = 200_000
+_UNRESOLVABLE_PATH_ERRORS = {errno.ENOENT, errno.ELOOP, errno.ENOTDIR}
 SOURCE_LANGUAGES = {
     ext: name for name, extensions in EXTENSIONS.items() for ext in extensions
 }
@@ -44,12 +47,30 @@ def iter_source_files(root: str, *, languages: Iterable[str] = (),
             markdown = name.endswith(".md")
             if language == "javascript" and os.path.splitext(name)[0].endswith(".min"):
                 continue
-            if not markdown and language not in enabled:
-                if language is not None and skipped_languages is not None:
-                    skipped_languages[language] = skipped_languages.get(language, 0) + 1
+            if not markdown and language is None:
                 continue
+            disabled = language is not None and language not in enabled
             full = os.path.join(dirpath, name)
-            if markdown and os.path.getsize(full) > MAX_MD_BYTES:
+            try:
+                source_stat = os.stat(full)
+            except PermissionError:
+                if not disabled:
+                    raise
+                # An opt-out should not require access to the file target.
+                source_stat = None
+            except OSError as exc:
+                if exc.errno not in _UNRESOLVABLE_PATH_ERRORS:
+                    raise
+                # Extracted archives can contain unusable file links.
+                continue
+            if source_stat is not None:
+                if not stat.S_ISREG(source_stat.st_mode):
+                    continue
+                if markdown and source_stat.st_size > MAX_MD_BYTES:
+                    continue
+            if disabled:
+                if skipped_languages is not None:
+                    skipped_languages[language] = skipped_languages.get(language, 0) + 1
                 continue
             out.append((os.path.relpath(full, root), full))
     return sorted(out)
@@ -203,5 +224,10 @@ def parse_repo(root: str, *, languages: Iterable[str] = (),
     files: dict[str, FileInfo] = {}
     for rel, full in iter_source_files(root, languages=languages,
                                        skipped_languages=skipped_languages):
-        files[rel] = parse_file(rel, full)
+        try:
+            files[rel] = parse_file(rel, full)
+        except OSError as exc:
+            # A scanned file or link target can change before opening it.
+            if exc.filename != full or exc.errno not in _UNRESOLVABLE_PATH_ERRORS:
+                raise
     return files
