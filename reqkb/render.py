@@ -139,6 +139,116 @@ def _node_id(path: str, qualname: str) -> str:
     return "".join(ch if ch.isalnum() else "_" for ch in path + "__" + qualname)
 
 
+def manifest_shared_map(index: dict, req_id: str) -> dict[str, list[str]]:
+    """File -> other requirement ids whose context also holds it.
+
+    Derived from kb/index.json after update_index, so a manifest
+    reflects the sharing known at build time; rebuilding a page
+    refreshes its list.
+    """
+    own = set(index.get(req_id, {}).get("files", []))
+    shared: dict[str, list[str]] = {}
+    for other_id, other in index.items():
+        if other_id == req_id:
+            continue
+        for path in other.get("files", []):
+            if path in own:
+                shared.setdefault(path, []).append(other_id)
+    return {path: sorted(ids) for path, ids in shared.items()}
+
+
+def render_manifest(ctx: Context, source_sha: str,
+                    shared_map: dict[str, list[str]],
+                    generated_at: str) -> str:
+    """Machine-readable context manifest (issue #27), JSONL.
+
+    One JSON object per line: a meta record, then one record per
+    file in the same order as the knowledge page's table (walk
+    score descending). `reason` states how the file actually
+    entered the context: "doc" when a Markdown h2 section is what
+    made it score (issue #12), otherwise its hop distance from a
+    seed. Neighbours also carry `via`, the symbol whose edge first
+    reached them. Field order is fixed; the only field that varies
+    between identical builds is `generated_at`.
+    """
+    meta = {
+        "type": "meta",
+        "req_id": ctx.req_id,
+        "generated_at": generated_at,
+        "source_sha": source_sha,
+        "budget_tokens": ctx.budget,
+        "total_tokens": ctx.total_tokens,
+        "file_count": len(ctx.files),
+        "tool": "reqkb",
+    }
+    lines = [json.dumps(meta, ensure_ascii=False, separators=(",", ":"))]
+    for entry in ctx.files:
+        path = entry["path"]
+        sec = entry.get("section")
+        if sec is not None:
+            reason = "doc"
+        else:
+            reason = {0: "seed", 1: "neighbor-1hop",
+                      2: "neighbor-2hop"}.get(entry["hop"], "seed")
+        record = {
+            "type": "file",
+            "path": path,
+            "tokens": entry["tokens"],
+            "reason": reason,
+            "hop": entry["hop"],
+            "score": entry["score"],
+        }
+        via = ctx.via.get(path)
+        if via is not None:
+            record["via"] = via
+        if sec is not None:
+            record["anchor"] = sec["title_path"]
+            record["lines"] = f"L{sec['start_line']}-L{sec['end_line']}"
+        record["shared_with"] = shared_map.get(path, [])
+        lines.append(json.dumps(record, ensure_ascii=False,
+                                separators=(",", ":")))
+    return "\n".join(lines) + "\n"
+
+
+def refresh_manifest_shared(kb_dir: str, index: dict,
+                            current_req_id: str) -> None:
+    """Keep sibling manifests' shared_with in sync with the index.
+
+    A manifest written before a sibling requirement existed cannot
+    know about the sharing yet -- the same reason update_index
+    back-fills both sides of index.json. After a build, rewrite
+    each sibling manifest's shared_with from the fresh index,
+    preserving its meta record (generated_at/source_sha) verbatim.
+    Unreadable or malformed siblings are left alone.
+    """
+    req_dir = os.path.join(kb_dir, "requirements")
+    for other_id in index:
+        if other_id == current_req_id:
+            continue
+        path = os.path.join(req_dir, f"{other_id}.jsonl")
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                records = [json.loads(line) for line in fh if line.strip()]
+        except (OSError, ValueError):
+            continue
+        shared_map = manifest_shared_map(index, other_id)
+        changed = False
+        for record in records:
+            if record.get("type") != "file":
+                continue
+            shared = shared_map.get(record.get("path"), [])
+            if record.get("shared_with") != shared:
+                record["shared_with"] = shared
+                changed = True
+        if changed:
+            with open(path, "w", encoding="utf-8") as fh:
+                for record in records:
+                    fh.write(json.dumps(record, ensure_ascii=False,
+                                        separators=(",", ":")) + "\n")
+
+
 def update_index(kb_dir: str, ctx: Context) -> dict:
     """Maintain kb/index.json: requirement -> files, shared across reqs."""
     path = os.path.join(kb_dir, "index.json")

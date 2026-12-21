@@ -1,0 +1,11 @@
+{"type":"meta","req_id":"req-hub","generated_at":"2026-12-21T10:07:19+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7466,"file_count":10,"tool":"reqkb"}
+{"type":"file","path":"cli-hub/cli_hub/registry.py","tokens":516,"reason":"seed","hop":0,"score":51.176,"shared_with":["req-overview"]}
+{"type":"file","path":"cli-hub/cli_hub/installer.py","tokens":412,"reason":"seed","hop":0,"score":82.224,"shared_with":["req-selling"]}
+{"type":"file","path":"cli-hub/cli_hub/matrix.py","tokens":1056,"reason":"seed","hop":0,"score":33.893,"shared_with":["req-overview","req-selling"]}
+{"type":"file","path":"cli-hub/cli_hub/cli.py","tokens":988,"reason":"seed","hop":0,"score":63.556,"shared_with":["req-selling"]}
+{"type":"file","path":"firefly-iii/agent-harness/cli_anything/firefly_iii/core/search.py","tokens":66,"reason":"seed","hop":0,"score":12.304,"shared_with":[]}
+{"type":"file","path":"README.md","tokens":1500,"reason":"seed","hop":0,"score":40.83,"shared_with":["req-overview","req-selling"]}
+{"type":"file","path":"cli-hub/cli_hub/matrix_skill.py","tokens":511,"reason":"seed","hop":0,"score":34.979,"shared_with":["req-overview","req-selling"]}
+{"type":"file","path":"cli-hub/tests/test_cli_hub.py","tokens":1011,"reason":"neighbor-1hop","hop":1,"score":31.596,"via":"update","shared_with":[]}
+{"type":"file","path":"safari/agent-harness/cli_anything/safari/safari_cli.py","tokens":834,"reason":"neighbor-1hop","hop":1,"score":29.37,"via":"cli","shared_with":["req-overview"]}
+{"type":"file","path":"obsidian/agent-harness/cli_anything/obsidian/obsidian_cli.py","tokens":572,"reason":"seed","hop":0,"score":19.204,"shared_with":[]}

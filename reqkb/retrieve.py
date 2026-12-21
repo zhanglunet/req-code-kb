@@ -358,7 +358,11 @@ class Context:
         self.seeds: list[str] = extract_seed_identifiers(req_text)
         self.files: list[dict] = []  # {path, score, symbols, tokens}
         self.total_tokens = 0
+        self.budget = 0  # token budget the cut was made against
         self.hops: dict[str, int] = {}  # file -> hop distance from a seed
+        # Neighbour file -> qualname of the symbol whose edge first
+        # reached it (provenance for the JSONL manifest, issue #27).
+        self.via: dict[str, str] = {}
         self.level = "full"
         # Impact analysis: seed file -> top callers of its seed symbols
         # ("caller_path:caller_symbol"), i.e. what breaks if you touch it.
@@ -434,6 +438,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     max_hops = cfg["max_hops"]
     ctx = Context(req_id, req_text)
     ctx.level = level
+    ctx.budget = budget
     seed_set = set(ctx.seeds)
     sql_seeds = _sql_seed_identifiers(req_text) if any(
         info.language == "sql" for info in files.values()
@@ -478,24 +483,40 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     }
     callers = reverse_edges(edges)
 
-    def neighbour_files(seed_set: set[Node], hops: int) -> dict[str, int]:
+    def neighbour_files(
+        seed_set: set[Node], hops: int
+    ) -> tuple[dict[str, int], dict[str, str]]:
+        """Files within `hops` edges of the seeds, plus provenance.
+
+        Returns (file -> hop distance, file -> qualname of the symbol
+        whose edge first reached it). Frontier and neighbours are
+        walked in sorted order so the recorded `via` is the same on
+        every run -- set iteration order must not leak into the
+        manifest (issue #27 determinism).
+        """
         found: dict[str, int] = {}
+        via: dict[str, str] = {}
         frontier = set(seed_set)
         for distance in range(1, hops + 1):
             nxt: set[Node] = set()
-            for node in frontier:
-                for nb in list(edges.get(node, ())) + list(callers.get(node, ())):
+            for node in sorted(frontier):
+                neighbours = sorted(
+                    set(edges.get(node, ())) | set(callers.get(node, ()))
+                )
+                for nb in neighbours:
                     nxt.add(nb)
                     if nb[0] not in found and nb[0] not in ctx.hops:
                         found[nb[0]] = distance
+                        via[nb[0]] = node[1]
             frontier = nxt
-        return found
+        return found, via
 
     if max_hops >= 1:
-        one_hop = neighbour_files(seed_nodes, 1)
+        one_hop, one_via = neighbour_files(seed_nodes, 1)
         ctx.hops.update(one_hop)
+        ctx.via.update(one_via)
     if max_hops >= 2:
-        two_hop = neighbour_files(seed_nodes, 2)
+        two_hop, two_via = neighbour_files(seed_nodes, 2)
         two_hop = {p: d for p, d in two_hop.items() if p not in ctx.hops}
         if two_hop:
             # 2-hop files only survive if their PageRank is above the median
@@ -504,6 +525,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
             keep = set(ranked[: max(1, len(ranked) // 2)])
             two_hop = {p: d for p, d in two_hop.items() if p in keep}
         ctx.hops.update(two_hop)
+        ctx.via.update({p: two_via[p] for p in two_hop if p in two_via})
 
     # Rank every candidate file by retrieval score, then cut by budget.
     # Fragments are the file's seed / neighbour symbols, not whole files:

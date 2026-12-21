@@ -13,6 +13,7 @@ Run:  python3 tests/test_determinism.py
 Uses a tiny synthetic repo (no network, no fixtures on disk).
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -61,6 +62,7 @@ def main() -> int:
         with open(req_path, "w", encoding="utf-8") as fh:
             fh.write(REQ_TEXT)
         pages = []
+        manifests = []
         for seed in ("0", "12345"):
             kb_dir = os.path.join(tmp, f"kb-{seed}")
             env = dict(os.environ, PYTHONHASHSEED=seed)
@@ -79,6 +81,10 @@ def main() -> int:
                     kb_dir, "requirements", "test-determinism.md"),
                     encoding="utf-8") as fh:
                 pages.append(fh.read())
+            with open(os.path.join(
+                    kb_dir, "requirements", "test-determinism.jsonl"),
+                    encoding="utf-8") as fh:
+                manifests.append(fh.read())
     if pages[0] != pages[1]:
         print("FAIL: same input built different pages across processes")
         for i, line in enumerate(pages[0].splitlines()):
@@ -88,6 +94,24 @@ def main() -> int:
                 print(f"    seed 0:     {line[:160]}")
                 print(f"    seed 12345: "
                       f"{other[i][:160] if i < len(other) else '<missing>'}")
+                break
+        return 1
+    # The JSONL manifest (issue #27) must be just as deterministic:
+    # identical across hash seeds except the meta generated_at.
+    def strip_generated_at(manifest: str) -> str:
+        head, _, rest = manifest.partition("\n")
+        meta = json.loads(head)
+        meta.pop("generated_at", None)
+        return json.dumps(meta, ensure_ascii=False, sort_keys=True) \
+            + "\n" + rest
+
+    if strip_generated_at(manifests[0]) != strip_generated_at(manifests[1]):
+        print("FAIL: same input built different manifests across processes")
+        for a, b in zip(manifests[0].splitlines(),
+                        manifests[1].splitlines()):
+            if a != b:
+                print(f"  seed 0:     {a[:160]}")
+                print(f"  seed 12345: {b[:160]}")
                 break
         return 1
     print("确定性：全部通过（不同 hash 种子构建结果逐字相同）")

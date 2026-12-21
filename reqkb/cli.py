@@ -16,14 +16,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 
 from .harvest import changed_files_from_git, harvest
 from .parse import parse_repo
 from .qa import ask
-from .render import render_page, update_index
+from .render import (
+    manifest_shared_map,
+    refresh_manifest_shared,
+    render_manifest,
+    render_page,
+    update_index,
+)
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
 from .treesitter import EXTENSIONS, OptionalLanguageError
 
@@ -131,8 +139,25 @@ def cmd_build(args) -> int:
         out_path = os.path.join(out_dir, f"{req_id}.md")
         with open(out_path, "w", encoding="utf-8") as fh:
             fh.write(page)
-        update_index(args.kb, ctx)
-        print(f"已沉淀：{out_path}")
+        index = update_index(args.kb, ctx)
+        # Machine-readable companion to the page (issue #27): same
+        # directory, same stem, .jsonl. source_sha is the source
+        # repo's actual HEAD (not the link ref); empty when the
+        # source is not a git checkout.
+        head = _git_head(repo_path)
+        source_sha = head if re.fullmatch(r"[0-9a-f]{40}", head) else ""
+        manifest = render_manifest(
+            ctx,
+            source_sha=source_sha,
+            shared_map=manifest_shared_map(index, req_id),
+            generated_at=datetime.now(timezone.utc).isoformat(
+                timespec="seconds"),
+        )
+        manifest_path = os.path.join(out_dir, f"{req_id}.jsonl")
+        with open(manifest_path, "w", encoding="utf-8") as fh:
+            fh.write(manifest)
+        refresh_manifest_shared(args.kb, index, req_id)
+        print(f"已沉淀：{out_path}（清单 {manifest_path}）")
         return 0
     finally:
         if tmp:
