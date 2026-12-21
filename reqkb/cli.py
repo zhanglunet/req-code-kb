@@ -35,9 +35,20 @@ def _load_req(path: str) -> tuple[str, str]:
     return req_id, text
 
 
+_SKIP_REASONS = {
+    "oversized": "超大文件",
+    "binary": "二进制文件",
+    "temp": "临时/锁文件",
+    "duplicate": "内容重复",
+}
+
+
 def _parse_cli_repo(root: str, languages: list[str]):
     skipped: dict[str, int] = {}
-    files = parse_repo(root, languages=languages, skipped_languages=skipped)
+    skipped_files: dict[str, int] = {}
+    skipped_dirs: dict[str, int] = {}
+    files = parse_repo(root, languages=languages, skipped_languages=skipped,
+                       skipped=skipped_files, skipped_dirs=skipped_dirs)
     if skipped:
         entries = ", ".join(
             f"{name}: {skipped[name]} 个 ({'/'.join(EXTENSIONS[name])})"
@@ -47,6 +58,20 @@ def _parse_cli_repo(root: str, languages: list[str]):
         print(f"提示：已跳过未启用的代码文件（{entries}）。"
               "安装可选解析器：python -m pip install -r requirements-treesitter.txt。"
               f"重新运行时加上 {flags} 以索引这些文件。", file=sys.stderr)
+    if skipped_files:
+        entries = "、".join(
+            f"{_SKIP_REASONS.get(reason, reason)} {skipped_files[reason]} 个"
+            for reason in sorted(skipped_files)
+        )
+        print(f"提示：已跳过 {sum(skipped_files.values())} 个文件（{entries}），"
+              "未纳入索引。", file=sys.stderr)
+    if skipped_dirs:
+        entries = "、".join(
+            name if skipped_dirs[name] == 1 else f"{name}×{skipped_dirs[name]}"
+            for name in sorted(skipped_dirs)
+        )
+        print(f"提示：已跳过缓存/构建/临时目录（{entries}），"
+              "其中的文件未纳入索引。", file=sys.stderr)
     return files
 
 

@@ -12,17 +12,34 @@ from __future__ import annotations
 
 import ast
 import errno
+import hashlib
 import os
 import stat
 from collections.abc import Iterable
 
 from .treesitter import EXTENSIONS, load_language, parse_code
 
+# Directories that hold caches, build output, tool state or extracted
+# archive metadata rather than source worth indexing. A messy folder
+# (hundreds of directories, temp files, archive copies) otherwise
+# floods the index with junk that crowds real files out of the
+# candidate list. Pruned directories are counted and reported by the
+# CLI, never dropped silently.
 SKIP_DIRS = {
     ".git", "__pycache__", ".venv", "venv", "node_modules",
     ".tox", "build", "dist", ".eggs", "egg-info",
+    ".cache", ".idea", ".vscode", ".next", ".nuxt",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    "target", "__MACOSX", ".svn", ".hg", "tmp", "temp",
 }
 MAX_MD_BYTES = 200_000
+MAX_CODE_BYTES = 1_000_000
+# Exact-duplicate content (extracted archive copies, "file (1).md",
+# guide-copy-07.md, ...) is indexed once, under its shallowest path.
+# Tiny files are exempt: empty __init__.py files are identical
+# everywhere and never crowd the budget, while a copied 160-char
+# guide does.
+DEDUP_MIN_CHARS = 40
 _UNRESOLVABLE_PATH_ERRORS = {errno.ENOENT, errno.ELOOP, errno.ENOTDIR}
 SOURCE_LANGUAGES = {
     ext: name for name, extensions in EXTENSIONS.items() for ext in extensions
@@ -35,19 +52,43 @@ def _source_language(path: str) -> str | None:
     return SOURCE_LANGUAGES.get(os.path.splitext(path)[1])
 
 
+def _count(skipped: dict[str, int] | None, reason: str) -> None:
+    if skipped is not None:
+        skipped[reason] = skipped.get(reason, 0) + 1
+
+
 def iter_source_files(root: str, *, languages: Iterable[str] = (),
-                      skipped_languages: dict[str, int] | None = None):
-    """Find Python, Markdown and explicitly enabled source formats."""
+                      skipped_languages: dict[str, int] | None = None,
+                      skipped: dict[str, int] | None = None,
+                      skipped_dirs: dict[str, int] | None = None):
+    """Find Python, Markdown and explicitly enabled source formats.
+
+    Files dropped for size or being temp/lock files are counted in
+    ``skipped`` by reason; pruned directories are counted by name in
+    ``skipped_dirs`` (``.git`` excluded: it is the repo itself).
+    """
     enabled = {"python", *languages}
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        kept_dirs = []
+        for name in sorted(dirnames):
+            if name in SKIP_DIRS:
+                if name != ".git":
+                    _count(skipped_dirs, name)
+            else:
+                kept_dirs.append(name)
+        dirnames[:] = kept_dirs
         for name in sorted(filenames):
             language = _source_language(name)
             markdown = name.endswith(".md")
             if language == "javascript" and os.path.splitext(name)[0].endswith(".min"):
                 continue
             if not markdown and language is None:
+                continue
+            if name.startswith(("~$", ".#")):
+                # Office lock files (~$guide.md) and Emacs lock files
+                # (.#guide.md) carry a source extension but no content.
+                _count(skipped, "temp")
                 continue
             disabled = language is not None and language not in enabled
             full = os.path.join(dirpath, name)
@@ -63,15 +104,17 @@ def iter_source_files(root: str, *, languages: Iterable[str] = (),
                     raise
                 # Extracted archives can contain unusable file links.
                 continue
-            if source_stat is not None:
-                if not stat.S_ISREG(source_stat.st_mode):
-                    continue
-                if markdown and source_stat.st_size > MAX_MD_BYTES:
-                    continue
+            if source_stat is not None and not stat.S_ISREG(source_stat.st_mode):
+                continue
             if disabled:
                 if skipped_languages is not None:
                     skipped_languages[language] = skipped_languages.get(language, 0) + 1
                 continue
+            if source_stat is not None:
+                cap = MAX_MD_BYTES if markdown else MAX_CODE_BYTES
+                if source_stat.st_size > cap:
+                    _count(skipped, "oversized")
+                    continue
             out.append((os.path.relpath(full, root), full))
     return sorted(out)
 
@@ -190,9 +233,18 @@ class FileInfo:
         return None
 
 
-def parse_file(rel_path: str, full_path: str) -> FileInfo:
-    with open(full_path, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
+def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
+    """Parse one file; return None for binary content.
+
+    A binary renamed to ``.md``/``.py`` (or dropped into an extracted
+    archive) would otherwise enter the index as replacement-character
+    garbage. NUL bytes in the head are the standard tell.
+    """
+    with open(full_path, "rb") as fh:
+        raw = fh.read()
+    if b"\x00" in raw[:8192]:
+        return None
+    text = raw.decode("utf-8", errors="replace")
     info = FileInfo(rel_path, text)
     if info.language is None:
         return info
@@ -215,19 +267,52 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo:
     return info
 
 
+def _path_rank(rel_path: str) -> tuple[int, int, str]:
+    """Prefer the shallowest, then shortest, path for duplicate content."""
+    return (rel_path.count("/"), len(rel_path), rel_path)
+
+
 def parse_repo(root: str, *, languages: Iterable[str] = (),
-               skipped_languages: dict[str, int] | None = None) -> dict[str, FileInfo]:
-    """Parse the selected source files under root, indexed by relative path."""
+               skipped_languages: dict[str, int] | None = None,
+               skipped: dict[str, int] | None = None,
+               skipped_dirs: dict[str, int] | None = None) -> dict[str, FileInfo]:
+    """Parse the selected source files under root, indexed by relative path.
+
+    Binary files and exact-duplicate content are dropped and counted
+    in ``skipped`` (``binary`` / ``duplicate``); see
+    :func:`iter_source_files` for the other reasons.
+    """
     languages = tuple(languages)
     for name in languages:
         load_language(name)
     files: dict[str, FileInfo] = {}
+    kept_by_digest: dict[str, str] = {}
     for rel, full in iter_source_files(root, languages=languages,
-                                       skipped_languages=skipped_languages):
+                                       skipped_languages=skipped_languages,
+                                       skipped=skipped,
+                                       skipped_dirs=skipped_dirs):
         try:
-            files[rel] = parse_file(rel, full)
+            info = parse_file(rel, full)
         except OSError as exc:
             # A scanned file or link target can change before opening it.
             if exc.filename != full or exc.errno not in _UNRESOLVABLE_PATH_ERRORS:
                 raise
+            continue
+        if info is None:
+            _count(skipped, "binary")
+            continue
+        if len(info.text) >= DEDUP_MIN_CHARS:
+            digest = hashlib.sha256(info.text.encode("utf-8")).hexdigest()
+            kept = kept_by_digest.get(digest)
+            if kept is not None:
+                _count(skipped, "duplicate")
+                if _path_rank(rel) >= _path_rank(kept):
+                    continue
+                # The copy seen first was deeper (archive/docs/x.md
+                # sorts before docs/x.md); keep the original instead.
+                del files[kept]
+                kept_by_digest[digest] = rel
+            else:
+                kept_by_digest[digest] = rel
+        files[rel] = info
     return files
