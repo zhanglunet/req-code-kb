@@ -60,7 +60,9 @@ python3 tests/test_multilang.py
 4. **沉淀**：人确认候选清单后才入库（`--yes` 跳过确认）；每页固定
    结构：需求原文、相关文件 / 函数（带 `文件:行号` 链接）、调用链
    Mermaid 图、群消息佐证、验收清单；重叠的文件只存一份，多需求
-   共享（见 `kb/index.json` 的 `shared_with`）。
+   共享（见 `kb/index.json` 的 `shared_with`）。每页旁同步生成同名
+   `.jsonl` 上下文清单（meta + 每文件一行，含入选原因
+   seed/neighbor/doc 与 token 数），供 agent 工具直接消费。
 5. **问答**：TF-IDF 取 Top-5 片段带出处，拼成提示词打印出来——MVP
    不内置大模型调用，现场把提示词贴给模型问一句。
 

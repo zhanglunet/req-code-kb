@@ -1,0 +1,11 @@
+{"type":"meta","req_id":"click-req-3878","generated_at":"2026-12-21T10:07:02+00:00","source_sha":"08b803cf32ceb2ae6a772c62d5da42757a897d44","budget_tokens":8000,"total_tokens":7050,"file_count":10,"tool":"reqkb"}
+{"type":"file","path":"src/click/testing.py","tokens":766,"reason":"seed","hop":0,"score":26.337,"shared_with":["click-req-3896"]}
+{"type":"file","path":"CHANGES.md","tokens":1500,"reason":"doc","hop":0,"score":16.53,"anchor":"Version 8.6.0","lines":"L1-L31","shared_with":[]}
+{"type":"file","path":"docs/testing.md","tokens":1500,"reason":"seed","hop":0,"score":14.358,"shared_with":["click-req-3896"]}
+{"type":"file","path":"tests/test_termui.py","tokens":82,"reason":"seed","hop":0,"score":13.009,"shared_with":["click-req-3896"]}
+{"type":"file","path":"src/click/_termui_impl.py","tokens":669,"reason":"seed","hop":0,"score":12.841,"shared_with":[]}
+{"type":"file","path":"tests/test_testing.py","tokens":823,"reason":"neighbor-1hop","hop":1,"score":12.504,"via":"CliRunner","shared_with":["click-req-3896"]}
+{"type":"file","path":"tests/test_stream_lifecycle.py","tokens":669,"reason":"neighbor-1hop","hop":1,"score":12.107,"via":"CliRunner","shared_with":[]}
+{"type":"file","path":"tests/test_options.py","tokens":204,"reason":"neighbor-1hop","hop":1,"score":8.939,"via":"CliRunner","shared_with":["click-req-3896"]}
+{"type":"file","path":"src/click/termui.py","tokens":827,"reason":"neighbor-2hop","hop":2,"score":6.247,"via":"test_context_settings_color","shared_with":[]}
+{"type":"file","path":"tests/conftest.py","tokens":10,"reason":"neighbor-1hop","hop":1,"score":3.773,"via":"CliRunner","shared_with":[]}

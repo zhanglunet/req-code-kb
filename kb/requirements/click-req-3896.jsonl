@@ -1,0 +1,11 @@
+{"type":"meta","req_id":"click-req-3896","generated_at":"2026-12-21T10:07:00+00:00","source_sha":"08b803cf32ceb2ae6a772c62d5da42757a897d44","budget_tokens":8000,"total_tokens":7216,"file_count":10,"tool":"reqkb"}
+{"type":"file","path":"src/click/core.py","tokens":913,"reason":"seed","hop":0,"score":25.48,"shared_with":[]}
+{"type":"file","path":"src/click/testing.py","tokens":772,"reason":"seed","hop":0,"score":23.424,"shared_with":["click-req-3878"]}
+{"type":"file","path":"tests/test_commands.py","tokens":495,"reason":"seed","hop":0,"score":14.017,"shared_with":[]}
+{"type":"file","path":"docs/testing.md","tokens":1500,"reason":"doc","hop":0,"score":23.175,"anchor":"Testing Click Applications / Context Settings","lines":"L90-L154","shared_with":["click-req-3878"]}
+{"type":"file","path":"tests/test_testing.py","tokens":823,"reason":"seed","hop":0,"score":20.184,"shared_with":["click-req-3878"]}
+{"type":"file","path":"tests/test_options.py","tokens":526,"reason":"seed","hop":0,"score":19.51,"shared_with":["click-req-3878"]}
+{"type":"file","path":"tests/test_termui.py","tokens":669,"reason":"neighbor-1hop","hop":1,"score":17.35,"via":"Command.invoke","shared_with":["click-req-3878"]}
+{"type":"file","path":"tests/test_defaults.py","tokens":776,"reason":"neighbor-1hop","hop":1,"score":14.769,"via":"Command.invoke","shared_with":[]}
+{"type":"file","path":"tests/test_basic.py","tokens":541,"reason":"neighbor-1hop","hop":1,"score":14.621,"via":"Command.invoke","shared_with":[]}
+{"type":"file","path":"tests/test_custom_classes.py","tokens":201,"reason":"neighbor-1hop","hop":1,"score":13.622,"via":"Command.invoke","shared_with":[]}
