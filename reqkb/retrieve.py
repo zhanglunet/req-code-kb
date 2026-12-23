@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from functools import lru_cache
 
-from .graph import Node, build_graph, file_scores, pagerank, reverse_edges
+from .graph import CallGraph, Group, Node, file_scores, pagerank
 from .parse import FileInfo
 from .treesitter import normalize_sql_identifier
 
@@ -495,8 +495,8 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     }
     index = TfIdfIndex(files)
     scores = score_files(files, index, req_text, ctx.seeds)
-    nodes, edges = build_graph(files)
-    rank = pagerank(nodes, edges)
+    graph = CallGraph(files)
+    rank = pagerank(graph)
     fscores = file_scores(files, rank)
 
     # Seed files: files that define a seed symbol, plus top TF-IDF hits,
@@ -520,11 +520,10 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
 
     # Symbol-level neighbourhoods.
     seed_nodes = {
-        node for node in nodes
+        node for node in graph.nodes
         if node[1].rsplit(".", 1)[-1] in symbol_seeds(node[0])
         or (files[node[0]].language == "sql" and node[1] in sql_seeds)
     }
-    callers = reverse_edges(edges)
 
     def neighbour_files(
         seed_set: set[Node], hops: int
@@ -542,15 +541,11 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         frontier = set(seed_set)
         for distance in range(1, hops + 1):
             nxt: set[Node] = set()
-            for node in sorted(frontier):
-                neighbours = sorted(
-                    set(edges.get(node, ())) | set(callers.get(node, ()))
-                )
-                for nb in neighbours:
-                    nxt.add(nb)
-                    if nb[0] not in found and nb[0] not in ctx.hops:
-                        found[nb[0]] = distance
-                        via[nb[0]] = node[1]
+            for node, nb in graph.walk(sorted(frontier)):
+                nxt.add(nb)
+                if nb[0] not in found and nb[0] not in ctx.hops:
+                    found[nb[0]] = distance
+                    via[nb[0]] = node[1]
             frontier = nxt
         return found, via
 
@@ -564,7 +559,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         if two_hop:
             # 2-hop files only survive if their PageRank is above the median
             # of the 2-hop candidates.
-            ranked = sorted(two_hop, key=lambda p: fscores.get(p, 0.0), reverse=True)
+            ranked = sorted(two_hop, key=lambda p: (-round(fscores.get(p, 0.0), 9), p))
             keep = set(ranked[: max(1, len(ranked) // 2)])
             two_hop = {p: d for p, d in two_hop.items() if p in keep}
         ctx.hops.update(two_hop)
@@ -687,18 +682,14 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     sql_query_terms = set(tokenize(req_text)) if any(
         files[path].language == "sql" for path in candidates
     ) else set()
+    near_seeds = seed_nodes | {nb for _, nb in graph.walk(sorted(seed_nodes))}
     for path in candidates:
         if len(ctx.files) >= max_files:
             break
         if ctx.total_tokens >= budget:
             break
         info = files[path]
-        wanted = {
-            q for q in info.symbols
-            if (path, q) in seed_nodes
-            or any((path, q) in edges.get(n, ()) or (path, q) in callers.get(n, ())
-                   for n in seed_nodes)
-        }
+        wanted = {q for q in info.symbols if (path, q) in near_seeds}
         statement_scores: dict[str, int] = {}
         if info.language == "sql":
             # Statements such as SELECT have synthetic names. Include
@@ -741,10 +732,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
             if ctx.total_tokens + tokens + frag_tokens > budget:
                 continue
             tokens += frag_tokens
-            callees = sorted({
-                dst[1].split(".")[-1]
-                for dst in edges.get((path, qualname), ())
-            })[:5]
+            callees = sorted(graph.callee_names((path, qualname)))[:5]
             symbols.append({
                 "name": qualname, "line": start, "end_line": end,
                 "snippet": text, "tokens": frag_tokens,
@@ -767,12 +755,12 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
             entry["section"] = sec
         ctx.files.append(entry)
         ctx.total_tokens += tokens
-    _compute_impact(ctx, seed_nodes, callers, rank)
+    _compute_impact(ctx, seed_nodes, graph, rank)
     return ctx
 
 
 def _compute_impact(ctx: Context, seed_nodes: set[Node],
-                    callers: dict[Node, set[Node]],
+                    graph: CallGraph,
                     rank: dict[Node, float]) -> None:
     """For each seed file, who calls its seed symbols (blast radius).
 
@@ -780,13 +768,18 @@ def _compute_impact(ctx: Context, seed_nodes: set[Node],
     touches first, so their callers are the first thing that can break.
     Top 3 caller files per seed file, ranked by the caller's PageRank.
     """
-    per_file: dict[str, dict[str, float]] = {}
-    for callee in seed_nodes:
-        for caller in callers.get(callee, ()):
-            per_file.setdefault(callee[0], {})[caller] = rank.get(caller, 0.0)
-    for path, caller_ranks in per_file.items():
-        top = sorted(
-            caller_ranks,
-            key=lambda c: (-round(caller_ranks[c], 9), c[0], c[1]),
-        )[:3]
-        ctx.impact[path] = [f"{c[0]}:{c[1]}" for c in top]
+    def order(caller: Node) -> tuple[float, Node]:
+        return (-round(rank.get(caller, 0.0), 9), caller)
+
+    # Four per group: enough for three after leaving out the callee itself.
+    top_callers: dict[Group, list[Node]] = {}
+    per_file: dict[str, set[Node]] = {}
+    for callee in sorted(seed_nodes):
+        for group in graph.groups_of(callee):
+            if group not in top_callers:
+                top_callers[group] = sorted(graph.callers_of.get(group, ()), key=order)[:4]
+            found = [c for c in top_callers[group] if c != callee]
+            if found:
+                per_file.setdefault(callee[0], set()).update(found)
+    for path, found in per_file.items():
+        ctx.impact[path] = [f"{c[0]}:{c[1]}" for c in sorted(found, key=order)[:3]]

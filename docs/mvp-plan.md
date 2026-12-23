@@ -213,7 +213,7 @@ CLI-Anything 四页按新规则重建，req-core 9 个文件、三处缺口全�
 ### ① 影响面（反向调用，改前看 blast radius）
 
 AIspec 代码图谱的 impact 能力，在本工具里是反向调用图：
-`reqkb/graph.py` 的 `reverse_edges` 把调用边倒过来，`build_context`
+`reqkb/graph.py` 的 `CallGraph` 能反查谁调用了某个函数，`build_context`
 给每个种子文件算前 3 个调用者（按调用者 PageRank 排序），知识页
 新增“影响面”一节——改种子文件之前先看改动最先波及谁。只影响呈现，
 不改变检索，盲测重跑仍通过。
