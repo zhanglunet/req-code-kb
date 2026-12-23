@@ -41,6 +41,12 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _FILE_NAME_SCORE = 5.0
+# Ceiling on what seed symbols add to one file: as much as a perfect
+# text match (cosine 1.0 x 10), never more. A real issue can name over
+# a hundred identifiers in its pasted code; uncapped, the ranking then
+# follows how many of them a file happens to mention, and the file the
+# text is about drops out (docs/blind-benchmark.md).
+_SEED_SCORE_CAP = 10.0
 
 
 def split_markdown_sections(lines: list[str]) -> list[dict]:
@@ -295,7 +301,7 @@ class TfIdfIndex:
 
 def score_files(files: dict[str, FileInfo], index: TfIdfIndex,
                 req_text: str, seeds: list[str]) -> dict[str, float]:
-    """File score = seed-symbol bonus + TF-IDF cosine."""
+    """File score = capped seed-symbol bonus + TF-IDF cosine."""
     query_vec = index.vector(tokenize(req_text))
     scores: dict[str, float] = {}
     seed_set = set(seeds)
@@ -334,15 +340,16 @@ def score_files(files: dict[str, FileInfo], index: TfIdfIndex,
         if info.language == "sql":
             defined.update(info.symbols)
         hits = symbol_seeds & defined
-        score += 5.0 * len(hits)
+        seed_score = 5.0 * len(hits)
         # The file *uses* a seed symbol (calls it): test files exercise
         # CliRunner.invoke without defining it, so they need credit too.
         called = {name for calls in info.calls.values() for name, _ in calls}
-        score += 2.0 * len(symbol_seeds & called)
+        seed_score += 2.0 * len(symbol_seeds & called)
         # Backtick identifiers inside the file (docs quote `CliRunner.invoke()`)
         # count as a mention of the seed.
         quoted = set(extract_seed_identifiers(info.text))
-        score += 3.0 * len(seed_set & quoted)
+        seed_score += 3.0 * len(seed_set & quoted)
+        score += min(seed_score, _SEED_SCORE_CAP)
         if _file_stem(path) in seed_set:
             score += _FILE_NAME_SCORE
         scores[path] = score
