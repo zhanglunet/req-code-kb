@@ -80,6 +80,13 @@ def _parse_cli_repo(root: str, languages: list[str]):
         )
         print(f"提示：已跳过缓存/构建/临时目录（{entries}），"
               "其中的文件未纳入索引。", file=sys.stderr)
+    complex_files = sorted(path for path, info in files.items() if info.too_complex)
+    if complex_files:
+        shown = "、".join(complex_files[:5])
+        if len(complex_files) > 5:
+            shown += " 等"
+        print(f"提示：{len(complex_files)} 个 Python 文件的表达式嵌套过深（{shown}），"
+              "只按文本索引，不含函数和调用关系。", file=sys.stderr)
     return files
 
 
