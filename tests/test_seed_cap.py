@@ -70,6 +70,21 @@ class SeedCapTest(unittest.TestCase):
         text = "{0}md\n```py\n`inner`\n```\n{0} not a close\n`still`\n{0}`\nThen `after`.\n"
         self.assertEqual(inline_seeds(text.format("````")), {"after"})
 
+    def test_fences_inside_quotes_and_lists(self):
+        for text in ("> ```py\n> `a_in`\n> ```\n> `after`\n",
+                     "> > ~~~\n> > `a_in`\n> > ~~~\n`after`\n",
+                     ">```\n>`a_in`\n>\n>```\n`after`\n",
+                     "- ```py\n  `a_in`\n  ```\n- `after`\n",
+                     "1. > ```\n   > `a_in`\n   > ```\n`after`\n",
+                     "> ```\n> `a_in`\n\n`after`\n",  # leaving the quote ends it
+                     "```\n> ```\n`a_in`\n```\n`after`\n"):  # quoted text in a plain block
+            self.assertEqual(inline_seeds(text), {"after"}, text)
+
+    def test_quoting_pasted_code_does_not_lift_the_ceiling(self):
+        block = "\n".join(["```python", *(f"{name}()" for name in NAMES), "```"])
+        quoted = "\n".join("> " + line for line in block.splitlines())
+        self.assertLess(abs(self.gap(f"It fails.\n\n{quoted}\n")), 10.0)
+
     def test_quoted_names_in_pasted_sql_do_not_pile_up(self):
         tables = [f"table_{chr(97 + i)}" for i in range(8)]
         sources = {"many.py": define(tables), "few.py": define(tables[:1]),

@@ -40,7 +40,9 @@ _SQL_REF_RE = re.compile(rf"((?:(?:{_SQL_IDENTIFIER})\s*\.\s*)*(?:{_SQL_IDENTIFI
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
-_FENCE_RUN_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# A fence run, after any quote or list markers it is nested in.
+_FENCE_RUN_RE = re.compile(
+    r"^((?:\s|>|[-*+]\s|\d{1,9}[.)]\s)*)(`{3,}|~{3,})(.*)$")
 _FILE_NAME_SCORE = 5.0
 # Ceiling on what seeds from fenced code blocks add to one file: as much
 # as a perfect text match (cosine 1.0 x 10). A pasted script can hold
@@ -162,17 +164,22 @@ def _outside_fences(text: str) -> str:
     """The text without its fenced code blocks (CommonMark delimiters).
 
     A block closes on a line holding only its own delimiter character,
-    at least as many times as the opening line; an unclosed block runs
-    to the end.
+    at least as many times as the opening line. It also ends with the
+    blockquote it sits in; otherwise an unclosed block runs to the end.
     """
-    kept, fence = [], ""
+    kept, fence, depth = [], "", 0
     for line in text.splitlines():
-        match = _FENCE_RUN_RE.match(line)
         if fence:
-            if match and match[1].startswith(fence) and not match[2].strip():
-                fence = ""
-        elif match and not (match[1][0] == "`" and "`" in match[2]):
-            fence = match[1]
+            quote = re.match(r"(?:\s*>){%d}" % depth, line)
+            if quote:
+                body = line[quote.end():].strip()
+                if body.startswith(fence) and not body.strip(fence[0]):
+                    fence = ""
+                continue
+            fence = ""
+        match = _FENCE_RUN_RE.match(line)
+        if match and not (match[2][0] == "`" and "`" in match[3]):
+            fence, depth = match[2], match[1].count(">")
         else:
             kept.append(line)
     return "\n".join(kept)
