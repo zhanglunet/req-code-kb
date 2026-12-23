@@ -40,6 +40,12 @@ MAX_CODE_BYTES = 1_000_000
 # everywhere and never crowd the budget, while a copied 160-char
 # guide does.
 DEDUP_MIN_CHARS = 40
+# Valid Python can still nest too deeply for the parser or the visitor
+# (generated code with thousands of chained terms). Depending on the
+# version and the stage, that surfaces as either of these.
+_TOO_COMPLEX_ERRORS = (RecursionError, MemoryError)
+# Some older Python releases report NUL bytes as ValueError.
+_INVALID_SOURCE_ERRORS = (SyntaxError, ValueError)
 _UNRESOLVABLE_PATH_ERRORS = {errno.ENOENT, errno.ELOOP, errno.ENOTDIR}
 SOURCE_LANGUAGES = {
     ext: name for name, extensions in EXTENSIONS.items() for ext in extensions
@@ -185,6 +191,7 @@ class FileInfo:
         self.language = _source_language(rel_path)
         self.is_code = self.language is not None
         self._source_ranges: dict[str, tuple[int, int]] = {}
+        self.too_complex = False  # indexed as text only, without symbols
 
     @property
     def token_estimate(self) -> int:
@@ -201,7 +208,7 @@ class FileInfo:
         if self.language == "python":
             try:
                 tree = ast.parse(self.text)
-            except SyntaxError:
+            except (*_INVALID_SOURCE_ERRORS, *_TOO_COMPLEX_ERRORS):
                 return 1, 1, ""
             node = self._find(tree.body, qualname.split("."))
             if node is None:
@@ -256,11 +263,13 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
         info.imports = parsed.imports
         return info
     try:
-        tree = ast.parse(text)
-    except SyntaxError:
+        visitor = _Visitor()
+        visitor.visit(ast.parse(text))
+    except _INVALID_SOURCE_ERRORS:
         return info
-    visitor = _Visitor()
-    visitor.visit(tree)
+    except _TOO_COMPLEX_ERRORS:
+        info.too_complex = True
+        return info
     info.symbols = visitor.symbols
     info.calls = visitor.calls
     info.imports = visitor.imports

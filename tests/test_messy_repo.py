@@ -130,6 +130,28 @@ class MessyRepoTest(unittest.TestCase):
         self.assertIn("app/orders.py", index["request"]["files"])
         self.assertNotIn("提示：已跳过", result.stderr)
 
+    def test_one_overly_complex_python_file_does_not_stop_the_build(self):
+        sources = {
+            # Valid code, but the tree is too deep to walk.
+            "gen/terms.py": "def early():\n    pass\n\nx = " + " + ".join(["'s'"] * 3000),
+            "gen/chain.py": "x = q" + ".f(1)" * 3000,
+            # The parser itself gives up on this one.
+            "gen/unary.py": "x = " + "-" * 20000 + "1\n",
+            # Past the binary check; some Pythons raise ValueError here.
+            "gen/late_nul.py": "# pad\n" * 2000 + "\0\n",
+        }
+        for rel, text in sources.items():
+            self.write(rel, text)
+        result, index = self.build()
+        self.assertIn("app/orders.py", index["request"]["files"])
+        self.assertIn("只按文本索引", result.stderr)
+        for rel in ("gen/terms.py", "gen/chain.py", "gen/unary.py"):
+            self.assertIn(rel, result.stderr)
+        files = parse_repo(str(self.repo))
+        self.assertLessEqual(set(sources), set(files))
+        self.assertEqual(files["gen/terms.py"].symbols, {})
+        self.assertIn("process_order", files["app/orders.py"].symbols)
+
 
 if __name__ == "__main__":
     unittest.main()
