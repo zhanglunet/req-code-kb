@@ -83,11 +83,11 @@ flowchart LR
 
 改种子文件之前先看这一节：列出调用种子符号的上游文件，也就是改动最先波及的地方（取每文件前 3 个调用者，按调用者重要性排序）。
 
-- 改 `cli-hub/cli_hub/registry.py` 会波及：`cli-hub/cli_hub/cli.py` 的 `update`、`cli-hub/cli_hub/registry.py` 的 `get_cli`、`cli-hub/cli_hub/registry.py` 的 `fetch_all_clis`
-- 改 `cli-hub/cli_hub/installer.py` 会波及：`cli-hub/cli_hub/installer.py` 的 `update_cli`、`cli-hub/cli_hub/installer.py` 的 `install_cli`、`cli-hub/cli_hub/installer.py` 的 `_perform_action`
+- 改 `cli-hub/cli_hub/registry.py` 会波及：`cli-hub/cli_hub/cli.py` 的 `update`、`cli-hub/cli_hub/cli.py` 的 `info`、`cli-hub/cli_hub/registry.py` 的 `get_cli`
+- 改 `cli-hub/cli_hub/installer.py` 会波及：`cli-hub/cli_hub/installer.py` 的 `update_cli`、`cli-hub/cli_hub/installer.py` 的 `install_cli`、`cli-hub/cli_hub/installer.py` 的 `get_installed`
 - 改 `cli-hub/cli_hub/cli.py` 会波及：`sbox/agent-harness/cli_anything/sbox/sbox_cli.py` 的 `repl.echo`、`libreoffice/agent-harness/cli_anything/libreoffice/core/document.py` 的 `create_document`、`sbox/agent-harness/cli_anything/sbox/core/session.py` 的 `Session.load`
-- 改 `firefly-iii/agent-harness/cli_anything/firefly_iii/core/search.py` 会波及：`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_parse_execute_result`、`nslogger/agent-harness/cli_anything/nslogger/core/filter.py` 的 `filter_messages`、`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_extract_lane_id`
-- 改 `obsidian/agent-harness/cli_anything/obsidian/obsidian_cli.py` 会波及：`mubu/agent-harness/cli_anything/mubu/mubu_cli.py` 的 `invoke_probe_command`、`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_parse_execute_result`、`nslogger/agent-harness/cli_anything/nslogger/core/filter.py` 的 `filter_messages`
+- 改 `firefly-iii/agent-harness/cli_anything/firefly_iii/core/search.py` 会波及：`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_parse_execute_result`、`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_extract_lane_id`、`nslogger/agent-harness/cli_anything/nslogger/core/filter.py` 的 `filter_messages`
+- 改 `obsidian/agent-harness/cli_anything/obsidian/obsidian_cli.py` 会波及：`mubu/agent-harness/cli_anything/mubu/mubu_cli.py` 的 `invoke_probe_command`、`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_parse_execute_result`、`browser/agent-harness/cli_anything/browser/utils/domshell_backend.py` 的 `_extract_lane_id`
 
 ## 群消息佐证
 

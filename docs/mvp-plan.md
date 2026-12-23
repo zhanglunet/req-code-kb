@@ -190,6 +190,17 @@ CLI-Anything 四页按新规则重建，req-core 9 个文件、三处缺口全�
 前四，req-core 仍是 9 个文件、三处缺口全在；`tests/test_floor.py`
 另加前缀弱档用例（定义种子的文件排在只以前缀命名的文件前面）。
 
+2026-12-23 统一重建六张定版页（#34），源码提交不变，六页都带 `.jsonl` 清单：
+
+| 页 | 重建前 | 重建后 | 文件变化 |
+|---|---|---|---|
+| click-req-3896 | 10 个，7216 tokens | 10 个，7216 tokens | 无 |
+| click-req-3878 | 10 个，7050 tokens | 10 个，7050 tokens | 无 |
+| req-hub | 10 个，7466 tokens | 10 个，7466 tokens | 无 |
+| req-core | 9 个，8000 tokens | 10 个，8000 tokens | 加 `matrix_skill.py`、minimax 的 `test_core.py`，去 eth2 的 `commands.py` |
+| req-overview | 10 个，7812 tokens | 10 个，7758 tokens | 加 `installer.py`，去 eth2 的 `commands.py` |
+| req-selling | 10 个，7933 tokens | 10 个，7979 tokens | 加 safari 的 `safari_cli.py`，去 eth2 的 `install.py` |
+
 ## 11. AIspec 借鉴四项（2026-11-24）
 
 参考：某大型企业内部文章《AI CoE 创新探索四：大型存量系统智能开发 V1.0》

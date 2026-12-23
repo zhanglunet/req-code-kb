@@ -1,4 +1,4 @@
-{"type":"meta","req_id":"click-req-3878","generated_at":"2026-12-21T10:07:02+00:00","source_sha":"08b803cf32ceb2ae6a772c62d5da42757a897d44","budget_tokens":8000,"total_tokens":7050,"file_count":10,"tool":"reqkb"}
+{"type":"meta","req_id":"click-req-3878","generated_at":"2026-12-23T08:57:33+00:00","source_sha":"08b803cf32ceb2ae6a772c62d5da42757a897d44","budget_tokens":8000,"total_tokens":7050,"file_count":10,"tool":"reqkb"}
 {"type":"file","path":"src/click/testing.py","tokens":766,"reason":"seed","hop":0,"score":26.337,"shared_with":["click-req-3896"]}
 {"type":"file","path":"CHANGES.md","tokens":1500,"reason":"doc","hop":0,"score":16.53,"anchor":"Version 8.6.0","lines":"L1-L31","shared_with":[]}
 {"type":"file","path":"docs/testing.md","tokens":1500,"reason":"seed","hop":0,"score":14.358,"shared_with":["click-req-3896"]}

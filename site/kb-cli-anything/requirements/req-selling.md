@@ -31,33 +31,29 @@ CLI-Anything 对外讲的故事：现在的软件是给人用的，未来的用�
 - [ ] 知识页有三种用法与分发发现方式
 - [ ] 最小上下文 ≤10 个文件，≤8000 tokens
 
-来源：/home/hatch/workspace/req-code-kb-work/cli-anything-kb/req-selling.md
+来源：本页「需求原文」
 
 ## 相关文件 / 函数
 
 | 文件 | 关联 | 命中符号 |
 | --- | --- | --- |
 | [README.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/README.md) | 种子 | — |
-| [eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/install.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/install.py) | 种子 | `_config_updates` (L24), `_validate_choice` (L19), `install_clients` (L43) |
-| [cli-anything-plugin/HARNESS.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/HARNESS.md#L10) | 种子 | § Agent Harness: GUI-to-CLI for Open Source Software / General SOP: Turning Any GUI App into an Agent-Usable CLI (L10-L304) |
-| [cli-hub-meta-skill/SKILL.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub-meta-skill/SKILL.md#L87) | 种子 | § CLI-Hub Meta-Skill / How to Use (L87-L94) |
+| [cli-anything-plugin/HARNESS.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/HARNESS.md) | 种子 | — |
+| [cli-hub-meta-skill/SKILL.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub-meta-skill/SKILL.md#L12) | 种子 | § CLI-Hub Meta-Skill / Quick Start (L12-L31) |
 | [skills/cli-hub-meta-skill/SKILL.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/skills/cli-hub-meta-skill/SKILL.md#L12) | 种子 | § CLI-Hub Meta-Skill / Quick Start (L12-L31) |
 | [cli-hub/cli_hub/matrix_skill.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/matrix_skill.py) | 2 跳邻居 | `_render_stage_tooling` (L355), `render_matrix_skill_file` (L116), `_render_discovery_section` (L395) |
 | [cc-switch/agent-harness/cli_anything/ccswitch/ccswitch_cli.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cc-switch/agent-harness/cli_anything/ccswitch/ccswitch_cli.py) | 种子 | `cli` (L181), `skills` (L698), `_show_status` (L198), `main` (L982) |
 | [cli-hub/cli_hub/cli.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/cli.py) | 种子 | `install` (L130), `update` (L163) |
 | [cli-hub/cli_hub/installer.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/installer.py) | 种子 | `install_cli` (L339) |
-| [cli-hub/cli_hub/matrix.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/matrix.py) | 2 跳邻居 | `provider_cli_name` (L293), `_package_available` (L150) |
+| [cli-hub/cli_hub/matrix.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/matrix.py) | 2 跳邻居 | `resolve_install_scope` (L352), `_package_available` (L150) |
+| [safari/agent-harness/cli_anything/safari/safari_cli.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/safari/agent-harness/cli_anything/safari/safari_cli.py) | 1 跳邻居 | `main` (L621) |
 
-共 10 个文件，约 7933 tokens（预算内），分级：full——完整（跨多文件、核心逻辑）。
+共 10 个文件，约 7979 tokens（预算内），分级：full——完整（跨多文件、核心逻辑）。
 
 ## 调用链
 
 ```mermaid
 flowchart LR
-    eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py__install_clients --> eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py___config_updates
-    eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py__install_clients --> eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py___validate_choice
-    eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py__install_clients --> eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py__run_wrapper
-    eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py__install_clients --> eth2_quickstart_agent_harness_cli_anything_eth2_quickstart_core_install_py__upsert_user_config
     cc_switch_agent_harness_cli_anything_ccswitch_ccswitch_cli_py__cli --> cc_switch_agent_harness_cli_anything_ccswitch_ccswitch_cli_py___show_status
     cc_switch_agent_harness_cli_anything_ccswitch_ccswitch_cli_py___show_status --> cc_switch_agent_harness_cli_anything_ccswitch_ccswitch_cli_py__close
     cc_switch_agent_harness_cli_anything_ccswitch_ccswitch_cli_py___show_status --> cc_switch_agent_harness_cli_anything_ccswitch_ccswitch_cli_py__connect_db
@@ -74,6 +70,10 @@ flowchart LR
     cli_hub_cli_hub_cli_py__update --> cli_hub_cli_hub_cli_py__get_cli
     cli_hub_cli_hub_cli_py__update --> cli_hub_cli_hub_cli_py__track_install
     cli_hub_cli_hub_cli_py__update --> cli_hub_cli_hub_cli_py__update_cli
+    cli_hub_cli_hub_installer_py__install_cli --> cli_hub_cli_hub_installer_py___installed_entry
+    cli_hub_cli_hub_installer_py__install_cli --> cli_hub_cli_hub_installer_py___load_installed
+    cli_hub_cli_hub_installer_py__install_cli --> cli_hub_cli_hub_installer_py___perform_action
+    cli_hub_cli_hub_installer_py__install_cli --> cli_hub_cli_hub_installer_py___save_installed
 ```
 
 ## 影响面
