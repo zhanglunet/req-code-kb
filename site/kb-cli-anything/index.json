@@ -14,7 +14,8 @@
     ],
     "shared_with": [
       "req-overview",
-      "req-selling"
+      "req-selling",
+      "req-core"
     ]
   },
   "req-overview": {
@@ -22,13 +23,13 @@
       "cli-anything-plugin/HARNESS.md",
       "cli-hub/cli_hub/matrix.py",
       "README.md",
-      "cli-hub/cli_hub/registry.py",
       "cli-anything-plugin/repl_skin.py",
-      "eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/commands.py",
       "cli-anything-plugin/README.md",
       "cli-hub/cli_hub/matrix_skill.py",
+      "cli-hub/cli_hub/registry.py",
       "safari/agent-harness/cli_anything/safari/safari_cli.py",
-      "cc-switch/agent-harness/cli_anything/ccswitch/ccswitch_cli.py"
+      "cc-switch/agent-harness/cli_anything/ccswitch/ccswitch_cli.py",
+      "cli-hub/cli_hub/installer.py"
     ],
     "shared_with": [
       "req-hub",
@@ -45,26 +46,28 @@
       "cli-anything-plugin/skill_generator.py",
       "cli-anything-plugin/repl_skin.py",
       "cli-hub/cli_hub/preview.py",
-      "eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/commands.py",
-      "live2d/agent-harness/cli_anything/live2d/live2d_cli.py"
+      "cli-hub/cli_hub/matrix_skill.py",
+      "live2d/agent-harness/cli_anything/live2d/live2d_cli.py",
+      "minimax/agent-harness/cli_anything/minimax/tests/test_core.py"
     ],
     "shared_with": [
       "req-overview",
-      "req-selling"
+      "req-selling",
+      "req-hub"
     ]
   },
   "req-selling": {
     "files": [
       "README.md",
-      "eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/install.py",
       "cli-anything-plugin/HARNESS.md",
-      "skills/cli-hub-meta-skill/SKILL.md",
       "cli-hub-meta-skill/SKILL.md",
+      "skills/cli-hub-meta-skill/SKILL.md",
       "cli-hub/cli_hub/matrix_skill.py",
       "cc-switch/agent-harness/cli_anything/ccswitch/ccswitch_cli.py",
       "cli-hub/cli_hub/cli.py",
       "cli-hub/cli_hub/installer.py",
-      "cli-hub/cli_hub/matrix.py"
+      "cli-hub/cli_hub/matrix.py",
+      "safari/agent-harness/cli_anything/safari/safari_cli.py"
     ],
     "shared_with": [
       "req-hub",

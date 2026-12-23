@@ -32,7 +32,7 @@ CLI-Anything 的核心不是“写了很多 CLI”，而是“能批量生出 CL
 - [ ] 知识页说清预览机制的生产消费分工
 - [ ] 最小上下文 ≤10 个文件，≤8000 tokens
 
-来源：/home/hatch/workspace/req-code-kb-work/cli-anything-kb/req-core.md
+来源：本页「需求原文」
 
 ## 相关文件 / 函数
 
@@ -41,14 +41,15 @@ CLI-Anything 的核心不是“写了很多 CLI”，而是“能批量生出 CL
 | [cli-anything-plugin/HARNESS.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/HARNESS.md) | 种子 | — |
 | [docs/PREVIEW_PROTOCOL.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/docs/PREVIEW_PROTOCOL.md) | 种子 | — |
 | [cli-anything-plugin/commands/validate.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/commands/validate.md#L25) | 种子 | § cli-anything:validate Command / What This Command Validates (L25-L93) |
-| [cli-anything-plugin/commands/refine.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/commands/refine.md) | 种子 | — |
+| [cli-anything-plugin/commands/refine.md](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/commands/refine.md#L5) | 种子 | § cli-anything:refine Command / CRITICAL: Read HARNESS.md First (L5-L8) |
 | [cli-anything-plugin/skill_generator.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/skill_generator.py) | 种子 | `extract_cli_metadata` (L116), `_format_display_name` (L21), `extract_system_package` (L216) |
 | [cli-anything-plugin/repl_skin.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/repl_skin.py) | 种子 | `ReplSkin` (L106), `ReplSkin.prompt` (L247) |
 | [cli-hub/cli_hub/preview.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/preview.py) | 种子 | `_NoCacheHandler.end_headers` (L1790), `inspect_bundle` (L513), `load_session` (L65) |
-| [eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/commands.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/eth2-quickstart/agent-harness/cli_anything/eth2_quickstart/core/commands.py) | 种子 | `validator_plan` (L27) |
+| [cli-hub/cli_hub/matrix_skill.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/matrix_skill.py) | 2 跳邻居 | `_render_stage_tooling` (L355), `render_matrix_skill_file` (L116) |
 | [live2d/agent-harness/cli_anything/live2d/live2d_cli.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/live2d/agent-harness/cli_anything/live2d/live2d_cli.py) | 种子 | `main` (L125) |
+| [minimax/agent-harness/cli_anything/minimax/tests/test_core.py](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/minimax/agent-harness/cli_anything/minimax/tests/test_core.py) | 2 跳邻居 | `test_chat_completion_stream_success.on_chunk` (L1) |
 
-共 9 个文件，约 8000 tokens（预算内），分级：full——完整（跨多文件、核心逻辑）。
+共 10 个文件，约 8000 tokens（预算内），分级：full——完整（跨多文件、核心逻辑）。
 
 ## 调用链
 

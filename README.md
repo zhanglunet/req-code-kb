@@ -78,7 +78,7 @@ python3 tests/test_multilang.py
 
 | 用例 | 输出 | 命中 |
 |---|---|---|
-| click #3896（给 `CliRunner.invoke` 加 `context_settings`） | 10 个文件，7979 tokens | 5/5，含 `src/click/testing.py` 和 `docs/testing.md` |
+| click #3896（给 `CliRunner.invoke` 加 `context_settings`） | 10 个文件，7181 tokens | 4/5，含 `src/click/testing.py` 和 `docs/testing.md` |
 | click #3878（`\x04` / `\x1a` 回显为 `^D` / `^Z`） | 10 个文件，5405 tokens | 2/4，含 `src/click/testing.py` |
 | click #3902（帮助文本内带连字符的名称保持完整） | 10 个文件，5689 tokens | 4/6，含 `src/click/formatting.py` 和 `src/click/_textwrap.py` |
 
@@ -89,9 +89,8 @@ python3 tests/test_multilang.py
 ### 多仓库盲测
 
 `tools/blind_bench.py` 用 12 个仓库的 33 个真实 issue 统计召回和精度。
-目前平均召回 77.3%、平均精度 12.9%，33 个里有 26 个命中源码文件；同样
-预算下，只用 TF-IDF 的召回是 71.2%。另有 30 个没参与调参的复核用例，
-召回 76.4%，对照 64.4%。方法、
+目前平均召回 69.7%、平均精度 13.2%，同样预算下只用 TF-IDF 的召回是
+71.2%。另有 59 个复核用例，召回 67.7%，对照 56.5%。方法、
 逐个结果和漏掉的原因见[多仓库盲测](docs/blind-benchmark.md)。
 
 ## 为什么不整仓倒进去

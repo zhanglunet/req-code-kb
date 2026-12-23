@@ -1,0 +1,11 @@
+{"type":"meta","req_id":"req-core","generated_at":"2026-12-23T08:57:44+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":8000,"file_count":10,"tool":"reqkb"}
+{"type":"file","path":"cli-anything-plugin/HARNESS.md","tokens":1500,"reason":"seed","hop":0,"score":57.027,"shared_with":["req-overview","req-selling"]}
+{"type":"file","path":"docs/PREVIEW_PROTOCOL.md","tokens":1500,"reason":"seed","hop":0,"score":35.638,"shared_with":[]}
+{"type":"file","path":"cli-anything-plugin/commands/validate.md","tokens":1091,"reason":"doc","hop":0,"score":34.667,"anchor":"cli-anything:validate Command / What This Command Validates","lines":"L25-L93","shared_with":[]}
+{"type":"file","path":"cli-anything-plugin/commands/refine.md","tokens":1277,"reason":"doc","hop":0,"score":26.4,"anchor":"cli-anything:refine Command / CRITICAL: Read HARNESS.md First","lines":"L5-L8","shared_with":[]}
+{"type":"file","path":"cli-anything-plugin/skill_generator.py","tokens":738,"reason":"seed","hop":0,"score":17.542,"shared_with":[]}
+{"type":"file","path":"cli-anything-plugin/repl_skin.py","tokens":1013,"reason":"seed","hop":0,"score":10.766,"shared_with":["req-overview"]}
+{"type":"file","path":"cli-hub/cli_hub/preview.py","tokens":196,"reason":"seed","hop":0,"score":8.071,"shared_with":[]}
+{"type":"file","path":"cli-hub/cli_hub/matrix_skill.py","tokens":679,"reason":"neighbor-2hop","hop":2,"score":24.689,"via":"AdGuardHomeClient.get","shared_with":["req-hub","req-overview","req-selling"]}
+{"type":"file","path":"live2d/agent-harness/cli_anything/live2d/live2d_cli.py","tokens":5,"reason":"seed","hop":0,"score":12.182,"shared_with":[]}
+{"type":"file","path":"minimax/agent-harness/cli_anything/minimax/tests/test_core.py","tokens":1,"reason":"neighbor-2hop","hop":2,"score":0.069,"via":"load_config","shared_with":[]}

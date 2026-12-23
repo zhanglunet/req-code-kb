@@ -1,0 +1,11 @@
+{"type":"meta","req_id":"req-overview","generated_at":"2026-12-23T08:58:03+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7758,"file_count":10,"tool":"reqkb"}
+{"type":"file","path":"cli-anything-plugin/HARNESS.md","tokens":1500,"reason":"seed","hop":0,"score":47.828,"shared_with":["req-core","req-selling"]}
+{"type":"file","path":"cli-hub/cli_hub/matrix.py","tokens":242,"reason":"seed","hop":0,"score":31.83,"shared_with":["req-hub","req-selling"]}
+{"type":"file","path":"README.md","tokens":1500,"reason":"doc","hop":0,"score":70.129,"anchor":"🚀 Quick Start","lines":"L181-L785","shared_with":["req-hub","req-selling"]}
+{"type":"file","path":"cli-anything-plugin/repl_skin.py","tokens":1013,"reason":"seed","hop":0,"score":5.847,"shared_with":["req-core"]}
+{"type":"file","path":"cli-anything-plugin/README.md","tokens":1500,"reason":"seed","hop":0,"score":48.794,"shared_with":[]}
+{"type":"file","path":"cli-hub/cli_hub/matrix_skill.py","tokens":715,"reason":"seed","hop":0,"score":31.106,"shared_with":["req-core","req-hub","req-selling"]}
+{"type":"file","path":"cli-hub/cli_hub/registry.py","tokens":216,"reason":"seed","hop":0,"score":7.353,"shared_with":["req-hub"]}
+{"type":"file","path":"safari/agent-harness/cli_anything/safari/safari_cli.py","tokens":320,"reason":"neighbor-1hop","hop":1,"score":22.297,"via":"cli","shared_with":["req-hub","req-selling"]}
+{"type":"file","path":"cc-switch/agent-harness/cli_anything/ccswitch/ccswitch_cli.py","tokens":456,"reason":"seed","hop":0,"score":12.165,"shared_with":["req-selling"]}
+{"type":"file","path":"cli-hub/cli_hub/installer.py","tokens":296,"reason":"neighbor-2hop","hop":2,"score":21.838,"via":"AdGuardHomeClient.get","shared_with":["req-hub","req-selling"]}
