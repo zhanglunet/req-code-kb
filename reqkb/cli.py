@@ -218,6 +218,9 @@ def cmd_eval(args) -> int:
     print(f"需求 {req_id}：输出 {len(got)} 个文件（上限 10），"
           f"约 {ctx.total_tokens} tokens，分级 {args.level}")
     print(f"真实改动文件 {len(expected)} 个，命中 {len(recalled)} 个：{recalled}")
+    if got:
+        print(f"精度：输出的 {len(got)} 个文件里有 {len(recalled)} 个真的被改"
+              f"（{len(recalled) / len(got):.0%}）")
     print(f"漏掉：{[p for p in expected if p not in got]}")
     print(f"输出清单：{got}")
     ok = (args.core in got

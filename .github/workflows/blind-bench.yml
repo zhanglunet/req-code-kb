@@ -1,0 +1,33 @@
+name: blind benchmark
+
+# Reports retrieval quality on 33 real issues; see docs/blind-benchmark.md.
+# It fails only when it cannot run: a low score is shown, not enforced.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "reqkb/**"
+      - "tools/blind_*"
+      - ".github/workflows/blind-bench.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Run benchmark
+        run: |
+          set -o pipefail
+          python tools/blind_bench.py --baseline --cache "$RUNNER_TEMP/bench" | tee out.txt
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -60,6 +60,14 @@ and what was not is stated plainly for each item.
   knowledge pages link back to the click repository at the exact
   commit they were built from.
 
+## SWE-bench Verified — benchmark cases (data, downloaded on use)
+
+- Source: `princeton-nlp/SWE-bench_Verified` on Hugging Face.
+- `tools/blind_cases.json` records case ids, commits, changed file
+  paths and a hash of each issue text. The issue texts belong to their
+  authors and are not stored here; `tools/blind_bench.py` downloads
+  them when it runs.
+
 ## Explicitly NOT used
 
 - SocratiCode (AGPL-3.0): ideas only, never copied, never a

@@ -86,6 +86,13 @@ python3 tests/test_multilang.py
 例如命中 `CHANGES.md` 时，改动前的文件还没有该 PR 新增的条目。
 详见 [MVP 方案 §10](docs/mvp-plan.md)。
 
+### 多仓库盲测
+
+`tools/blind_bench.py` 用 12 个仓库的 33 个真实 issue 统计召回和精度。
+目前平均召回 63.6%、平均精度 12.3%，33 个里有 22 个命中源码文件。同样
+预算下，只用 TF-IDF 的召回是 71.2%，说明种子加分规则还需要改进。方法、
+逐个结果和漏掉的原因见[多仓库盲测](docs/blind-benchmark.md)。
+
 ## 为什么不整仓倒进去
 
 - SWE-Explore 基准（2026）：上下文效率与修复成功率的相关系数
