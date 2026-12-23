@@ -1,0 +1,74 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The default install is standard library only, so test it that way
+  # as well as with the optional Tree-sitter parsers.
+  unit:
+    name: py${{ matrix.python }} (${{ matrix.parsers }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+        parsers: [stdlib, treesitter]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install optional parsers
+        if: matrix.parsers == 'treesitter'
+        run: python -m pip install -r requirements-treesitter.txt
+      - name: Run tests
+        run: |
+          failed=0
+          for t in tests/test_*.py; do
+            # Needs the click checkouts; runs in the blind job.
+            [ "$t" = tests/test_blind.py ] && continue
+            echo "::group::$t"
+            python "$t" || { failed=1; echo "::error file=$t::$t failed"; }
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: Build the site
+        run: python site/sitegen.py --out "$RUNNER_TEMP/site"
+
+  blind:
+    name: blind test (click)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # Pre-PR sources, pinned: see tests/test_blind.py.
+      - name: Fetch pre-PR click sources
+        run: |
+          git init -q "$RUNNER_TEMP/click"
+          for case in \
+            3896:dd149eb3129d887a22202c3fafa5ceb0e0d7018d \
+            3878:2247b35ea1c47c727d7a06e51fa280e12a863ff6 \
+            3902:8abb77a8432e03ed14a95f972b44f905279415a7
+          do
+            pr="${case%:*}" sha="${case#*:}" dest="$RUNNER_TEMP/click-pre${case%:*}"
+            git -C "$RUNNER_TEMP/click" fetch -q --depth 1 https://github.com/pallets/click.git "$sha"
+            mkdir "$dest"
+            git -C "$RUNNER_TEMP/click" archive "$sha" | tar -xf - -C "$dest"
+            echo "CLICK_PRE$pr=$dest" >> "$GITHUB_ENV"
+          done
+      - name: Run blind test
+        run: python tests/test_blind.py
