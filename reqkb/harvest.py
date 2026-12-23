@@ -46,6 +46,24 @@ def _page_files(page: str) -> list[str]:
     return _PAGE_FILE_RE.findall(page)
 
 
+def harvest_section(page: str) -> str:
+    """The page's harvest records, heading included ("" when none).
+
+    Only looks after the generated acceptance section, which is where
+    harvest() appends: a requirement document may quote the same
+    heading in its own text.
+    """
+    start = max(page.rfind("\n## 验收\n"), 0)
+    match = re.search(rf"^{HARVEST_HEADING}[ \t]*$", page[start:], re.M)
+    return page[start + match.start():].rstrip("\n") + "\n" if match else ""
+
+
+def carry_harvest(old_page: str, new_page: str) -> str:
+    """Keep the settled harvest records when a page is rebuilt."""
+    section = harvest_section(old_page)
+    return new_page.rstrip("\n") + "\n\n" + section if section else new_page
+
+
 def harvest(kb_dir: str, req_id: str, changed: list[str],
             pr_ref: str = "", date: str | None = None) -> dict:
     """Append a harvest record to the page and kb/index.json.
@@ -80,7 +98,7 @@ def harvest(kb_dir: str, req_id: str, changed: list[str],
         + ("——下次同类需求先看这类文件。" if result["misses"] else ""),
         f"  - 多余：{_fmt(result['extras'])}",
     ]
-    if HARVEST_HEADING not in page:
+    if not harvest_section(page):
         page = page.rstrip("\n") + "\n\n" + HARVEST_HEADING + "\n"
     page = page.rstrip("\n") + "\n" + "\n".join(block) + "\n"
     with open(page_path, "w", encoding="utf-8") as fh:
