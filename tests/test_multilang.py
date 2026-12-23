@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from reqkb.graph import build_graph
+from reqkb.graph import CallGraph
 from reqkb.parse import parse_repo
 from reqkb.retrieve import TfIdfIndex, build_context
 
@@ -144,12 +144,12 @@ class MultilangTest(unittest.TestCase):
                          (4, 4, "INSERT INTO widget_records VALUES (1);"))
         self.assertTrue(files["broken.sql"].is_code)
 
-        _, edges = build_graph(files)
-        self.assertEqual(edges["widget.mjs", "WidgetRegistry.get"],
+        graph = CallGraph(files)
+        self.assertEqual(graph.callees(("widget.mjs", "WidgetRegistry.get")),
                          {("reader.mjs", "readWidget")})
-        self.assertEqual(edges["widget.sh", "setup_widgets"],
+        self.assertEqual(graph.callees(("widget.sh", "setup_widgets")),
                          {("widget.sh", "log_widgets")})
-        self.assertEqual(edges["widget.sql", "refresh_widgets"],
+        self.assertEqual(graph.callees(("widget.sql", "refresh_widgets")),
                          {("widget.sql", "calculate_total")})
         self.assertEqual(
             files["widget.sh"].snippet("setup_widgets"),
@@ -172,10 +172,10 @@ class MultilangTest(unittest.TestCase):
             encoding="utf-8",
         )
         files = parse_repo(str(self.repo), languages=("sql",))
-        _, edges = build_graph(files)
-        self.assertEqual(edges["case.sql", "statement_3_1"], {("case.sql", "calc")})
-        self.assertEqual(edges["case.sql", "statement_4_1"], {("case.sql", "CaLc")})
-        self.assertEqual(edges["case.sql", "statement_5_1"], set())
+        graph = CallGraph(files)
+        self.assertEqual(graph.callees(("case.sql", "statement_3_1")), {("case.sql", "calc")})
+        self.assertEqual(graph.callees(("case.sql", "statement_4_1")), {("case.sql", "CaLc")})
+        self.assertEqual(graph.callees(("case.sql", "statement_5_1")), set())
 
     @unittest.skipUnless(HAS_PARSERS, "install requirements-treesitter.txt")
     def test_sql_requirement_seeds_follow_identifier_case(self):
