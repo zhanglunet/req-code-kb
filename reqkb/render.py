@@ -261,12 +261,14 @@ def update_index(kb_dir: str, ctx: Context) -> dict:
     for other_id, other in index.items():
         if other_id == ctx.req_id:
             continue
-        shared = sorted(set(other["files"]) & set(entry["files"]))
-        if shared:
-            if other_id not in entry["shared_with"]:
-                entry["shared_with"].append(other_id)
-            if ctx.req_id not in other.setdefault("shared_with", []):
-                other["shared_with"].append(ctx.req_id)
+        overlaps = bool(set(other["files"]) & set(entry["files"]))
+        # Sync both sides both ways: a rebuild can end the sharing too.
+        for ids, peer in ((entry.setdefault("shared_with", []), other_id),
+                          (other.setdefault("shared_with", []), ctx.req_id)):
+            if overlaps and peer not in ids:
+                ids.append(peer)
+            elif not overlaps and peer in ids:
+                ids.remove(peer)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False, indent=2)
     return index

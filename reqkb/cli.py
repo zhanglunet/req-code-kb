@@ -22,7 +22,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
-from .harvest import changed_files_from_git, harvest
+from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import parse_repo
 from .qa import ask
 from .render import (
@@ -162,6 +162,9 @@ def cmd_build(args) -> int:
         out_dir = os.path.join(args.kb, "requirements")
         os.makedirs(out_dir, exist_ok=True)
         out_path = os.path.join(out_dir, f"{req_id}.md")
+        if os.path.exists(out_path):
+            with open(out_path, encoding="utf-8") as fh:
+                page = carry_harvest(fh.read(), page)
         with open(out_path, "w", encoding="utf-8") as fh:
             fh.write(page)
         index = update_index(args.kb, ctx)
