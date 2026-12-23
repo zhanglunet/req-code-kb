@@ -192,6 +192,7 @@ class FileInfo:
         self.is_code = self.language is not None
         self._source_ranges: dict[str, tuple[int, int]] = {}
         self.too_complex = False  # indexed as text only, without symbols
+        self.undecodable = False  # neither UTF-8 nor GBK; text is partly lost
 
     @property
     def token_estimate(self) -> int:
@@ -240,6 +241,28 @@ class FileInfo:
         return None
 
 
+def decode_text(raw: bytes) -> tuple[str, bool]:
+    """Decode UTF-8, else GBK; the flag is False when neither fits.
+
+    A byte string that merely decodes as GBK proves little: Latin-1,
+    Big5 and Shift-JIS text often does too, as wrong characters. Real
+    simplified Chinese stays almost entirely within GB2312, whose
+    trailing bytes are all 0xA1 or above, so require that.
+    """
+    try:
+        return raw.decode("utf-8-sig"), True
+    except UnicodeDecodeError:
+        pass
+    try:
+        text = raw.decode("gbk")
+    except UnicodeDecodeError:
+        text = ""
+    wide = [ch.encode("gbk") for ch in text if ch > "\x7f"]
+    if wide and sum(pair[-1] >= 0xA1 for pair in wide) >= 0.9 * len(wide):
+        return text, True
+    return raw.decode("utf-8", errors="replace"), False
+
+
 def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
     """Parse one file; return None for binary content.
 
@@ -251,8 +274,9 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
         raw = fh.read()
     if b"\x00" in raw[:8192]:
         return None
-    text = raw.decode("utf-8", errors="replace")
+    text, decoded = decode_text(raw)
     info = FileInfo(rel_path, text)
+    info.undecodable = not decoded
     if info.language is None:
         return info
     if info.language != "python":
