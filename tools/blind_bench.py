@@ -169,6 +169,9 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", action="append", default=[],
                         help="only this owner/name; repeatable")
+    parser.add_argument("--holdout", action="store_true",
+                        help="run the second set, kept for checking a finished "
+                             "change; do not tune against it")
     parser.add_argument("--cache", type=Path,
                         default=Path.home() / ".cache" / "reqkb-blind")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
@@ -177,7 +180,8 @@ def main() -> int:
     parser.add_argument("--json", type=Path, help="write per-case results here")
     args = parser.parse_args()
 
-    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+    cases = data["holdout" if args.holdout else "cases"]
     if args.repo:
         cases = [case for case in cases if case["repo"] in args.repo]
     if not cases:
