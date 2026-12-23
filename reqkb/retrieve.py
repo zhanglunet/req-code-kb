@@ -41,12 +41,13 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _FILE_NAME_SCORE = 5.0
-# Ceiling on what seed symbols add to one file: as much as a perfect
-# text match (cosine 1.0 x 10), never more. A real issue can name over
-# a hundred identifiers in its pasted code; uncapped, the ranking then
+# Ceiling on what seeds from fenced code blocks add to one file: as much
+# as a perfect text match (cosine 1.0 x 10). A pasted script can hold
+# over a hundred identifiers nobody singled out; uncapped, the ranking
 # follows how many of them a file happens to mention, and the file the
-# text is about drops out (docs/blind-benchmark.md).
-_SEED_SCORE_CAP = 10.0
+# text is about drops out. Seeds named in inline code are deliberate
+# and stay uncapped (docs/blind-benchmark.md).
+_FENCED_SEED_CAP = 10.0
 
 
 def split_markdown_sections(lines: list[str]) -> list[dict]:
@@ -154,6 +155,21 @@ def extract_seed_identifiers(req_text: str) -> list[str]:
                 if len(part) >= 2 and part not in seeds:
                     seeds.append(part)
     return seeds
+
+
+def _inline_seeds(req_text: str) -> set[str]:
+    """Seeds named in running text, leaving out fenced code blocks."""
+    kept, fence = [], ""
+    for line in req_text.splitlines():
+        match = _FENCE_RE.match(line)
+        if fence:
+            if match and match[1] == fence:
+                fence = ""
+        elif match and "`" not in line[match.end():].lstrip("`"):
+            fence = match[1]
+        else:
+            kept.append(line)
+    return set(extract_seed_identifiers("\n".join(kept)))
 
 
 def _sql_seed_identifiers(req_text: str) -> set[str]:
@@ -301,13 +317,15 @@ class TfIdfIndex:
 
 def score_files(files: dict[str, FileInfo], index: TfIdfIndex,
                 req_text: str, seeds: list[str]) -> dict[str, float]:
-    """File score = capped seed-symbol bonus + TF-IDF cosine."""
+    """File score = seed-symbol bonus + TF-IDF cosine."""
     query_vec = index.vector(tokenize(req_text))
     scores: dict[str, float] = {}
     seed_set = set(seeds)
     sql_seeds = _sql_seed_identifiers(req_text) if any(
         info.language == "sql" for info in files.values()
     ) else set()
+    # SQL seeds are single-line code spans, so they are inline already.
+    inline = _inline_seeds(req_text) | sql_seeds
     api_refs = _qualified_references(req_text)
     # Fresh query, fresh section winners: a second call with a
     # different requirement must not keep the previous query's anchors.
@@ -340,16 +358,18 @@ def score_files(files: dict[str, FileInfo], index: TfIdfIndex,
         if info.language == "sql":
             defined.update(info.symbols)
         hits = symbol_seeds & defined
-        seed_score = 5.0 * len(hits)
+        mentions = [(5.0, hits)]
         # The file *uses* a seed symbol (calls it): test files exercise
         # CliRunner.invoke without defining it, so they need credit too.
         called = {name for calls in info.calls.values() for name, _ in calls}
-        seed_score += 2.0 * len(symbol_seeds & called)
+        mentions.append((2.0, symbol_seeds & called))
         # Backtick identifiers inside the file (docs quote `CliRunner.invoke()`)
         # count as a mention of the seed.
         quoted = set(extract_seed_identifiers(info.text))
-        seed_score += 3.0 * len(seed_set & quoted)
-        score += min(seed_score, _SEED_SCORE_CAP)
+        mentions.append((3.0, seed_set & quoted))
+        score += sum(weight * len(names & inline) for weight, names in mentions)
+        score += min(sum(weight * len(names - inline) for weight, names in mentions),
+                     _FENCED_SEED_CAP)
         if _file_stem(path) in seed_set:
             score += _FILE_NAME_SCORE
         scores[path] = score
