@@ -40,6 +40,7 @@ _SQL_REF_RE = re.compile(rf"((?:(?:{_SQL_IDENTIFIER})\s*\.\s*)*(?:{_SQL_IDENTIFI
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_FENCE_RUN_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _FILE_NAME_SCORE = 5.0
 # Ceiling on what seeds from fenced code blocks add to one file: as much
 # as a perfect text match (cosine 1.0 x 10). A pasted script can hold
@@ -157,19 +158,24 @@ def extract_seed_identifiers(req_text: str) -> list[str]:
     return seeds
 
 
-def _inline_seeds(req_text: str) -> set[str]:
-    """Seeds named in running text, leaving out fenced code blocks."""
+def _outside_fences(text: str) -> str:
+    """The text without its fenced code blocks (CommonMark delimiters).
+
+    A block closes on a line holding only its own delimiter character,
+    at least as many times as the opening line; an unclosed block runs
+    to the end.
+    """
     kept, fence = [], ""
-    for line in req_text.splitlines():
-        match = _FENCE_RE.match(line)
+    for line in text.splitlines():
+        match = _FENCE_RUN_RE.match(line)
         if fence:
-            if match and match[1] == fence:
+            if match and match[1].startswith(fence) and not match[2].strip():
                 fence = ""
-        elif match and "`" not in line[match.end():].lstrip("`"):
+        elif match and not (match[1][0] == "`" and "`" in match[2]):
             fence = match[1]
         else:
             kept.append(line)
-    return set(extract_seed_identifiers("\n".join(kept)))
+    return "\n".join(kept)
 
 
 def _sql_seed_identifiers(req_text: str) -> set[str]:
@@ -324,8 +330,11 @@ def score_files(files: dict[str, FileInfo], index: TfIdfIndex,
     sql_seeds = _sql_seed_identifiers(req_text) if any(
         info.language == "sql" for info in files.values()
     ) else set()
-    # SQL seeds are single-line code spans, so they are inline already.
-    inline = _inline_seeds(req_text) | sql_seeds
+    # Seeds the author named in running text, not in pasted code.
+    prose = _outside_fences(req_text)
+    inline = set(extract_seed_identifiers(prose))
+    if sql_seeds:
+        inline |= _sql_seed_identifiers(prose)
     api_refs = _qualified_references(req_text)
     # Fresh query, fresh section winners: a second call with a
     # different requirement must not keep the previous query's anchors.
