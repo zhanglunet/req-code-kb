@@ -9,6 +9,8 @@ Usage:
                          --core <core file> --min-recall <n>
     python -m reqkb harvest --kb kb --req click-req-3896
                             --changed-files src/click/testing.py,... --pr "#3896"
+    python -m reqkb snapshot --repo <path-or-URL> --commit HEAD
+    python -m reqkb atoms --q CliRunner.invoke
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
+from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
 from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import decode_text, parse_repo
 from .qa import ask
@@ -99,13 +102,17 @@ def _parse_cli_repo(root: str, languages: list[str]):
     return files
 
 
-def _repo_local_path(repo: str) -> tuple[str, str | None]:
-    """Return (local path, temp dir to clean up or None)."""
+def _repo_local_path(repo: str, *, history: bool = False) -> tuple[str, str | None]:
+    """Return (local path, temp dir to clean up or None).
+
+    A URL is cloned at its tip only. ``history`` fetches every commit,
+    branch and tag instead, without a working tree.
+    """
     if os.path.isdir(repo):
         return repo, None
     tmp = tempfile.mkdtemp(prefix="reqkb-repo-")
     subprocess.run(
-        ["git", "clone", "--depth", "1", repo, tmp],
+        ["git", "clone", *(["--bare"] if history else ["--depth", "1"]), repo, tmp],
         check=True, capture_output=True, text=True,
     )
     return tmp, tmp
@@ -268,6 +275,81 @@ def cmd_harvest(args) -> int:
     return 0
 
 
+_ATOM_DB = os.path.join(".reqkb", "atoms.sqlite")
+_FILE_REASONS = {
+    **_SKIP_REASONS,
+    "directory": "缓存/构建/临时目录",
+    "symlink": "符号链接",
+    "submodule": "子模块",
+    "minified": "压缩版脚本",
+    "file-type": "文件类型",
+    "language-disabled": "语言未启用",
+    "syntax-error": "语法错误",
+    "partial-parse": "部分语法无法识别",
+    "too-complex": "嵌套过深",
+    "undecodable": "编码无法识别",
+}
+_FILE_STATUSES = {"ok": "成功", "error": "出错", "ignored": "忽略", "unsupported": "不支持"}
+_KIND_NAMES = {"implementation": "实现", "document": "说明", "test": "验证",
+               "interface": "数据与接口"}
+
+
+def _print_coverage(snapshot: Snapshot) -> None:
+    info, counts = snapshot.info, snapshot.file_counts()
+    print(f"快照 {info['repo']}@{info['commit'][:12]}，范围 {info['root']}")
+    print(f"文件：扫描 {counts['scanned']}，" + "，".join(
+        f"{name} {counts[status]}" for status, name in _FILE_STATUSES.items()))
+    for status, name in _FILE_STATUSES.items():
+        entries = "、".join(f"{_FILE_REASONS[row['reason']]} {row['count']}"
+                           for row in snapshot.reasons() if row["status"] == status)
+        if entries:
+            print(f"  {name}：{entries}")
+    print("原子：" + "，".join(
+        f"{_KIND_NAMES[kind]} {'未收录' if count is None else count}"
+        for kind, count in snapshot.atom_counts().items()))
+
+
+def cmd_snapshot(args) -> int:
+    repo_path, tmp = _repo_local_path(args.repo, history=args.commit != "HEAD")
+    try:
+        # A remote URL can carry a login; keep it out of the index.
+        name = re.sub(r"(?<=://)[^/@]*@", "", args.repo_url or _github_url(args.repo)) \
+            or os.path.basename(os.path.abspath(args.repo))
+        build_snapshot(repo_path, args.db, commit=args.commit,
+                       languages=args.language, repo_name=name)
+    finally:
+        if tmp:
+            subprocess.run(["rm", "-rf", tmp], check=False)
+    with Snapshot(args.db) as snapshot:
+        _print_coverage(snapshot)
+        calls = snapshot.call_counts()
+        print(f"调用：共 {calls['total']}，按名字对应到 1 个定义 {calls['one']}，"
+              f"多个待确认 {calls['several']}，仓库内没有 {calls['none']}，"
+              f"运行时才知道 {calls['dynamic']}")
+        for entry in snapshot.files("error")[:10]:
+            detail = f"，{entry['detail']}" if entry["detail"] else ""
+            print(f"  出错：{entry['path']}（{_FILE_REASONS[entry['reason']]}{detail}）")
+        if (rest := snapshot.file_counts()["error"] - 10) > 0:
+            print(f"  另有 {rest} 个出错文件，见索引的 files 表")
+    print(f"已写入：{args.db}")
+    return 0
+
+
+def cmd_atoms(args) -> int:
+    with Snapshot(args.db) as snapshot:
+        found = snapshot.find(args.q, kind=args.kind, limit=args.limit)
+        for atom in found:
+            print(f"[{_KIND_NAMES[atom['kind']]}] {atom['signature'] or atom['qualname']}")
+            print(f"    {atom['path']}#L{atom['start_line']}-L{atom['end_line']}  {atom['id']}")
+            if atom["missing"]:
+                print(f"    未知：{'、'.join(atom['missing'])}")
+        if not found:
+            print("快照里没有匹配的条目。")
+        print("---- 覆盖范围 ----")
+        _print_coverage(snapshot)
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="reqkb")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -303,7 +385,21 @@ def main(argv=None) -> int:
     p_eval.add_argument("--budget", type=int, default=None)
     p_eval.set_defaults(func=cmd_eval)
 
-    for command in (p_build, p_eval):
+    p_snapshot = sub.add_parser("snapshot", help="index every atom of one commit")
+    p_snapshot.add_argument("--repo", required=True)
+    p_snapshot.add_argument("--commit", default="HEAD")
+    p_snapshot.add_argument("--db", default=_ATOM_DB)
+    p_snapshot.add_argument("--repo-url", default="")
+    p_snapshot.set_defaults(func=cmd_snapshot)
+
+    p_atoms = sub.add_parser("atoms", help="look up atoms in a snapshot")
+    p_atoms.add_argument("--db", default=_ATOM_DB)
+    p_atoms.add_argument("--q", required=True, help="名称或路径的一部分")
+    p_atoms.add_argument("--kind", choices=KINDS, default=None)
+    p_atoms.add_argument("--limit", type=int, default=20)
+    p_atoms.set_defaults(func=cmd_atoms)
+
+    for command in (p_build, p_eval, p_snapshot):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 
@@ -327,6 +423,9 @@ def main(argv=None) -> int:
         return args.func(args)
     except OptionalLanguageError as exc:
         parser.error(str(exc))
+    except SnapshotError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

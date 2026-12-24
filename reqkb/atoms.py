@@ -1,0 +1,626 @@
+"""Atom index: what one commit of a repository contains, with sources.
+
+A snapshot lists every file of the commit with what became of it, and
+the atoms found in the readable ones: implementations (functions,
+classes, methods, script entry points), documentation sections and test
+cases. Each atom points at a path and line range of that commit. What
+could not be read or worked out is recorded as such, never left out
+silently (docs/atom-index.md).
+
+Content comes from the commit itself, not from the working tree, so a
+location is valid for the commit even with uncommitted edits around.
+One database file holds one snapshot; a rebuild replaces it in a single
+transaction, so readers see either the old snapshot or the new one.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import os
+import platform
+import re
+import sqlite3
+import subprocess
+import warnings
+from collections.abc import Iterable, Iterator
+from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from importlib import metadata
+
+from . import __version__
+from .parse import (
+    _INVALID_SOURCE_ERRORS,
+    _TOO_COMPLEX_ERRORS,
+    DEDUP_MIN_CHARS,
+    MAX_CODE_BYTES,
+    MAX_MD_BYTES,
+    SKIP_DIRS,
+    _path_rank,
+    _source_language,
+    _Visitor,
+    decode_text,
+)
+from .retrieve import split_markdown_sections
+from .treesitter import MODULE, load_language, parse_code
+
+FORMAT_VERSION = 1
+LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
+_APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
+
+IMPLEMENTATION, DOCUMENT, TEST = "implementation", "document", "test"
+KINDS = (IMPLEMENTATION, DOCUMENT, TEST)
+# Told to every reader of a snapshot, so that finding none of these is
+# not mistaken for the repository having none.
+NOT_COLLECTED = {
+    "interface": "API、命令、表、事件和配置合同尚未收录",
+}
+STATUSES = ("ok", "error", "ignored", "unsupported")
+
+_SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE files (
+    path TEXT PRIMARY KEY, blob TEXT NOT NULL, size INTEGER,
+    language TEXT, status TEXT NOT NULL, reason TEXT, detail TEXT);
+CREATE TABLE atoms (
+    n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL, type TEXT NOT NULL, language TEXT NOT NULL,
+    name TEXT NOT NULL, qualname TEXT NOT NULL, signature TEXT,
+    path TEXT NOT NULL REFERENCES files(path),
+    start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+    missing TEXT NOT NULL);
+CREATE INDEX atoms_by_name ON atoms(name, language, path);
+CREATE TABLE calls (
+    caller INTEGER REFERENCES atoms(n), path TEXT NOT NULL REFERENCES files(path),
+    line INTEGER NOT NULL, name TEXT, scope TEXT, candidates INTEGER NOT NULL);
+CREATE INDEX calls_by_caller ON calls(caller);
+CREATE TABLE imports (
+    path TEXT NOT NULL REFERENCES files(path), line INTEGER NOT NULL,
+    module TEXT NOT NULL, name TEXT);
+"""
+# Atom types a call can lead to; a script entry point has no callable name.
+_NOT_CALLABLE = ("script", "section", "preamble", "statement")
+
+
+class SnapshotError(RuntimeError):
+    """The snapshot could not be built or read; the message is for the user."""
+
+
+@dataclass
+class Atom:
+    kind: str
+    type: str
+    name: str
+    qualname: str
+    start_line: int
+    end_line: int
+    signature: str | None = None
+    missing: list[str] = field(default_factory=list)
+
+
+@dataclass
+class FileRecord:
+    path: str
+    blob: str
+    size: int | None
+    language: str | None = None
+    status: str = "ok"
+    reason: str | None = None
+    detail: str | None = None
+    atoms: list[Atom] = field(default_factory=list)
+    # (index into atoms or None, called name or None, line)
+    calls: list[tuple[int | None, str | None, int]] = field(default_factory=list)
+    imports: list[tuple[str, str | None, int]] = field(default_factory=list)
+
+    def mark(self, status: str, reason: str, detail: str | None = None) -> None:
+        self.status, self.reason, self.detail = status, reason, detail
+
+
+# --- reading a commit -------------------------------------------------
+
+def _git(repo: str, *args: str) -> bytes:
+    try:
+        return subprocess.run(["git", "-C", repo, *args], check=True,
+                              capture_output=True).stdout
+    except FileNotFoundError as exc:
+        raise SnapshotError("找不到 git 命令，无法读取提交。") from exc
+    except subprocess.CalledProcessError as exc:
+        reason = exc.stderr.decode("utf-8", "replace").strip()
+        raise SnapshotError(f"git {args[0]} 失败：{reason}") from exc
+
+
+def _resolve_commit(repo: str, commit: str) -> str:
+    _git(repo, "rev-parse", "--git-dir")
+    try:
+        if commit.startswith("-"):
+            raise SnapshotError(commit)
+        return _git(repo, "rev-parse", "--verify", "--quiet",
+                    f"{commit}^{{commit}}").decode().strip()
+    except SnapshotError:
+        raise SnapshotError(f"仓库里找不到提交 {commit}。") from None
+
+
+def _list_files(repo: str, commit: str) -> Iterator[tuple[str, FileRecord]]:
+    """(git mode, record) for every entry of the commit below ``repo``."""
+    out = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-name", commit)
+    for entry in filter(None, out.split(b"\0")):
+        head, raw_path = entry.split(b"\t", 1)
+        mode, _type, blob, size = head.decode().split()
+        yield mode, FileRecord(raw_path.decode("utf-8", "backslashreplace"), blob,
+                               None if size == "-" else int(size))
+
+
+class _Blobs:
+    """Reads file contents through one ``git cat-file`` process."""
+
+    def __init__(self, repo: str) -> None:
+        self._process = subprocess.Popen(
+            ["git", "-C", repo, "cat-file", "--batch"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def read(self, blob: str) -> bytes:
+        self._process.stdin.write(blob.encode() + b"\n")
+        self._process.stdin.flush()
+        header = self._process.stdout.readline().split()
+        if len(header) != 3:
+            raise SnapshotError(f"仓库缺少文件内容 {blob}，可能是不完整的克隆。")
+        size = int(header[2])
+        data = self._process.stdout.read(size + 1)
+        if len(data) != size + 1:
+            raise SnapshotError(f"读取文件内容 {blob} 时 git 中断。")
+        return data[:-1]
+
+    def close(self) -> None:
+        self._process.stdin.close()
+        self._process.stdout.close()
+        self._process.wait()
+
+
+# --- finding atoms ----------------------------------------------------
+
+def _screen(mode: str, record: FileRecord, languages: set[str]) -> None:
+    """Apply the rules that need no content (same ones as ``build``)."""
+    *directories, name = record.path.split("/")
+    record.language = "markdown" if name.endswith(".md") else _source_language(name)
+    skipped = next((part for part in directories if part in SKIP_DIRS), None)
+    if mode == "160000":
+        record.mark("ignored", "submodule")
+    elif mode == "120000":
+        record.mark("ignored", "symlink")
+    elif skipped:
+        record.mark("ignored", "directory", skipped)
+    elif record.language is None:
+        record.mark("unsupported", "file-type", os.path.splitext(name)[1] or None)
+    elif record.language == "javascript" and os.path.splitext(name)[0].endswith(".min"):
+        record.mark("ignored", "minified")
+    elif name.startswith(("~$", ".#")):
+        record.mark("ignored", "temp")
+    elif record.language not in languages:
+        record.mark("unsupported", "language-disabled", record.language)
+    elif record.size > (MAX_MD_BYTES if record.language == "markdown" else MAX_CODE_BYTES):
+        record.mark("ignored", "oversized")
+
+
+def _signature(node) -> str | None:
+    try:
+        if isinstance(node, ast.ClassDef):
+            bases = ", ".join(map(ast.unparse, [*node.bases, *node.keywords]))
+            return f"class {node.name}({bases})" if bases else f"class {node.name}"
+        prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+        returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+        return f"{prefix} {node.name}({ast.unparse(node.args)}){returns}"
+    except _TOO_COMPLEX_ERRORS:
+        return None
+
+
+def _is_main_guard(node: ast.AST) -> bool:
+    if not (isinstance(node, ast.If) and isinstance(node.test, ast.Compare)
+            and len(node.test.ops) == 1 and isinstance(node.test.ops[0], ast.Eq)):
+        return False
+    sides = [node.test.left, node.test.comparators[0]]
+    return any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides) and any(
+        isinstance(s, ast.Constant) and s.value == "__main__" for s in sides)
+
+
+def _is_test(path: str, qualname: str, classes: dict[str, ast.ClassDef]) -> bool:
+    """Whether pytest or unittest would collect it, judged by name.
+
+    A class counts when it is named ``Test*`` or inherits from
+    something in a test file, or from a ``*TestCase`` anywhere.
+    """
+    scope, _, name = qualname.rpartition(".")
+    if not name.startswith("test"):
+        return False
+    file_name = path.rsplit("/", 1)[-1]
+    test_file = file_name.startswith("test_") or file_name.endswith("_test.py")
+    if not scope:
+        return test_file
+    if scope not in classes:
+        return False  # nested in a function: a helper, never collected
+    bases = [ast.unparse(base) for base in classes[scope].bases]
+    return any(base.endswith("TestCase") for base in bases) or test_file and (
+        classes[scope].name.startswith("Test") or any(base != "object" for base in bases))
+
+
+def _python_atoms(record: FileRecord, text: str) -> None:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the indexed code's, not ours
+            tree = ast.parse(text)
+        visitor = _Visitor()
+        visitor.visit(tree)
+    except _INVALID_SOURCE_ERRORS as exc:
+        line = getattr(exc, "lineno", None)
+        record.mark("error", "syntax-error",
+                    f"第 {line} 行：{exc.msg}" if line else str(exc))
+        return
+    except _TOO_COMPLEX_ERRORS:
+        record.mark("error", "too-complex")
+        return
+    classes = {name: node for name, node, _ in visitor.definitions
+               if isinstance(node, ast.ClassDef)}
+    for qualname, node, in_class in visitor.definitions:
+        is_class = isinstance(node, ast.ClassDef)
+        test = not is_class and _is_test(record.path, qualname, classes)
+        signature = _signature(node)
+        missing = [] if signature else ["signature"]
+        if test:
+            missing += ["target", "runtime", "result"]
+        record.atoms.append(Atom(
+            TEST if test else IMPLEMENTATION,
+            "class" if is_class else "method" if in_class else "function",
+            node.name, qualname,
+            min([node.lineno, *(d.lineno for d in node.decorator_list)]),
+            node.end_lineno, signature, missing))
+    record.calls = visitor.call_sites
+    record.imports = visitor.import_sites
+
+    if record.path.rsplit("/", 1)[-1] == "__main__.py":
+        entries = [(1, len(_lines(text)))] if tree.body else []
+    else:
+        entries = [(n.lineno, n.end_lineno) for n in tree.body if _is_main_guard(n)]
+    for start, end in entries:
+        index = _add_script(record, "__main__", start, end)
+        record.calls = [
+            (index if owner is None and start <= line <= end else owner, name, line)
+            for owner, name, line in record.calls]
+
+
+def _add_script(record: FileRecord, name: str, start: int, end: int) -> int:
+    record.atoms.append(Atom(IMPLEMENTATION, "script", name, name, start, end,
+                             missing=["signature"]))
+    return len(record.atoms) - 1
+
+
+_JS_TYPES = {"class_declaration": "class", "class": "class", "method_definition": "method"}
+
+
+def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
+    parsed = parse_code(text, record.language)
+    if parsed.has_error:
+        record.mark("error", "partial-parse")
+    for qualname, node_type, start, end in parsed.definitions:
+        name = qualname.split(".")[-1]
+        if record.language == "sql":
+            type_ = "statement" if re.fullmatch(r"statement_\d+_\d+", name) else "object"
+        else:
+            type_ = _JS_TYPES.get(node_type, "function")
+        record.atoms.append(Atom(IMPLEMENTATION, type_, name, qualname, start, end,
+                                 missing=["signature"]))
+    record.calls = parsed.call_sites
+    record.imports = parsed.import_sites
+    if MODULE in parsed.ranges:
+        index = _add_script(record, MODULE, *parsed.ranges[MODULE])
+        record.calls = [(index if owner is None else owner, name, line)
+                        for owner, name, line in record.calls]
+
+
+def _lines(text: str) -> list[str]:
+    """Lines as git and editors count them; ``splitlines`` also breaks
+    at form feeds and Unicode separators."""
+    lines = re.split(r"\r\n|\r|\n", text)
+    return lines if lines[-1] else lines[:-1]
+
+
+def _document_atoms(record: FileRecord, text: str) -> None:
+    lines = _lines(text)
+    sections = split_markdown_sections(lines)
+    missing = ["evidence_status", "implementations"]
+    # Text before the first h2, or the whole file when it has none.
+    end = sections[0]["start_line"] - 1 if sections else len(lines)
+    if any(line.strip() for line in lines[:end]):
+        title = next((m.group(1) for line in lines[:end]
+                      if (m := re.match(r"#\s+(.*?)\s*#*\s*$", line))), "") \
+            or record.path.rsplit("/", 1)[-1]
+        record.atoms.append(Atom(DOCUMENT, "preamble", title, title, 1, end,
+                                 missing=missing))
+    for section in sections:
+        record.atoms.append(Atom(
+            DOCUMENT, "section", section["heading"], section["title_path"],
+            section["start_line"], section["end_line"], missing=missing))
+
+
+def _read_atoms(record: FileRecord, raw: bytes, kept: dict[str, str]) -> None:
+    if b"\x00" in raw[:8192]:
+        record.mark("ignored", "binary")
+        return
+    text, decoded = decode_text(raw)
+    if len(text) >= DEDUP_MIN_CHARS:
+        original = kept.setdefault(
+            hashlib.sha256(text.encode("utf-8")).hexdigest(), record.path)
+        if original != record.path:
+            record.mark("ignored", "duplicate", original)
+            return
+    if record.language == "markdown":
+        _document_atoms(record, text)
+    elif record.language == "python":
+        _python_atoms(record, text)
+    else:
+        _tree_sitter_atoms(record, text)
+    if not decoded and record.status == "ok":
+        record.mark("error", "undecodable")
+
+
+def scan_commit(repo: str, commit: str, languages: Iterable[str] = ()) -> list[FileRecord]:
+    """Every file of the commit, with its atoms or the reason it has none."""
+    enabled = {"python", "markdown", *languages}
+    records = []
+    for mode, record in _list_files(repo, commit):
+        _screen(mode, record, enabled)
+        records.append(record)
+    kept: dict[str, str] = {}
+    with closing(_Blobs(repo)) as blobs:
+        # Best path first, so that of identical files that one is kept.
+        for record in sorted(records, key=lambda r: _path_rank(r.path)):
+            if record.status == "ok":
+                _read_atoms(record, blobs.read(record.blob), kept)
+    return sorted(records, key=lambda r: r.path)
+
+
+# --- storing ----------------------------------------------------------
+
+def _parser_versions(languages: Iterable[str]) -> dict[str, str]:
+    versions = {"reqkb": __version__, "python-ast": platform.python_version()}
+    for package in ["tree-sitter", *(f"tree-sitter-{name}" for name in languages)]:
+        if languages:
+            try:
+                versions[package] = metadata.version(package)
+            except metadata.PackageNotFoundError:
+                versions[package] = "unknown"
+    return versions
+
+
+def _is_locked(exc: sqlite3.Error) -> bool:
+    return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc)
+
+
+def _locked(db_path: str) -> SnapshotError:
+    return SnapshotError(f"{db_path} 正被另一个 reqkb 读取或重建，请稍后重试。")
+
+
+def _connect(db_path: str) -> sqlite3.Connection:
+    """Open for writing; refuse a file that is not an atom index."""
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    connection = sqlite3.connect(db_path, timeout=LOCK_TIMEOUT, isolation_level=None)
+    try:
+        ours = connection.execute("PRAGMA application_id").fetchone()[0] == _APPLICATION_ID
+        used = connection.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+    except sqlite3.DatabaseError as exc:
+        connection.close()
+        if _is_locked(exc):
+            raise _locked(db_path) from exc
+        raise SnapshotError(f"{db_path} 不是原子索引文件，未改动。") from exc
+    if used and not ours:
+        connection.close()
+        raise SnapshotError(f"{db_path} 是别的数据库，未改动。")
+    return connection
+
+
+def _atom_id(kind: str, path: str, qualname: str, occurrence: int) -> str:
+    """``kind:path::qualname``, then ``@2`` and so on for repeated names.
+
+    Headings and file names can hold these separators themselves, so
+    they are percent-encoded where they would make two ids collide.
+    """
+    path = path.replace("%", "%25").replace(":", "%3A")
+    qualname = qualname.replace("%", "%25").replace("@", "%40")
+    suffix = f"@{occurrence}" if occurrence > 1 else ""
+    return f"{kind}:{path}::{qualname}{suffix}"
+
+
+def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]) -> None:
+    for table in ("calls", "imports", "atoms", "files", "meta"):
+        connection.execute(f"DROP TABLE IF EXISTS {table}")
+    for statement in _SCHEMA.split(";\n"):
+        if statement.strip():
+            connection.execute(statement)
+    connection.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
+    connection.executemany("INSERT INTO meta VALUES (?, ?)", [
+        (key, json.dumps(value, ensure_ascii=False)) for key, value in info.items()])
+    connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        (r.path, r.blob, r.size, r.language, r.status, r.reason, r.detail)
+        for r in records])
+
+    in_file: dict[tuple[str, str], int] = {}
+    in_repo: dict[tuple[str, str], int] = {}
+    numbers: dict[tuple[str, int], int] = {}
+    atom_rows = []
+    for record in records:
+        seen: dict[tuple[str, str], int] = {}
+        for index, atom in enumerate(record.atoms):
+            # Same-named atoms of a file are numbered in source order.
+            named = (atom.kind, atom.qualname)
+            seen[named] = seen.get(named, 0) + 1
+            atom_id = _atom_id(atom.kind, record.path, atom.qualname, seen[named])
+            number = numbers[record.path, index] = len(atom_rows) + 1
+            atom_rows.append((
+                number, atom_id, atom.kind, atom.type, record.language, atom.name,
+                atom.qualname, atom.signature, record.path, atom.start_line,
+                atom.end_line, json.dumps(atom.missing)))
+            if atom.type not in _NOT_CALLABLE:
+                for table, key in ((in_file, (record.path, atom.name)),
+                                   (in_repo, (record.language, atom.name))):
+                    table[key] = table.get(key, 0) + 1
+    connection.executemany(
+        f"INSERT INTO atoms VALUES ({', '.join('?' * 12)})", atom_rows)
+
+    def call_rows():
+        for record in records:
+            for owner, name, line in record.calls:
+                scope, count = None, 0
+                if (record.path, name) in in_file:
+                    scope, count = "file", in_file[record.path, name]
+                elif (record.language, name) in in_repo:
+                    scope, count = "repo", in_repo[record.language, name]
+                yield (numbers.get((record.path, owner)), record.path, line,
+                       name, scope, count)
+
+    connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", call_rows())
+    connection.executemany("INSERT INTO imports VALUES (?, ?, ?, ?)", [
+        (r.path, line, module, name) for r in records for module, name, line in r.imports])
+
+
+def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
+                   languages: Iterable[str] = (), repo_name: str = "") -> None:
+    """Index one commit into ``db_path``, replacing what it held."""
+    languages = sorted(set(languages))
+    for name in languages:
+        load_language(name)
+    sha = _resolve_commit(repo, commit)
+    root = _git(repo, "rev-parse", "--show-prefix").decode("utf-8", "replace").strip()
+    connection = _connect(db_path)
+    try:
+        records = scan_commit(repo, sha, languages)
+        info = {
+            "format": FORMAT_VERSION,
+            "repo": repo_name,
+            "commit": sha,
+            "root": root or ".",
+            "languages": ["markdown", "python", *languages],
+            "parsers": _parser_versions(languages),
+            "not_collected": NOT_COLLECTED,
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        connection.execute("BEGIN IMMEDIATE")
+        _write(connection, info, records)
+        connection.execute("COMMIT")
+    except sqlite3.OperationalError as exc:
+        if _is_locked(exc):
+            raise _locked(db_path) from exc
+        raise
+    finally:
+        connection.close()  # rolls back whatever was not committed
+
+
+# --- reading ----------------------------------------------------------
+
+class Snapshot:
+    """Read access to one snapshot; use as a context manager.
+
+    One read transaction spans its lifetime, so everything it returns
+    belongs to the commit in ``info``. A rebuild has to wait until it
+    is closed.
+    """
+
+    def __init__(self, db_path: str) -> None:
+        if not os.path.isfile(db_path):
+            raise SnapshotError(f"找不到原子索引 {db_path}，请先运行 reqkb snapshot。")
+        self._db = sqlite3.connect(db_path, timeout=LOCK_TIMEOUT, isolation_level=None)
+        self._db.row_factory = sqlite3.Row
+        try:
+            self._db.execute("BEGIN")
+            self.info = {row["key"]: json.loads(row["value"])
+                         for row in self._db.execute("SELECT key, value FROM meta")}
+        except sqlite3.DatabaseError as exc:
+            self._db.close()
+            if _is_locked(exc):
+                raise _locked(db_path) from exc
+            raise SnapshotError(f"{db_path} 不是原子索引文件。") from exc
+        if self.info.get("format") != FORMAT_VERSION:
+            self._db.close()
+            raise SnapshotError(f"{db_path} 的格式版本不同，请重新运行 reqkb snapshot。")
+
+    def __enter__(self) -> "Snapshot":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self._db.close()
+
+    def _rows(self, sql: str, args: tuple | dict = ()) -> list[dict]:
+        return [dict(row) for row in self._db.execute(sql, args)]
+
+    def file_counts(self) -> dict[str, int]:
+        """Files by status; ``scanned`` is their sum."""
+        counts = dict.fromkeys(("scanned", *STATUSES), 0)
+        for row in self._db.execute("SELECT status, count(*) FROM files GROUP BY status"):
+            counts[row[0]] = row[1]
+            counts["scanned"] += row[1]
+        return counts
+
+    def reasons(self) -> list[dict]:
+        """Files not fully read, by status, reason and count."""
+        return self._rows("""
+            SELECT status, reason, count(*) AS count FROM files
+            WHERE status != 'ok' GROUP BY status, reason
+            ORDER BY status, count DESC, reason""")
+
+    def files(self, status: str) -> list[dict]:
+        return self._rows("SELECT * FROM files WHERE status = ? ORDER BY path", (status,))
+
+    def atom_counts(self) -> dict[str, int]:
+        """Atoms by kind; None for a kind this snapshot does not collect."""
+        counts = dict.fromkeys(KINDS, 0)
+        counts.update(self._db.execute(
+            "SELECT kind, count(*) FROM atoms GROUP BY kind").fetchall())
+        return counts | dict.fromkeys(self.info["not_collected"])
+
+    def call_counts(self) -> dict[str, int]:
+        """Calls by how many definitions share the called name."""
+        row = self._db.execute("""
+            SELECT count(*), coalesce(sum(candidates = 1), 0),
+                   coalesce(sum(candidates > 1), 0),
+                   coalesce(sum(candidates = 0 AND name IS NOT NULL), 0),
+                   coalesce(sum(name IS NULL), 0) FROM calls""").fetchone()
+        return dict(zip(("total", "one", "several", "none", "dynamic"), row))
+
+    @staticmethod
+    def _atom(row: dict) -> dict:
+        row.pop("n")
+        return row | {"missing": json.loads(row["missing"])}
+
+    def find(self, query: str, *, kind: str | None = None, limit: int = 20) -> list[dict]:
+        """Atoms whose qualified name or path contains ``query``, exact names first."""
+        pattern = "%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"
+        return [self._atom(row) for row in self._rows(r"""
+            SELECT * FROM atoms
+            WHERE (qualname LIKE :pattern ESCAPE '\' OR path LIKE :pattern ESCAPE '\')
+              AND (:kind IS NULL OR kind = :kind)
+            ORDER BY qualname != :query AND name != :query,
+                     qualname NOT LIKE :pattern ESCAPE '\', path, start_line, n
+            LIMIT :limit""", {"pattern": pattern, "kind": kind, "query": query,
+                              "limit": limit})]
+
+    def calls(self, atom_id: str) -> list[dict]:
+        """Calls made by an atom: line, name (None when computed at run
+        time), and how many definitions the name may refer to."""
+        return self._rows("""
+            SELECT calls.path, line, calls.name, scope, candidates
+            FROM calls JOIN atoms ON caller = n WHERE id = ? ORDER BY line, calls.rowid""",
+                          (atom_id,))
+
+    def candidates(self, call: dict) -> list[dict]:
+        """Definitions a call may refer to, matched by name alone.
+
+        A definition in the calling file hides those elsewhere, as in
+        the call graph. Even a single candidate is not proof: the call
+        may lead outside the repository.
+        """
+        marks = ", ".join("?" * len(_NOT_CALLABLE))
+        return [self._atom(row) for row in self._rows(f"""
+            SELECT * FROM atoms WHERE name = ?
+              AND language = (SELECT language FROM files WHERE path = ?)
+              AND (? = 'repo' OR path = ?) AND type NOT IN ({marks})
+            ORDER BY path, start_line, n""",
+            (call["name"], call["path"], call["scope"], call["path"], *_NOT_CALLABLE))]

@@ -134,16 +134,23 @@ class _Visitor(ast.NodeVisitor):
         self.symbols: dict[str, int] = {}   # qualified name -> line number
         self.calls: dict[str, list[tuple[str, int]]] = {}
         self.imports: list[str] = []
+        # The three above keep one entry per qualified name and only
+        # calls with a readable name. These keep every occurrence, for
+        # the atom index (atoms.py).
+        # (qualified name, node, whether it sits directly in a class)
+        self.definitions: list[tuple[str, ast.AST, bool]] = []
+        # (index of the enclosing definition, called name, line number)
+        self.call_sites: list[tuple[int | None, str | None, int]] = []
+        # (module as written, imported name, line number)
+        self.import_sites: list[tuple[str, str | None, int]] = []
         self._stack: list[str] = []
+        self._owners: list[int] = []
 
     def _current(self) -> str:
         return ".".join(self._stack) if self._stack else "<module>"
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self.symbols[".".join(self._stack + [node.name])] = node.lineno
-        self._stack.append(node.name)
-        self.generic_visit(node)
-        self._stack.pop()
+        self._def(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._def(node)
@@ -152,19 +159,29 @@ class _Visitor(ast.NodeVisitor):
         self._def(node)
 
     def _def(self, node) -> None:
-        self.symbols[".".join(self._stack + [node.name])] = node.lineno
+        qualname = ".".join(self._stack + [node.name])
+        self.symbols[qualname] = node.lineno
+        in_class = bool(self._owners) and isinstance(
+            self.definitions[self._owners[-1]][1], ast.ClassDef)
+        self._owners.append(len(self.definitions))
+        self.definitions.append((qualname, node, in_class))
         self._stack.append(node.name)
         self.generic_visit(node)
         self._stack.pop()
+        self._owners.pop()
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self.imports.append(alias.name.split(".")[0])
+            self.import_sites.append((alias.name, None, node.lineno))
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.module:
             self.imports.append(node.module.split(".")[0])
+        module = "." * node.level + (node.module or "")
+        for alias in node.names:
+            self.import_sites.append((module, alias.name, node.lineno))
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
@@ -175,6 +192,8 @@ class _Visitor(ast.NodeVisitor):
             name = node.func.attr
         if name:
             self.calls.setdefault(self._current(), []).append((name, node.lineno))
+        self.call_sites.append(
+            (self._owners[-1] if self._owners else None, name, node.lineno))
         self.generic_visit(node)
 
 
