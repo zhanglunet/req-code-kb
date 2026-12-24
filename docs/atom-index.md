@@ -36,7 +36,9 @@ python -m reqkb atoms --q CliRunner.invoke
 | `table`、`view` | `.sql` 文件里的 `CREATE TABLE`、`CREATE VIEW`，需启用 `--language sql` | 列和表约束 |
 
 - 命令和环境变量会关联到所在的函数（`implementation`）。环境变量每用一次算一条；写在模块顶层的没有对应函数，记为未知。
-- 要运行才知道的名称写成 `<dynamic>`，`missing` 里有 `name`。只赋值一次的模块级字符串常量会代入。
+- 要运行才知道的名称写成 `<dynamic>`，`missing` 里有 `name`。只赋值一次的字符串常量会代入。
+- 名字按 Python 的作用域规则判断，被参数或局部变量遮住的 `os`、`click` 不算。
+- `envvar` 要直接传给 click 的选项或参数，`auto_envvar_prefix` 要传给本文件声明的命令、它的 `context_settings` 或 `click.Context`，否则不收录。
 - 没写名称的命令按 click 的规则从函数名推出。函数名以 `_cmd`、`_command`、`_group`、`_grp` 结尾时，click 8.2 起会去掉后缀，更早的版本不会；这里按新规则写，并把 `name` 记为未知。
 - 命令上有看不出作用的装饰器时，`parameters` 记为未知，装饰器列在 `unread_decorators`。
 - `command` 和 `group` 按装饰器名区分，`@click.command(cls=自定义组)` 仍记为 `command`。

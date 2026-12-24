@@ -186,7 +186,7 @@ def _sql_table(statement, source: bytes) -> SqlTable | None:
 
     def written(node, start: int | None = None) -> str:
         raw = source[node.start_byte if start is None else start:node.end_byte]
-        return " ".join(raw.decode("utf-8", errors="replace").split())
+        return raw.decode("utf-8", errors="replace").strip()
 
     columns, constraints = [], ""
     body = next((c for c in created.named_children if c.type == "column_definitions"), None)
@@ -196,7 +196,7 @@ def _sql_table(statement, source: bytes) -> SqlTable | None:
             columns.append({"name": normalize_sql_identifier(_text(name, source)),
                             "definition": written(child, name.end_byte)})
         elif child.type == "constraints":
-            constraints = written(child).lstrip(", ")
+            constraints = written(child).lstrip(", \t\r\n")
     return SqlTable(_SQL_TABLES[created.type], columns, constraints,
                     bool(columns) and not statement.has_error)
 

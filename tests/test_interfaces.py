@@ -158,6 +158,71 @@ def f(name):
         self.assertEqual(find("environ = {}\nenviron['A']\ngetenv('B')\n"
                               "import os\nos.path.get('C')\n"), [])
 
+    def test_names_follow_python_scopes(self):
+        def found(source):
+            return [i.name for i in find(source)]
+
+        use = "os.getenv('A')"
+        self.assertEqual(found(f"import os\ndef f(os): return {use}\n"), [])
+        self.assertEqual(found(f"import os\ndef f():\n    os = x()\n    {use}\n"), [])
+        self.assertEqual(found(f"import os\ng = lambda os: {use}\n"), [])
+        self.assertEqual(found(f"import os\ng = [{use} for os in y]\n"), [])
+        self.assertEqual(found(f"def f():\n    import os\ndef g(): {use}\n"), [])
+        self.assertEqual(found(f"import os\nos = x()\n{use}\n"), [])
+        self.assertEqual(found(f"class C:\n    import os\n    def f(self): {use}\n"), [])
+        for source in (f"def f():\n    import os\n    def g(): return {use}\n",
+                       f"import os\ndef f(os): pass\ndef g(): {use}\n",
+                       f"import os\ndef f(os={use}): pass\n",
+                       f"class C:\n    import os\n    a = {use}\n",
+                       f"def f():\n    global os\n    import os\ndef g(): {use}\n",
+                       f"def f():\n    os = None\n    def g():\n        nonlocal os\n"
+                       f"        import os\n    {use}\n",
+                       f"try:\n    import os\nexcept ImportError:\n    os = None\n{use}\n"):
+            with self.subTest(source):
+                self.assertEqual(found(source), ["A"])
+        self.assertEqual(found("import os\nN = 'A'\ndef f(N): os.getenv(N)\n"), ["<dynamic>"])
+        self.assertEqual(found("import os\ndef f():\n    n = 'A'\n    os.getenv(n)\n"), ["A"])
+
+    def test_only_click_calls_declare_click_variables(self):
+        self.assertEqual(find("import click\nregister(envvar='A', auto_envvar_prefix='B')\n"), [])
+        items = find("""import click
+click.Option(["--a"], envvar="A")
+
+@click.group()
+def cli(): pass
+
+cli.main(auto_envvar_prefix="M")
+click.Context(cli, auto_envvar_prefix="C")
+runner.invoke(cli, [], auto_envvar_prefix="R")
+runner.invoke(other, [], auto_envvar_prefix="X")
+made = click.Group("made")
+made(auto_envvar_prefix="G")
+""")
+        self.assertEqual([i.name for i in items], ["A", "cli", "M_*", "C_*", "R_*", "G_*"])
+
+    def test_prefix_in_context_settings(self):
+        items = find("""import click
+SHARED = dict(auto_envvar_prefix="S")
+
+@click.command(context_settings=SHARED)
+def a(): pass
+
+@click.command(context_settings=SHARED)
+def b(): pass
+
+@click.command(context_settings={"auto_envvar_prefix": "D"})
+def c(): pass
+
+other = dict(auto_envvar_prefix="NO")
+""")
+        self.assertEqual([(i.name, i.start_line) for i in items if i.type == "environment"],
+                         [("S_*", 2), ("D_*", 10)])
+
+    def test_a_command_defined_twice_is_still_one(self):
+        items = find("import click\n@click.command()\ndef c(): pass\n"
+                     "@click.command()\ndef c(): pass\nc(auto_envvar_prefix='P')\n")
+        self.assertEqual([i.name for i in items], ["c", "c", "P_*"])
+
     def test_click_variables(self):
         items = find('''import click
 
@@ -195,11 +260,15 @@ SELECT 1;
         table, view, copy = (parsed.tables[i] for i in range(3))
         self.assertEqual(parsed.definitions[0][0], "app.User")
         self.assertEqual(table.columns, [{"name": "id", "definition": "int PRIMARY KEY"},
-                                         {"name": "org", "definition": "int NOT NULL"}])
+                                         {"name": "org", "definition": "int\n    NOT NULL"}])
         self.assertEqual(table.constraints, "FOREIGN KEY (org) REFERENCES orgs (id)")
         self.assertEqual([t.complete for t in (table, view, copy)], [True, False, False])
         self.assertEqual([t.type for t in (table, view, copy)], ["table", "view", "table"])
         self.assertNotIn(3, parsed.tables)
+
+    def test_text_in_quotes_is_kept_as_written(self):
+        table = parse_code("CREATE TABLE t (a text DEFAULT 'x  y');", "sql").tables[0]
+        self.assertEqual(table.columns[0]["definition"], "text DEFAULT 'x  y'")
 
     def test_unread_part_makes_the_columns_uncertain(self):
         parsed = parse_code("CREATE TABLE t (id int, ??? broken ((, x int);", "sql")
