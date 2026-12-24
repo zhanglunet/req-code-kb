@@ -250,6 +250,15 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(self.status("Full.one").state, "verified")
         self.assertEqual((self.ids("disputed"), self.ids("lapsed")), ([], [CORE + "Full.one"]))
 
+    def test_a_class_review_does_not_hide_a_faulty_method(self):
+        self.review("Full.one", "wrong", "no")
+        self.review("Full")
+        self.assertEqual(self.status("Full").state, "disputed")
+        self.review("Full.one")
+        self.assertEqual(self.status("Full").state, "verified")
+        self.review("Full.one", "wrong", "no")
+        self.assertEqual(self.status("Full").state, "disputed")
+
     def test_a_class_of_tests(self):
         self.build({"tests/test_more.py": "class TestIt:\n    def test_a(self): pass\n"})
         self.assertEqual(self.status("TestIt").state, "unverified")

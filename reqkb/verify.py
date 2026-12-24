@@ -138,7 +138,7 @@ class Verifier:
         status = self._observed(atom)
         if entry and not current:
             status.basis.append(f"{by}审核过，但之后代码改过，审核已失效")
-        elif entry and status.state != "failing":
+        elif entry and status.state not in ("failing", "disputed"):
             basis = status.basis if status.state == "verified" else []
             status = Status("verified", [*basis, f"{by}审核确认"])
         return status
