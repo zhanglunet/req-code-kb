@@ -230,7 +230,6 @@ class LinkTest(Base):
         self.check(head + "    def unused(): helper()\n"
                           "    class Unused:\n        def m(self): helper()\n", set())
         for body in ("    def used(): helper()\n    used()\n",
-                     "    def used(): helper()\n    wrap(used)\n",
                      "    def deep(): helper()\n    def used(): deep()\n    used()\n",
                      "    @wrap\n    def used(): helper()\n",
                      "    def used(): pass\n    used()\n    def used(): helper()\n    used()\n",
@@ -239,6 +238,36 @@ class LinkTest(Base):
                      "    wrap(lambda: helper())\n"):
             with self.subTest(body):
                 self.check(head + body, {("helper", "call")})
+        self.check(head + "    def passed(): helper()\n    wrap(passed)\n",
+                   {("helper", "reference")})
+
+    def test_what_a_helper_only_names_does_not_run(self):
+        head = "from pkg.core import helper\n"
+        for source, via in (
+                ("def get(): return helper\ndef test_a(): assert callable(get())\n", "reference"),
+                ("def get(): return helper\ndef test_a():\n    get()\n    helper()\n", "call"),
+                ("def run(): helper()\ndef test_a(p): p.setattr('x', run)\n", "reference"),
+                ("def deep(): helper()\ndef run(): deep()\ndef test_a(p): p(run)\n",
+                 "reference"),
+                ("def run(): helper()\ndef test_a(p):\n    p(run)\n    run()\n", "helper"),
+                ("def run(): helper()\ndef test_a():\n    run()\n    x = helper\n", "helper"),
+                ("def test_a():\n    f = helper\n    helper()\n", "call"),
+                ("def test_a(p):\n    class H:\n        def m(self): helper()\n    p(H())\n",
+                 "reference"),
+                ("def test_a(): helper.cache_clear()\n", "reference")):
+            with self.subTest(source):
+                self.check(head + source, {("helper", via)})
+
+    def test_properties_run_when_read(self):
+        for body, via in (("T().size", "call"), ("T.size", "reference"), ("T().work", "reference"),
+                          ("read()", "helper")):
+            with self.subTest(body):
+                self.build({"m.py": "class T:\n    @property\n    def size(self): pass\n"
+                                    "    def work(self): pass\n",
+                            "test_x.py": "from m import T\ndef read(): return T().size\n"
+                                         f"def test_a(): {body}\n"})
+                self.assertEqual({v for t, v, _ in self.links("test_x.py::test_a")
+                                  if t.rpartition(".")[2] in ("size", "work")}, {via})
 
     def test_identical_modules_keep_their_own_imports(self):
         same = "from .impl import f\n" + "# padding\n" * 100
@@ -285,6 +314,25 @@ class LinkTest(Base):
             'runner.invoke(cli, ["later"])',
             'runner.invoke(cli, [name, "config"])',
         ), [full, full, ["cli", "config"], ["cli"], ["cli"], ["cli", "late"], ["cli"]])
+
+    def test_commands_run_when_invoked(self):
+        both = {"cli": "call", "config": "call"}
+        for text, expected in (
+                ('r.invoke(cli, ["config", "set", "k"])', both | {"set": "call"}),
+                ('r.invoke(cli, ["config", "set", "--help"])', both | {"set": "reference"}),
+                ('r.invoke(cli, ["config"])', {"cli": "call", "config": "reference"}),
+                ('r.invoke(cli, ["--help"])', {"cli": "reference"}),
+                ("r.invoke(cli, arguments)", {"cli": "call"}),
+                ("cli.main(arguments)", {"cli": "call"}),
+                ("cli.callback()", {"cli": "call"}),
+                ("cli.get_help(r)", {"cli": "reference"}),
+                ('assert cli.name == "cli"', {"cli": "reference"}),
+                ("print(cli)", {"cli": "reference"})):
+            with self.subTest(text):
+                self.commands(text)
+                self.assertEqual({t.rpartition("::")[2]: via for t, via, _ in
+                                  self.links("test_x.py::test_0") if t.startswith("app.py")
+                                  and t.rpartition("::")[2] in ("cli", "config", "set")}, expected)
 
     def test_options_taking_several_values(self):
         def links(settings, given="'--pair', 'left', 'wrong', 'real'"):

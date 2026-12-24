@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -173,7 +172,6 @@ class Verifier:
     def _of_runs(self, atom: dict) -> Status:
         runs = self._runs.get(atom["id"], []) if self._runs is not None \
             else self.snapshot.runs(atom["id"])
-        runs = [run for run in runs if self._executes(atom, run)]
         failed = [run for run in runs if any(name in run["outcomes"] for name in _FAILED)]
         passed = [run for run in runs if "passed" in run["outcomes"]]
         if failed:
@@ -186,20 +184,6 @@ class Verifier:
         if any(run["outcomes"] for run in runs):
             return Status("unverified", [f"{len(runs)} 个调用它的测试都没有真正跑完"], "results")
         return Status("unverified", [f"{len(runs)} 个调用它的测试没有运行结果"], "results")
-
-    def _executes(self, atom: dict, run: dict) -> bool:
-        """Whether the test runs the atom rather than only names it. A
-        command is named to ``CliRunner.invoke``; a property is read."""
-        if run["via"] in ("call", "helper") or run["command"]:
-            return True
-        if atom["type"] != "method":
-            return False
-        for line in self.lines(atom["path"])[atom["start_line"] - 1:atom["end_line"]]:
-            if not line.strip().startswith("@"):
-                return False  # past the decorators
-            if re.search(r"property\b", line):
-                return True
-        return False
 
 
 def is_verifiable(atom: dict) -> bool:

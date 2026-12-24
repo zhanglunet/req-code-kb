@@ -89,7 +89,7 @@ def lonely(): pass
 ''',
     "tests/test_core.py": '''\
 from click.testing import CliRunner
-from app.core import (Full, Half, Store, fails, named_only, passes, publish_it, skipped, unrun, wraps)
+from app.core import (Full, Half, Store, fails, lonely, named_only, passes, publish_it, skipped, unrun, wraps)
 
 
 def test_passes(): passes()
@@ -102,6 +102,9 @@ def test_load(): Store().load()
 def test_full(): Full().one()
 def test_half(): Half.bad()
 def test_half_good(): Half().good()
+def give(): return named_only
+def test_given(): assert callable(give())
+def test_name(): assert lonely.name == "lonely"
 def test_command(): CliRunner().invoke(publish_it, ["--out", "x"])
 
 
@@ -132,7 +135,7 @@ Call {meth}`~Store.remove`, `app.gone()` or {meth}`it <Plain.stop>`.
     "CHANGES.md": "# 1.0\n\nRemove `Store.ancient`.\n",
 }
 RESULTS = {"passes": "", "fails": "<failure message='no'/>", "skipped": "<skipped/>",
-           "named": "", "path": "", "load": "", "full": "", "half": "<error/>", "half_good": "",
+           "named": "", "given": "", "name": "", "path": "", "load": "", "full": "", "half": "<error/>", "half_good": "",
            "command": "", "wraps": ""}
 CORE = "implementation:src/app/core.py::"
 

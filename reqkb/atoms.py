@@ -843,19 +843,16 @@ class Snapshot:
             ORDER BY test.path, test.start_line, line, target.n""", {"id": atom_id})
 
     def runs(self, atom_id: str | None = None) -> list[dict]:
-        """Tests certainly using a definition (or any): ``target`` and
-        ``test`` are ids, ``outcomes`` the distinct results observed,
-        ``command`` whether the target is the function of a command."""
+        """Tests certain to run a definition (or any): ``target`` and
+        ``test`` are ids, ``outcomes`` the distinct results observed."""
         rows = self._rows("""
-            SELECT target.id AS target, test.id AS test, via,
-                   EXISTS (SELECT 1 FROM atoms i WHERE i.implementation = target.n
-                           AND i.type IN ('command', 'group')) AS command,
+            SELECT target.id AS target, test.id AS test,
                    (SELECT group_concat(DISTINCT outcome) FROM results
                     WHERE results.test = test.n) AS outcomes
             FROM links JOIN atoms test ON test.n = links.source
                        JOIN atoms target ON target.n = links.target
             WHERE test.kind = 'test' AND target.kind = 'implementation' AND candidates = 1
-              AND (:id IS NULL OR target.id = :id)
+              AND via IN ('call', 'helper') AND (:id IS NULL OR target.id = :id)
             ORDER BY test.path, test.start_line, test.n""", {"id": atom_id})
         for row in rows:
             row["outcomes"] = row["outcomes"].split(",") if row["outcomes"] else []
