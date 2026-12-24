@@ -235,11 +235,13 @@ class LinkTest(Base):
                      "    def used(): pass\n    used()\n    def used(): helper()\n    used()\n",
                      "    def unused(a=helper()): Runner()\n",
                      "    class Used:\n        def m(self): helper()\n    Used().m()\n",
-                     "    wrap(lambda: helper())\n"):
+                     "    run = lambda: helper()\n    run()\n",
+                     "    wrap(lambda x=helper(): x)\n"):
             with self.subTest(body):
                 self.check(head + body, {("helper", "call")})
-        self.check(head + "    def passed(): helper()\n    wrap(passed)\n",
-                   {("helper", "reference")})
+        for body in ("    def passed(): helper()\n    wrap(passed)\n",
+                     "    wrap(lambda: helper())\n"):
+            self.check(head + body, {("helper", "reference")})
 
     def test_what_a_helper_only_names_does_not_run(self):
         head = "from pkg.core import helper\n"
@@ -289,6 +291,25 @@ class LinkTest(Base):
         self.build({"app.py": "import click\n@click.command()\n@wrap\nasync def cli(): pass\n",
                     "test_x.py": "from app import cli\ndef test_a(): cli.main([])\n"})
         self.assertIn(("app.py::cli", "call", 1), self.links("test_x.py::test_a"))
+
+    def test_generator_expressions_run_when_consumed(self):
+        for body, via in (("x = (helper() for _ in y)", "reference"),
+                          ("x = (_ for _ in y if helper())", "reference"),
+                          ("x = (_ for a in y for _ in helper())", "reference"),
+                          ("x = (run() for _ in y)", "reference"),
+                          ("x = (_ for _ in helper())", "call"),
+                          ("x = [helper() for _ in y]", "call"),
+                          ("assert any(helper() for _ in y)", "call"),
+                          ("x = (helper() for _ in y); list(x)", "call"),
+                          ("list(run() for _ in y)", "helper")):
+            with self.subTest(body):
+                self.check("from pkg.core import helper\ndef run(): helper()\n"
+                           f"def test_a(y): {body}\n", {("helper", via)})
+        self.check("from pkg.core import helper\ndef test_a(y): x = (helper() for _ in y)\n",
+                   {("helper", "reference")})
+        with Snapshot(self.db) as snapshot:  # where the call leads is known all the same
+            self.assertEqual([call["linked"] for call in
+                              snapshot.calls("test:tests/test_x.py::test_a")], [1])
 
     def test_properties_run_when_read(self):
         for body, via in (("T().size", "call"), ("T.size", "reference"), ("T().work", "reference"),

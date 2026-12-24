@@ -47,6 +47,7 @@ class Use:
     arguments: list[str | None] | None = None  # command line given along
     called: str | None = None  # name as written, if this is a call
     consumed: bool = False  # whether a coroutine or generator so made would run
+    dormant: bool = False  # in a lambda or generator expression not seen to run
     helper: str | None = None  # "run" or only "passed" on, if in a helper of a test
 
 
@@ -128,6 +129,24 @@ class _Reader:
         return found | {value for node in found if isinstance(node, ast.Name)
                         for value in self.names.bindings(node) if isinstance(value, ast.AST)}
 
+    @cached_property
+    def dormant(self) -> set[ast.AST]:
+        """What stands in lambdas that are not called here and in
+        generator expressions that are not consumed."""
+        called = {value for node in ast.walk(self.tree) if isinstance(node, ast.Call)
+                  for value in (node.func, *self.names.bindings(node.func))}
+        found: set[ast.AST] = set()
+        for node in ast.walk(self.tree):
+            parts: list[ast.AST] = []
+            if isinstance(node, ast.Lambda) and node not in called:
+                parts = [node.body]
+            elif isinstance(node, ast.GeneratorExp) and node not in self.consumed:
+                # Only the first iterable is evaluated at once.
+                parts = [node.elt, *node.generators[0].ifs, *node.generators[1:]]
+            for part in parts:
+                found.update(ast.walk(part))
+        return found
+
     def targets(self, node: ast.AST, depth: int = 0) -> list[str]:
         """References for everything an expression may be; [] if unsure."""
         if depth > _MAX_DEPTH:
@@ -199,16 +218,17 @@ class _Reader:
             if isinstance(node, (ast.Name, ast.Attribute)):
                 if isinstance(node.ctx, ast.Load):
                     consumed = called.get(node, node) in self.consumed
+                    dormant = node in self.dormant
                     if targets := self.targets(node):
                         name = node.id if isinstance(node, ast.Name) else node.attr
                         runs = via in ("call", "applied", "invoked")
                         found.append(Use(node.lineno, "call" if runs else via,
                                          targets, arguments,
                                          name if via == "call" or node in called else None,
-                                         consumed))
+                                         consumed, dormant))
                     helpers += [
                         (node.lineno, helper, certain and via in ("call", "applied", "invoked")
-                         and (consumed or not _is_lazy(helper)))
+                         and not dormant and (consumed or not _is_lazy(helper)))
                         for helper, certain in self.helpers(targets, inside)]
                 while isinstance(node, ast.Attribute):
                     node = node.value
@@ -679,7 +699,7 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str],
         if not use.consumed and any(index in modules[file].lazy for file, index in found
                                     if (file, index) not in commands):
             runs = False
-        if not runs or use.helper == "passed":
+        if not runs or use.dormant or use.helper == "passed":
             return "reference"
         return "helper" if use.helper else "call"
 
