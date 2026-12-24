@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -226,12 +227,13 @@ class AtomIndexTest(unittest.TestCase):
         os.remove(os.path.join(self.root, "a.py"))
         write(self.root, {"b.py": "def new():\n    pass\n"})
         build_snapshot(self.root, self.db)
-        self.assertEqual([a["name"] for a in self.open().find("")], ["old"])
+        with Snapshot(self.db) as snapshot:
+            self.assertEqual([a["name"] for a in snapshot.find("")], ["old"])
         commit(self.root)
         build_snapshot(self.root, self.db)
-        snapshot = self.open()
-        self.assertEqual([a["name"] for a in snapshot.find("")], ["new"])
-        self.assertEqual(snapshot.find("old"), [])
+        with Snapshot(self.db) as snapshot:
+            self.assertEqual([a["name"] for a in snapshot.find("")], ["new"])
+            self.assertEqual(snapshot.find("old"), [])
         build_snapshot(self.root, self.db, commit=first)
         self.assertEqual([a["name"] for a in self.open().find("")], ["old"])
 
@@ -253,6 +255,52 @@ class AtomIndexTest(unittest.TestCase):
         with patch("reqkb.atoms.json.dumps", side_effect=fail), self.assertRaises(RuntimeError):
             build_snapshot(self.root, self.db)
         self.assertEqual([a["name"] for a in self.open().find("")], ["old"])
+
+    def test_an_open_reader_never_mixes_two_commits(self):
+        first = self.build({"a.py": "def old():\n    pass\n"})
+        write(self.root, {"a.py": "def new():\n    pass\n"})
+        commit(self.root)
+        with Snapshot(self.db) as snapshot, patch("reqkb.atoms.LOCK_TIMEOUT", 0.1):
+            with self.assertRaisesRegex(SnapshotError, "正被"):
+                build_snapshot(self.root, self.db)
+            self.assertEqual(snapshot.info["commit"], first)
+            self.assertEqual([a["name"] for a in snapshot.find("")], ["old"])
+        build_snapshot(self.root, self.db)
+        self.assertEqual([a["name"] for a in self.open().find("")], ["new"])
+
+    def test_reading_during_a_rebuild_says_so(self):
+        self.build({"a.py": "def old():\n    pass\n"})
+        with contextlib.closing(sqlite3.connect(self.db, isolation_level=None)) as db:
+            db.execute("BEGIN EXCLUSIVE")
+            with patch("reqkb.atoms.LOCK_TIMEOUT", 0.1), \
+                    self.assertRaisesRegex(SnapshotError, "正被"):
+                Snapshot(self.db)
+
+    def test_ids_stay_distinct_whatever_the_names(self):
+        files = {"g.md": "## Setup\na\n## Setup\nb\n## Setup@2\nc\n## Setup%402\nd\n"
+                         "## h.md::X\ne\n"}
+        if os.name != "nt":
+            files["g.md::h.md"] = files["g.md::h.md.md"] = "## X\nother\n" * 5
+        self.build(files)
+        snapshot = self.open()
+        self.assertEqual([a["id"] for a in snapshot.find("g.md") if a["path"] == "g.md"], [
+            "document:g.md::Setup", "document:g.md::Setup@2", "document:g.md::Setup%402",
+            "document:g.md::Setup%25402", "document:g.md::h.md::X"])
+
+    def test_url_with_an_older_commit_branch_or_tag(self):
+        first = self.build({"a.py": "def old():\n    pass\n"})
+        git(self.root, "tag", "v1")
+        git(self.root, "branch", "side")
+        write(self.root, {"a.py": "def new():\n    pass\n"})
+        commit(self.root)
+        url = Path(self.root).as_uri()
+        for name, expected in ((first, "old"), (first[:8], "old"), ("v1", "old"),
+                               ("side", "old"), ("HEAD~1", "old"), ("HEAD", "new")):
+            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["snapshot", "--repo", url, "--commit", name,
+                                       "--db", self.db]), 0)
+                with Snapshot(self.db) as snapshot:
+                    self.assertEqual([a["name"] for a in snapshot.find("")], [expected])
 
     def test_other_files_are_never_replaced(self):
         write(self.root, {"a.py": ""})

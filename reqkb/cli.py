@@ -102,13 +102,17 @@ def _parse_cli_repo(root: str, languages: list[str]):
     return files
 
 
-def _repo_local_path(repo: str) -> tuple[str, str | None]:
-    """Return (local path, temp dir to clean up or None)."""
+def _repo_local_path(repo: str, *, history: bool = False) -> tuple[str, str | None]:
+    """Return (local path, temp dir to clean up or None).
+
+    A URL is cloned at its tip only. ``history`` fetches every commit,
+    branch and tag instead, without a working tree.
+    """
     if os.path.isdir(repo):
         return repo, None
     tmp = tempfile.mkdtemp(prefix="reqkb-repo-")
     subprocess.run(
-        ["git", "clone", "--depth", "1", repo, tmp],
+        ["git", "clone", *(["--bare"] if history else ["--depth", "1"]), repo, tmp],
         check=True, capture_output=True, text=True,
     )
     return tmp, tmp
@@ -306,7 +310,7 @@ def _print_coverage(snapshot: Snapshot) -> None:
 
 
 def cmd_snapshot(args) -> int:
-    repo_path, tmp = _repo_local_path(args.repo)
+    repo_path, tmp = _repo_local_path(args.repo, history=args.commit != "HEAD")
     try:
         # A remote URL can carry a login; keep it out of the index.
         name = re.sub(r"(?<=://)[^/@]*@", "", args.repo_url or _github_url(args.repo)) \

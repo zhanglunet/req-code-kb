@@ -8,6 +8,8 @@ python -m reqkb snapshot --repo <仓库路径或 URL> --commit HEAD
 python -m reqkb atoms --q CliRunner.invoke
 ```
 
+`--commit` 可以是提交号、分支或标签。`--repo` 给网址时，指定 `HEAD` 以外的提交会下载全部历史，大仓库会慢一些。
+
 默认写到 `.reqkb/atoms.sqlite`，用 `--db` 可换位置。`--language` 的用法与 `build` 相同。
 
 ## 收录内容
@@ -19,7 +21,7 @@ python -m reqkb atoms --q CliRunner.invoke
 | 验证 `test` | 按 pytest、unittest 的命名规则识别的 Python 测试 | 检查对象、运行时版本、运行结果 |
 | 数据与接口 `interface` | 尚未收录，快照里会明确标出 | |
 
-同一文件里重名的定义都保留，编号依次加 `@2`、`@3`。
+同一文件里重名的定义都保留，编号依次加 `@2`、`@3`。名称里原有的 `@`、`%` 以及路径里的 `:`、`%` 在编号中写成 `%40` 这类形式，避免撞号。
 
 测试只按名字判断，没有真的运行测试工具，所以可能和实际收集结果不同。JavaScript、Bash 和 SQL 的测试不识别。
 
@@ -51,6 +53,7 @@ Python 的语法判断取决于运行 reqkb 的 Python 版本，版本号记在�
 ## 存储
 
 一个文件存一份快照。重建在一个 SQLite 事务里整份替换，中途失败时旧快照保持不变，已删除的条目不会留下。
+读取期间内容固定在同一个提交；此时重建最多等 5 秒，仍被占用就报错，旧快照不变。
 目标文件若不是原子索引，会拒绝写入。
 
 ## 实测

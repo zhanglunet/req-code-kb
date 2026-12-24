@@ -47,6 +47,7 @@ from .retrieve import split_markdown_sections
 from .treesitter import MODULE, load_language, parse_code
 
 FORMAT_VERSION = 1
+LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
 IMPLEMENTATION, DOCUMENT, TEST = "implementation", "document", "test"
@@ -391,20 +392,42 @@ def _parser_versions(languages: Iterable[str]) -> dict[str, str]:
     return versions
 
 
+def _is_locked(exc: sqlite3.Error) -> bool:
+    return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc)
+
+
+def _locked(db_path: str) -> SnapshotError:
+    return SnapshotError(f"{db_path} 正被另一个 reqkb 读取或重建，请稍后重试。")
+
+
 def _connect(db_path: str) -> sqlite3.Connection:
     """Open for writing; refuse a file that is not an atom index."""
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-    connection = sqlite3.connect(db_path, isolation_level=None)
+    connection = sqlite3.connect(db_path, timeout=LOCK_TIMEOUT, isolation_level=None)
     try:
         ours = connection.execute("PRAGMA application_id").fetchone()[0] == _APPLICATION_ID
         used = connection.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
     except sqlite3.DatabaseError as exc:
         connection.close()
+        if _is_locked(exc):
+            raise _locked(db_path) from exc
         raise SnapshotError(f"{db_path} 不是原子索引文件，未改动。") from exc
     if used and not ours:
         connection.close()
         raise SnapshotError(f"{db_path} 是别的数据库，未改动。")
     return connection
+
+
+def _atom_id(kind: str, path: str, qualname: str, occurrence: int) -> str:
+    """``kind:path::qualname``, then ``@2`` and so on for repeated names.
+
+    Headings and file names can hold these separators themselves, so
+    they are percent-encoded where they would make two ids collide.
+    """
+    path = path.replace("%", "%25").replace(":", "%3A")
+    qualname = qualname.replace("%", "%25").replace("@", "%40")
+    suffix = f"@{occurrence}" if occurrence > 1 else ""
+    return f"{kind}:{path}::{qualname}{suffix}"
 
 
 def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]) -> None:
@@ -425,12 +448,12 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     numbers: dict[tuple[str, int], int] = {}
     atom_rows = []
     for record in records:
-        seen: dict[str, int] = {}
+        seen: dict[tuple[str, str], int] = {}
         for index, atom in enumerate(record.atoms):
             # Same-named atoms of a file are numbered in source order.
-            base = f"{atom.kind}:{record.path}::{atom.qualname}"
-            seen[base] = seen.get(base, 0) + 1
-            atom_id = base if seen[base] == 1 else f"{base}@{seen[base]}"
+            named = (atom.kind, atom.qualname)
+            seen[named] = seen.get(named, 0) + 1
+            atom_id = _atom_id(atom.kind, record.path, atom.qualname, seen[named])
             number = numbers[record.path, index] = len(atom_rows) + 1
             atom_rows.append((
                 number, atom_id, atom.kind, atom.type, record.language, atom.name,
@@ -481,31 +504,39 @@ def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         connection.execute("BEGIN IMMEDIATE")
-        try:
-            _write(connection, info, records)
-        except BaseException:
-            connection.execute("ROLLBACK")
-            raise
+        _write(connection, info, records)
         connection.execute("COMMIT")
+    except sqlite3.OperationalError as exc:
+        if _is_locked(exc):
+            raise _locked(db_path) from exc
+        raise
     finally:
-        connection.close()
+        connection.close()  # rolls back whatever was not committed
 
 
 # --- reading ----------------------------------------------------------
 
 class Snapshot:
-    """Read access to one snapshot; use as a context manager."""
+    """Read access to one snapshot; use as a context manager.
+
+    One read transaction spans its lifetime, so everything it returns
+    belongs to the commit in ``info``. A rebuild has to wait until it
+    is closed.
+    """
 
     def __init__(self, db_path: str) -> None:
         if not os.path.isfile(db_path):
             raise SnapshotError(f"找不到原子索引 {db_path}，请先运行 reqkb snapshot。")
-        self._db = sqlite3.connect(db_path)
+        self._db = sqlite3.connect(db_path, timeout=LOCK_TIMEOUT, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         try:
+            self._db.execute("BEGIN")
             self.info = {row["key"]: json.loads(row["value"])
                          for row in self._db.execute("SELECT key, value FROM meta")}
         except sqlite3.DatabaseError as exc:
             self._db.close()
+            if _is_locked(exc):
+                raise _locked(db_path) from exc
             raise SnapshotError(f"{db_path} 不是原子索引文件。") from exc
         if self.info.get("format") != FORMAT_VERSION:
             self._db.close()
