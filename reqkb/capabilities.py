@@ -13,7 +13,7 @@ import math
 import re
 import textwrap
 
-from .atoms import TEST, Snapshot, SnapshotError
+from .atoms import INTERFACE, TEST, Snapshot, SnapshotError
 from .evidence import OUTCOME_NAMES, _documents, _short, _subject, _tests, _walk
 from .retrieve import tokenize
 from .words import is_test_path
@@ -49,11 +49,13 @@ def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT) -> 
     places = snapshot.places(scores)
     named = _identifiers(question)
     groups: dict[tuple[str, str], list[tuple[float, int]]] = {}
-    for number, (path, qualname) in places.items():
+    for number, (path, qualname, kind) in places.items():
         owner, _, name = qualname.rpartition(".")
         score = scores[number] + _NAMED * (name in named) \
             + _NAMED / 2 * (owner.rpartition(".")[2] in named)
-        groups.setdefault((path, qualname.partition(".")[0]), []).append((-score, number))
+        # What precedes the dot is a schema for a table, not its whole.
+        whole = qualname if kind == INTERFACE else qualname.partition(".")[0]
+        groups.setdefault((path, whole), []).append((-score, number))
     ranked = sorted((sorted(members), key) for key, members in groups.items())
     return {
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
@@ -88,10 +90,12 @@ def _describe(snapshot: Snapshot, numbers: list[int], matched: list[str]) -> dic
                 and not is_test_path(user["path"]):
             commands |= {i["id"]: i for i in snapshot.interfaces(user["id"])
                          if i["type"] in ("command", "group")}
-    tests = _tests(snapshot, ids)
+    linked = _tests(snapshot, ids)
+    tests = [t for t in linked if t["candidates"] == 1]
     reaching = {link["source"] for link in snapshot.uses(
         [u["id"] for u in users if u["candidates"] == 1], forward=False)
         if link["kind"] == TEST and link["candidates"] == 1} - {t["id"] for t in tests}
+    unsure = {t["id"] for t in linked if t["candidates"] > 1} - reaching
     outcomes: dict[str, int] = {}
     for test in tests:
         for name, number in test["outcomes"].items():
@@ -99,14 +103,15 @@ def _describe(snapshot: Snapshot, numbers: list[int], matched: list[str]) -> dic
     return {**atom, "summary": _summary(snapshot, atom), "matched": matched,
             "others": others, "entry_count": len(commands),
             "entries": list(commands.values())[:_ENTRIES],
-            "tests": len(tests), "indirect_tests": len(reaching), "outcomes": outcomes,
+            "tests": len(tests), "indirect_tests": len(reaching),
+            "unsure_tests": len(unsure), "outcomes": outcomes,
             "documents": _documents(snapshot, subject[0]),
             "namesakes": _namesakes(snapshot, atom)}
 
 
 def _namesakes(snapshot: Snapshot, atom: dict) -> int:
     """Other definitions that a document naming this one may mean."""
-    if atom["type"] == "method":
+    if "." in atom["qualname"]:
         tail = ".".join(atom["qualname"].split(".")[-2:])
         return sum(1 for other in snapshot.named(atom["name"])
                    if other["kind"] == atom["kind"] and not other["details"].get("overload")
@@ -153,6 +158,8 @@ def render(result: dict) -> str:
             if item["tests"] else []
         if item["indirect_tests"]:
             tests.append(f"{item['indirect_tests']} 个只经由用到它的代码")
+        if item["unsure_tests"]:
+            tests.append(f"{item['unsure_tests']} 个用到同名定义之一，不确定是不是它")
         out.append("   测试：" + ("，".join(tests) or "没找到"))
         documents = item["documents"]
         unsure = f"（另有 {item['namesakes']} 个同名定义，未区分）" if item["namesakes"] else ""

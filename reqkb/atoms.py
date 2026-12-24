@@ -770,9 +770,10 @@ class Snapshot:
             "SELECT n, words FROM atoms WHERE n IN (SELECT value FROM json_each(?))",
             (json.dumps(list(weights)),))]
 
-    def places(self, numbers: Iterable[int]) -> dict[int, tuple[str, str]]:
-        return {number: (path, qualname) for number, path, qualname in self._db.execute(
-            "SELECT n, path, qualname FROM atoms WHERE n IN (SELECT value FROM json_each(?))",
+    def places(self, numbers: Iterable[int]) -> dict[int, tuple[str, str, str]]:
+        """Path, qualified name and kind of atoms, by number."""
+        return {number: tuple(place) for number, *place in self._db.execute(
+            "SELECT n, path, qualname, kind FROM atoms WHERE n IN (SELECT value FROM json_each(?))",
             (json.dumps(list(numbers)),))}
 
     def atoms_numbered(self, numbers: list[int]) -> list[dict]:

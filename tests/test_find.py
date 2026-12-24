@@ -18,6 +18,7 @@ from reqkb.atoms import Snapshot, SnapshotError, build_snapshot
 from reqkb.capabilities import render, search
 from reqkb.cli import main
 from reqkb.results import import_results
+from reqkb.treesitter import OptionalLanguageError
 from reqkb.words import is_test_path, pack, unpack
 
 FILES = {
@@ -52,6 +53,12 @@ def shrink(image):
     return image
 
 
+if limit:
+    def compress(data): return data
+else:
+    def compress(data): return None
+
+
 def rotate(image):
     limit = "thumbnail"
     return image
@@ -83,7 +90,7 @@ def save_everything(out):
 ''',
     "tests/test_core.py": '''\
 import click
-from app.core import Report, _render
+from app.core import Report, _render, compress
 
 
 @click.command("only-in-test")
@@ -98,6 +105,10 @@ def test_pdf():
 def test_both_ways():
     _render("x")
     Report().export_pdf("x")
+
+
+def test_either():
+    compress("x")
 
 
 def test_through_the_command():
@@ -122,6 +133,7 @@ class FindTest(unittest.TestCase):
         build_snapshot(cls.repo, cls.db)
         report = Path(cls.tmp.name, "junit.xml")
         report.write_text('<testsuite><testcase classname="tests.test_core" name="test_pdf"/>'
+                          '<testcase classname="tests.test_core" name="test_either"/>'
                           "</testsuite>", encoding="utf-8")
         import_results(cls.db, str(report), commit=git(cls.repo, "rev-parse", "HEAD"))
         cls.snapshot = Snapshot(cls.db)
@@ -177,6 +189,33 @@ class FindTest(unittest.TestCase):
                      "命令入口：没找到", "测试：没找到", "文档：没找到"):
             self.assertIn(part, text)
         self.assertIn("另有 1 个同名定义", render(self.find("缩小图片")))
+
+    def test_tests_that_may_use_a_namesake_are_told_apart(self):
+        found = self.find("compress")["found"]
+        self.assertEqual([(f["tests"], f["unsure_tests"], f["outcomes"]) for f in found],
+                         [(0, 1, {})])
+        text = render(self.find("compress"))
+        self.assertIn("1 个用到同名定义之一，不确定是不是它", text)
+        self.assertNotIn("直接用到", text)
+
+    def test_tables_of_one_schema_are_apart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp, "repo")
+            repo.mkdir()
+            git(repo, "init", "-q")
+            write(repo, {"s.sql": "".join(
+                f"CREATE TABLE {name} (customer INT);\n"
+                for name in ("sales.a", "sales.b", "sales.c", "sales.d", "old.d"))})
+            commit(repo)
+            try:
+                build_snapshot(repo, str(Path(tmp, "a.db")), languages=["sql"])
+            except OptionalLanguageError as error:
+                self.skipTest(str(error))
+            with Snapshot(str(Path(tmp, "a.db"))) as snapshot:
+                found = search(snapshot, "customer")["found"]
+                self.assertEqual({f["qualname"] for f in found},
+                                 {"sales.a", "sales.b", "sales.c", "sales.d", "old.d"})
+                self.assertEqual({f["namesakes"] for f in found}, {0})
 
     def test_commands_are_found_by_name_with_their_function(self):
         found = self.find("publish")["found"]
