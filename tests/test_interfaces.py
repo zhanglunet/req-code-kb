@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from reqkb.interfaces import find_interfaces
+from reqkb.names import Names
 from reqkb.parse import _Visitor
 from reqkb.treesitter import OptionalLanguageError, load_language, parse_code
 
@@ -16,7 +17,7 @@ def find(source):
     tree = ast.parse(source)
     visitor = _Visitor()
     visitor.visit(tree)
-    return find_interfaces(tree, visitor.definitions)
+    return find_interfaces(visitor.definitions, Names(tree))
 
 
 def one(source):
