@@ -101,7 +101,9 @@ class LinkTest(Base):
                        "def test_a():\n    h = H()\n    h.run()\n",
                        "class H:\n    @staticmethod\n    def run(): helper()\n"
                        "def test_a(): H.run()\n",
-                       "class H:\n    def __init__(self): helper()\ndef test_a(): H()\n"):
+                       "class H:\n    def __init__(self): helper()\ndef test_a(): H()\n",
+                       "class B:\n    def __init__(self): helper()\n"
+                       "class H(B): pass\ndef test_a(): H()\n"):
             with self.subTest(source):
                 self.check("from pkg.core import helper\n" + source, {("helper", "helper")})
         self.check("from pkg.core import helper\nclass H:\n    def run(self): helper()\n"
@@ -189,6 +191,17 @@ class LinkTest(Base):
             with self.subTest(body):
                 self.check(head + body, {("helper", "call")})
 
+    def test_identical_modules_keep_their_own_imports(self):
+        same = "from .impl import f\n" + "# padding\n" * 100
+        self.build({f"{d}/{name}": text for d in "ab" for name, text in {
+            "__init__.py": "", "mod.py": same, "impl.py": f"def f(): return '{d}'\n"}.items()}
+            | {"test_x.py": "import a.mod, b.mod\ndef test_a(): a.mod.f()\n"
+                            "def test_b(): b.mod.f()\n"})
+        with Snapshot(self.db) as snapshot:
+            self.assertEqual([f["path"] for f in snapshot.files("ignored")], ["b/mod.py"])
+        for d in "ab":
+            self.assertEqual(self.links(f"test_x.py::test_{d}"), {(f"{d}/impl.py::f", "call", 1)})
+
     def test_several_definitions_are_marked(self):
         self.build({"m.py": "import typing\nif A:\n    def f(): pass\nelse:\n    def f(): pass\n"
                             "@typing.overload\ndef g(a): ...\ndef g(a): pass\n",
@@ -223,6 +236,24 @@ class LinkTest(Base):
             'runner.invoke(cli, ["later"])',
             'runner.invoke(cli, [name, "config"])',
         ), [full, full, ["cli", "config"], ["cli"], ["cli"], ["cli", "late"], ["cli"]])
+
+    def test_options_taking_several_values(self):
+        def links(settings):
+            self.build({"app.py": "import click\n@click.group()\n"
+                                  f"@click.option('--pair', {settings})\ndef cli(pair): pass\n"
+                                  "@cli.command()\ndef wrong(): pass\n"
+                                  "@cli.command()\ndef real(): pass\n",
+                        "test_x.py": "from app import cli\ndef test_a(r):\n"
+                                     "    r.invoke(cli, ['--pair', 'left', 'wrong', 'real'])\n"})
+            return {t.rpartition("::")[2] for t, _, _ in self.links("test_x.py::test_a")} - {"cli"}
+
+        self.assertEqual(links("type=str"), {"wrong"})
+        self.assertEqual(links("type=click.INT"), {"wrong"})
+        for settings in ("type=(str, str)", "nargs=2", "type=click.Tuple([str, str])",
+                         "type=(str, str), multiple=True"):
+            self.assertEqual(links(settings), {"real"}, settings)
+        for settings in ("type=PAIR", "multiple=True, default=[(1, 2)]", "nargs=N"):
+            self.assertEqual(links(settings), set(), settings)
 
     def test_missing_fields_follow_the_links(self):
         self.build({"app.py": CLI, "test_x.py":

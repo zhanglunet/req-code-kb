@@ -197,8 +197,9 @@ class _Reader:
                 if isinstance(node, _FUNCTIONS):
                     yield node
                 else:
-                    yield from (item for item in node.body if isinstance(item, _FUNCTIONS)
-                                and (inside or item.name == "__init__"))
+                    yield from self.members(f"{qualname}.__init__")
+                    if inside:
+                        yield from (n for n in node.body if isinstance(n, _FUNCTIONS))
 
     def members(self, target: str, depth: int = 0) -> list[ast.AST]:
         """Definitions of ``name`` or ``Class.method``, bases in this
@@ -347,10 +348,13 @@ class _Resolver:
                             min(path.count("/"), other.count("/")))
             best = max(map(nearness, found), default=0)
             found = [other for other in found if nearness(other) == best]
-        return [self.duplicates.get(place, place) for place in found]
+        return found
 
     def _member(self, path: str, parts: list[str], depth: int) -> set[Key]:
-        module = self.modules.get(path)
+        # A duplicate shares the atoms of the file kept in its place, but
+        # its relative imports start from where it is.
+        kept = self.duplicates.get(path, path)
+        module = self.modules.get(kept)
         if module is None:
             return set()
         names = [part.removesuffix("()") for part in parts]
@@ -358,7 +362,7 @@ class _Resolver:
             indexes = module.definitions.get(".".join(names[:size]))
             if not indexes:
                 continue
-            here = {(path, index) for index in indexes}
+            here = {(kept, index) for index in indexes}
             if size == len(parts):
                 return here
             # Of an instance only a method found is certain; anything
@@ -392,6 +396,31 @@ def _is_flag(parameter: dict) -> bool | None:
     return None if "**" in settings else False
 
 
+def _value_count(settings: dict[str, str]) -> int | None:
+    """How many values an option takes each time; None if not certain."""
+    if "nargs" in settings:
+        return int(settings["nargs"]) if settings["nargs"].isdigit() else None
+    given = settings.get("type", "None")
+    try:
+        type_, default = (ast.parse(text, mode="eval").body
+                          for text in (given, settings.get("default", "None")))
+    except SyntaxError:
+        return None
+    if isinstance(type_, ast.Call) and given.partition("(")[0] in ("click.Tuple", "Tuple"):
+        type_ = type_.args[0] if type_.args else None
+        if not isinstance(type_, (ast.Tuple, ast.List)):
+            return None
+    if isinstance(type_, (ast.Tuple, ast.List)):
+        return len(type_.elts)
+    if isinstance(type_, ast.Name) and type_.id not in ("str", "int", "float", "bool"):
+        return None  # may name a tuple
+    # Without a type, click takes it from a default such as [(1, 2)].
+    if given == "None" and isinstance(default, (ast.Tuple, ast.List)) and any(
+            not isinstance(item, ast.Constant) for item in default.elts):
+        return None
+    return 1
+
+
 def _subcommand(arguments: list[str | None], command: Command) -> tuple[str, list] | None:
     """(first argument that is no option of the group, those after it)."""
     if any(p["kind"] == "argument" for p in command.parameters):
@@ -411,10 +440,10 @@ def _subcommand(arguments: list[str | None], command: Command) -> tuple[str, lis
         if flag is None:
             return None
         if not flag and not given:
-            count = option["constraints"].get("nargs", "1")
-            if not count.isdigit():
+            count = _value_count(option["constraints"])
+            if count is None:
                 return None
-            position += int(count)
+            position += count
     return None
 
 
