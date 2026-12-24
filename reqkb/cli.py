@@ -14,6 +14,8 @@ Usage:
     python -m reqkb find --q "invoke a command with context settings"
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
+    python -m reqkb pending --kb kb
+    python -m reqkb review --q CliRunner.invoke --verdict confirmed --by <name>
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 
-from . import capabilities
+from . import capabilities, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -44,6 +46,7 @@ from .render import (
 from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
 from .treesitter import EXTENSIONS, OptionalLanguageError
+from .verify import VERDICTS, Reviews, record
 
 
 def _load_req(path: str) -> tuple[str, str]:
@@ -417,9 +420,34 @@ def cmd_atoms(args) -> int:
 
 def cmd_find(args) -> int:
     with Snapshot(args.db) as snapshot:
-        result = capabilities.search(snapshot, args.q, limit=args.limit)
+        result = capabilities.search(snapshot, args.q, limit=args.limit,
+                                     reviews=_reviews(args, snapshot))
         print(capabilities.render(result), end="")
     return 0 if result["found"] else 2
+
+
+def _reviews_path(args) -> str:
+    return args.reviews or os.path.join(os.path.dirname(args.db), "reviews.jsonl")
+
+
+def _reviews(args, snapshot: Snapshot) -> Reviews:
+    return Reviews(_reviews_path(args), snapshot.info["repo"])
+
+
+def cmd_pending(args) -> int:
+    with Snapshot(args.db) as snapshot:
+        result = pending.collect(snapshot, _reviews(args, snapshot), args.kb)
+        print(pending.render(result, reasons=args.reason, limit=args.limit), end="")
+    return 0
+
+
+def cmd_review(args) -> int:
+    with Snapshot(args.db) as snapshot:
+        item, mark = pending.reviewable(snapshot, args.q, args.kb)
+        path = _reviews_path(args)
+        entry = record(path, snapshot, item, mark, args.verdict, args.by, args.note)
+    print(f"已记录 {entry['by']} 对 {item} 的审核（{args.verdict}），写入 {path}。")
+    return 0
 
 
 def cmd_evidence(args) -> int:
@@ -429,7 +457,8 @@ def cmd_evidence(args) -> int:
             raise SnapshotError(f"快照是提交 {commit[:12]} 的，不是 {args.commit}。")
         found = choose(snapshot, args.q)
         if len(found) == 1:
-            print(render(gather(snapshot, found[0], budget=args.budget, depth=args.depth)), end="")
+            print(render(gather(snapshot, found[0], budget=args.budget, depth=args.depth,
+                                reviews=_reviews(args, snapshot))), end="")
             return 0
         if found:
             print(f"有 {len(found)} 个条目叫 {args.q}，请用编号指定一个：")
@@ -497,7 +526,29 @@ def main(argv=None) -> int:
     p_find.add_argument("--q", required=True, help="一句话说明想做什么")
     p_find.add_argument("--limit", type=int, default=capabilities.DEFAULT_LIMIT,
                         help="最多列出多少个")
+    p_find.add_argument("--reviews", help="审核记录文件，默认在索引旁边的 reviews.jsonl")
     p_find.set_defaults(func=cmd_find)
+
+    p_pending = sub.add_parser("pending", help="what a person should check")
+    p_pending.add_argument("--db", default=_ATOM_DB)
+    p_pending.add_argument("--reviews", help="审核记录文件，默认在索引旁边的 reviews.jsonl")
+    p_pending.add_argument("--kb", help="知识库目录，一并核对其中的历史需求页")
+    p_pending.add_argument("--reason", action="append", choices=list(pending.REASONS),
+                           help="只看这类，可重复")
+    p_pending.add_argument("--limit", type=int, default=pending.DEFAULT_LIMIT,
+                           help="每类最多列出多少项")
+    p_pending.set_defaults(func=cmd_pending)
+
+    p_review = sub.add_parser("review", help="record a person's review")
+    p_review.add_argument("--db", default=_ATOM_DB)
+    p_review.add_argument("--reviews", help="审核记录文件，默认在索引旁边的 reviews.jsonl")
+    p_review.add_argument("--kb", help="知识库目录，审核历史需求页时需要")
+    p_review.add_argument("--q", required=True, help="条目编号，或完整名称")
+    p_review.add_argument("--verdict", required=True, choices=VERDICTS,
+                          help="confirmed 没有问题，wrong 有误")
+    p_review.add_argument("--by", required=True, help="审核人")
+    p_review.add_argument("--note", default="", help="说明；认为有误时必填")
+    p_review.set_defaults(func=cmd_review)
 
     p_evidence = sub.add_parser("evidence", help="code, uses, tests and docs of one atom")
     p_evidence.add_argument("--db", default=_ATOM_DB)
@@ -507,6 +558,7 @@ def main(argv=None) -> int:
                             help="输出最多多少 tokens")
     p_evidence.add_argument("--depth", type=int, default=1, choices=range(MAX_DEPTH + 1),
                             help="顺着使用关系走几层")
+    p_evidence.add_argument("--reviews", help="审核记录文件，默认在索引旁边的 reviews.jsonl")
     p_evidence.set_defaults(func=cmd_evidence)
 
     p_results = sub.add_parser("results", help="import a JUnit XML test report")

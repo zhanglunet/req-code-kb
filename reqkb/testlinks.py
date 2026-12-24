@@ -5,6 +5,8 @@ counts for the class its import leads to, not for any class so named.
 Using something is not proof of checking it, and what a test reaches
 only through fixtures, strings or subprocesses is not seen. A test also
 counts what helpers in its file use; other code only what it uses itself.
+In a test, ``call`` and ``helper`` say that the target runs, as far as
+the code shows; all else is a ``reference``.
 
 ``collect`` reads one file while its syntax tree is at hand and keeps
 references as text; ``link_tests`` then follows them across files.
@@ -22,23 +24,31 @@ import shlex
 import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 from .names import Names
 
 _MAX_DEPTH = 12  # steps through aliases, re-exports or base classes
 _MAX_STEPS = 2000  # tried for one reference before giving it up
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_RESUMING = {"__next__", "__anext__", "send", "asend"}
+# Functions looking at a coroutine or generator without running it.
+_INSPECTING = {"bool", "callable", "hasattr", "id", "isasyncgen", "isawaitable", "iscoroutine",
+               "isgenerator", "isinstance", "print", "repr", "str", "type"}
 Key = tuple[str, int]  # (path, index of the atom in its file)
 
 
 @dataclass
 class Use:
     line: int
-    via: str  # call, reference or helper; decorator or base in other code
+    via: str  # call or reference; decorator or base in other code
     targets: list[str]
     arguments: list[str | None] | None = None  # command line given along
     called: str | None = None  # name as written, if this is a call
+    consumed: bool = False  # whether a coroutine or generator so made would run
+    dormant: bool = False  # in a lambda or generator expression not seen to run
+    helper: str | None = None  # "run" or only "passed" on, if in a helper of a test
 
 
 @dataclass
@@ -58,6 +68,8 @@ class Module:
     definitions: dict[str, list[int]] = field(default_factory=dict)
     classes: dict[int, list[str]] = field(default_factory=dict)  # -> bases
     exports: dict[str, list[str]] = field(default_factory=dict)
+    properties: set[int] = field(default_factory=set)
+    lazy: set[int] = field(default_factory=set)  # calling these only makes an object
     stars: list[str] = field(default_factory=list)  # ``pkg.mod.``, ready for a name
     uses: dict[int, list[Use]] = field(default_factory=dict)  # by test
     others: dict[int, list[Use]] = field(default_factory=dict)  # by any other atom
@@ -90,6 +102,50 @@ class _Reader:
                     owner = f":{qualname.rpartition('.')[0]}"
                     self.selves[parameters[0]] = owner if "classmethod" in kinds else f"{owner}()"
         self.qualnames = {node: qualname for qualname, node, _ in definitions}
+
+    @cached_property
+    def consumed(self) -> set[ast.AST]:
+        """Expressions, or what the names there stand for, that are
+        awaited, iterated, entered or given to a function."""
+        found: set[ast.AST] = set()
+        for node in ast.walk(self.tree):
+            if isinstance(node, (ast.Await, ast.YieldFrom, ast.Starred)):
+                found.add(node.value)
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                found.add(node.iter)
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                found |= {item.context_expr for item in node.items}
+            elif isinstance(node, ast.Assign) and isinstance(node.targets[0], (ast.Tuple, ast.List)):
+                found.add(node.value)
+            elif isinstance(node, ast.Compare):
+                found |= {value for op, value in zip(node.ops, node.comparators)
+                          if isinstance(op, (ast.In, ast.NotIn))}
+            elif isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", None))
+                if name in _RESUMING and isinstance(node.func, ast.Attribute):
+                    found.add(node.func.value)
+                if name not in _INSPECTING:
+                    found |= {*node.args, *(k.value for k in node.keywords)}
+        return found | {value for node in found if isinstance(node, ast.Name)
+                        for value in self.names.bindings(node) if isinstance(value, ast.AST)}
+
+    @cached_property
+    def dormant(self) -> set[ast.AST]:
+        """What stands in lambdas that are not called here and in
+        generator expressions that are not consumed."""
+        called = {value for node in ast.walk(self.tree) if isinstance(node, ast.Call)
+                  for value in (node.func, *self.names.bindings(node.func))}
+        found: set[ast.AST] = set()
+        for node in ast.walk(self.tree):
+            parts: list[ast.AST] = []
+            if isinstance(node, ast.Lambda) and node not in called:
+                parts = [node.body]
+            elif isinstance(node, ast.GeneratorExp) and node not in self.consumed:
+                # Only the first iterable is evaluated at once.
+                parts = [node.elt, *node.generators[0].ifs, *node.generators[1:]]
+            for part in parts:
+                found.update(ast.walk(part))
+        return found
 
     def targets(self, node: ast.AST, depth: int = 0) -> list[str]:
         """References for everything an expression may be; [] if unsure."""
@@ -143,28 +199,37 @@ class _Reader:
         return None
 
     def uses(self, function: ast.AST, start: list | None = None,
-             ) -> tuple[list[Use], list[tuple[int, ast.AST]]]:
+             ) -> tuple[list[Use], list[tuple[int, ast.AST, bool]]]:
         """Every name used in a function, annotations aside, and the
-        functions of this file it calls or passes on, each with a line.
+        functions of this file it calls or passes on, each with a line
+        and whether it runs.
 
-        A function defined inside counts as passed on if decorated.
+        A function defined inside counts as run if decorated: most are
+        commands, which ``invoke`` reaches by other names.
         ``start`` limits the search to some parts of the function.
         """
         found, helpers = [], []
         inside = self.qualnames.get(function, "")
         work: list[tuple[ast.AST, str, list | None]] = \
             [(function, "reference", None)] if start is None else start
-        called = set()  # functions of the calls seen
+        called = {}  # functions of the calls seen -> the calls
         while work:
             node, via, arguments = work.pop()
             if isinstance(node, (ast.Name, ast.Attribute)):
                 if isinstance(node.ctx, ast.Load):
+                    consumed = called.get(node, node) in self.consumed
+                    dormant = node in self.dormant
                     if targets := self.targets(node):
                         name = node.id if isinstance(node, ast.Name) else node.attr
-                        found.append(Use(node.lineno, via, targets, arguments,
-                                         name if via == "call" or node in called else None))
-                    helpers += [(node.lineno, helper)
-                                for helper in self.helpers(targets, inside)]
+                        runs = via in ("call", "applied", "invoked")
+                        found.append(Use(node.lineno, "call" if runs else via,
+                                         targets, arguments,
+                                         name if via == "call" or node in called else None,
+                                         consumed, dormant))
+                    helpers += [
+                        (node.lineno, helper, certain and via in ("call", "applied", "invoked")
+                         and not dormant and (consumed or not _is_lazy(helper)))
+                        for helper, certain in self.helpers(targets, inside)]
                 while isinstance(node, ast.Attribute):
                     node = node.value
                 if not isinstance(node, ast.Name):
@@ -173,27 +238,34 @@ class _Reader:
             children = list(ast.iter_child_nodes(node))
             if isinstance(node, _FUNCTIONS) and node is not function:
                 if node.decorator_list:
-                    helpers.append((node.lineno, node))
+                    helpers.append((node.lineno, node, True))
                 children = [*node.decorator_list, *node.args.defaults,
                             *filter(None, node.args.kw_defaults)]
             if isinstance(node, ast.Call):
                 given = self.arguments(node)
                 command = None if given is None else \
                     node.args[0] if node.func.attr == "invoke" and node.args else node.func
-                called.add(node.func)
+                called[node.func] = node
+                invoked = node.args[0] if node.args and isinstance(node.func, ast.Attribute) \
+                    and node.func.attr == "invoke" else None
                 for child in children:
-                    work.append((child, "reference" if child is not node.func else
+                    work.append((child, "invoked" if child is invoked else
+                                 "reference" if child is not node.func else
                                  "decorator" if via == "decorator" else "call",
                                  given if child is command else None))
                 continue
             skipped = {id(getattr(node, name, None))
                        for name in ("annotation", "returns")}
-            work += [(child, "reference", None) for child in children
-                     if id(child) not in skipped]
+            # Decorating with ``@name`` calls it.
+            applied = {id(part) for part in getattr(node, "decorator_list", ())}
+            work += [(child, "applied" if id(child) in applied
+                      and not isinstance(child, ast.Call) else "reference", None)
+                     for child in children if id(child) not in skipped]
         return found, helpers
 
-    def helpers(self, targets: list[str], function: str) -> Iterator[ast.AST]:
-        """Functions of this file that using ``targets`` may run.
+    def helpers(self, targets: list[str], function: str) -> Iterator[tuple[ast.AST, bool]]:
+        """Functions of this file that using ``targets`` may run, and
+        whether calling these is sure to.
 
         A class runs its ``__init__``; one defined in ``function`` is
         taken to have every method used, as it is often handed on.
@@ -209,11 +281,11 @@ class _Reader:
                 continue  # which one is meant is unknown
             for node in nodes:
                 if isinstance(node, _FUNCTIONS):
-                    yield node
+                    yield node, True
                 else:
-                    yield from self.members(f"{qualname}.__init__")
+                    yield from ((n, True) for n in self.members(f"{qualname}.__init__"))
                     if inside:
-                        yield from (n for n in node.body if isinstance(n, _FUNCTIONS))
+                        yield from ((n, False) for n in node.body if isinstance(n, _FUNCTIONS))
 
     def members(self, target: str, depth: int = 0) -> list[ast.AST]:
         """Definitions of ``name`` or ``Class.method``, bases in this
@@ -253,20 +325,37 @@ class _Reader:
         """What a test uses, itself or through helpers in its file."""
         found = []
         inside = f"{self.qualnames[test]}."
-        seen = {test}
-        work: list[tuple[ast.AST, int | None]] = [(test, None)]
+        seen = {(test, True)}
+        work: list[tuple[ast.AST, int | None, bool]] = [(test, None, True)]
         while work:
-            function, line = work.pop(0)
+            function, line, runs = work.pop(0)
             uses, helpers = self.uses(function)
             for use in uses:
-                found.append(use if line is None else
-                             Use(line, "helper", use.targets, use.arguments))
-            for used_at, helper in sorted(helpers, key=lambda item: item[0]):
-                if helper not in seen:
-                    seen.add(helper)
+                if line is not None or not runs:
+                    use = replace(use, line=line or use.line,
+                                  helper="run" if runs else "passed")
+                found.append(use)
+            for used_at, helper, run in sorted(helpers, key=lambda item: item[0]):
+                run = run and runs
+                if (helper, run) not in seen and (helper, True) not in seen:
+                    seen.add((helper, run))
                     own = line is None and self.qualnames[helper].startswith(inside)
-                    work.append((helper, None if own else line or used_at))
+                    work.append((helper, None if own else line or used_at, run))
         return found
+
+
+def _is_lazy(node: ast.AST) -> bool:
+    """Whether calling a function only makes a coroutine or generator."""
+    if isinstance(node, ast.AsyncFunctionDef):
+        return True
+    waiting = list(node.body) if isinstance(node, ast.FunctionDef) else []
+    while waiting:
+        part = waiting.pop()
+        if isinstance(part, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(part, (*_FUNCTIONS, ast.ClassDef, ast.Lambda)):
+            waiting += ast.iter_child_nodes(part)
+    return False
 
 
 def is_overload(node: ast.AST, names: Names) -> bool:
@@ -286,6 +375,10 @@ def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[i
         module.definitions.setdefault(qualname, []).append(index)
         if isinstance(node, ast.ClassDef):
             module.classes[index] = [t for base in node.bases for t in reader.targets(base)]
+        elif any(ast.unparse(d).endswith("property") for d in node.decorator_list):
+            module.properties.add(index)
+        if _is_lazy(node):
+            module.lazy.add(index)
     for name, values in names.module_bindings().items():
         values = [v for v in values if v not in reader.qualnames]
         if name == "*":
@@ -568,21 +661,26 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str],
 
     test_code = {path for path in modules if is_test_code(path)}
 
-    def reached(use: Use, path: str) -> Iterator[set[Key]]:
+    def reached(use: Use, path: str) -> Iterator[tuple[set[Key], bool]]:
+        """Targets, step by step from group to subcommand, and whether
+        the arguments given let these run."""
         found = {key for target in use.targets if not target.endswith("()")
                  for key in resolver.find(target, path)}
         arguments = use.arguments
         while found:
-            yield found
-            if arguments is None or len(found) != 1:
-                return
-            group, = found
-            step = next((_subcommand(arguments, command)
-                         for _, command in commands.get(group, ())), None)
-            if step is None:
-                return
-            name, arguments = step
-            found = children.get(group, {}).get(name, set())
+            step, further = None, set()
+            if arguments is not None and len(found) == 1:
+                group, = found
+                step = next((_subcommand(arguments, command)
+                             for _, command in commands.get(group, ())), None)
+                if step:
+                    further = children.get(group, {}).get(step[0], set())
+            # Without a subcommand most groups only print their help.
+            yield found, bool(further) or arguments is None or not (
+                {"--help", "--version"} & set(arguments) or found & children.keys())
+            if step:
+                arguments = step[1]
+            found = further
 
     def is_member_unknown(use: Use, path: str, found: set[Key]) -> bool:
         """Whether ``Class.name()`` led only as far as the class."""
@@ -590,24 +688,43 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str],
                   if target.endswith(f".{use.called}")]
         return any(owner and resolver.find(owner, path) == found for owner in owners)
 
+    def test_via(use: Use, path: str, found: set[Key], may_run: bool) -> str:
+        """``call`` or ``helper`` if a test runs the targets."""
+        if use.via == "call":
+            runs = may_run and (not is_member_unknown(use, path, found) or (
+                use.called in ("main", "callback") and found <= commands.keys()))
+        else:  # reading a property of an instance
+            runs = all(index in modules[file].properties for file, index in found) \
+                and all(target.rpartition(".")[0].endswith("()") for target in use.targets)
+        if not use.consumed and any(index in modules[file].lazy for file, index in found
+                                    if (file, index) not in commands):
+            runs = False
+        if not runs or use.dormant or use.helper == "passed":
+            return "reference"
+        return "helper" if use.helper else "call"
+
     links: dict[Key, list[Link]] = {}
     explained: Counter = Counter()
     for path, module in modules.items():
         for source, uses in [*module.uses.items(), *module.others.items()]:
             is_test = source in module.uses
             best: dict[Key, Link] = {}
-            for use in sorted(uses, key=lambda use: (use.via == "helper", use.line)):
-                for step, found in enumerate(reached(use, path)):
-                    if use.called and not step and not is_member_unknown(use, path, found) \
+            for use in sorted(uses, key=lambda use: (use.helper is not None, use.line)):
+                for step, (found, may_run) in enumerate(reached(use, path)):
+                    if use.called and use.helper is None and not step \
+                            and not is_member_unknown(use, path, found) \
                             and not (is_test and all(key[0] in test_code for key in found)):
                         explained[path, source, use.line, use.called] += 1
+                    via = test_via(use, path, found, may_run) if is_test else use.via
                     for key in sorted(found):
                         if is_test and key[0] in test_code:
                             continue
                         for target in [key, *(item for item, _ in commands.get(key, ()))]:
-                            link = Link(target, use.line, use.via, len(found))
+                            link = Link(target, use.line, via, len(found))
                             old = best.get(target)
-                            if old is None or link.candidates < old.candidates:
+                            if old is None or link.candidates < old.candidates or (
+                                    is_test and link.candidates == old.candidates
+                                    and old.via == "reference" != via):
                                 best[target] = link
             links[path, source] = list(best.values())
     return links, explained

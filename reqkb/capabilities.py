@@ -16,6 +16,7 @@ import textwrap
 from .atoms import INTERFACE, TEST, Snapshot, SnapshotError
 from .evidence import OUTCOME_NAMES, _documents, _short, _subject, _tests, _walk
 from .retrieve import tokenize
+from .verify import Reviews, Verifier
 from .words import is_test_path
 
 DEFAULT_LIMIT, MAX_LIMIT = 5, 20
@@ -25,7 +26,8 @@ _MEMBERS, _ENTRIES = 3, 3  # shown per capability
 _ENTRY_DEPTH = 3
 
 
-def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT) -> dict:
+def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT,
+           reviews: Reviews | None = None) -> dict:
     if not 1 <= limit <= MAX_LIMIT:
         raise SnapshotError(f"数量只能是 1 到 {MAX_LIMIT}。")
     words = list(dict.fromkeys(tokenize(question)))
@@ -56,11 +58,12 @@ def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT) -> 
         # What precedes the dot is a schema for a table, not its whole.
         whole = qualname if kind == INTERFACE else qualname.partition(".")[0]
         groups.setdefault((path, whole), []).append((-score, number))
+    verifier = Verifier(snapshot, reviews)
     ranked = sorted((sorted(members), key) for key, members in groups.items())
     return {
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
         "question": question, "words": words, "unknown": unknown, "total": len(ranked),
-        "found": [_describe(snapshot, [number for _, number in members[:_MEMBERS]],
+        "found": [_describe(snapshot, verifier, [number for _, number in members[:_MEMBERS]],
                             matched[members[0][1]]) for members, _ in ranked[:limit]],
     }
 
@@ -78,7 +81,8 @@ def _identifiers(question: str) -> set[str]:
     return found
 
 
-def _describe(snapshot: Snapshot, numbers: list[int], matched: list[str]) -> dict:
+def _describe(snapshot: Snapshot, verifier: Verifier, numbers: list[int],
+              matched: list[str]) -> dict:
     atom, *others = snapshot.atoms_numbered(numbers)
     subject = _subject(snapshot, atom)
     ids = {a["id"]: a for a in [*subject, *snapshot.members(atom)]}
@@ -101,7 +105,7 @@ def _describe(snapshot: Snapshot, numbers: list[int], matched: list[str]) -> dic
         for name, number in test["outcomes"].items():
             outcomes[name] = outcomes.get(name, 0) + number
     return {**atom, "summary": _summary(snapshot, atom), "matched": matched,
-            "others": others, "entry_count": len(commands),
+            "others": others, "entry_count": len(commands), "status": verifier.status(atom),
             "entries": list(commands.values())[:_ENTRIES],
             "tests": len(tests), "indirect_tests": len(reaching),
             "unsure_tests": len(unsure), "outcomes": outcomes,
@@ -161,6 +165,7 @@ def render(result: dict) -> str:
         if item["unsure_tests"]:
             tests.append(f"{item['unsure_tests']} 个用到同名定义之一，不确定是不是它")
         out.append("   测试：" + ("，".join(tests) or "没找到"))
+        out.append(f"   验证状态：{_short(item['status'].text(), 300)}")
         documents = item["documents"]
         unsure = f"（另有 {item['namesakes']} 个同名定义，未区分）" if item["namesakes"] else ""
         out.append(f"   文档：{len(documents)} 处提到{unsure}，如 {_short(documents[0]['qualname'], 80)}"

@@ -842,6 +842,26 @@ class Snapshot:
             WHERE test.kind = 'test' AND (test.id = :id OR target.id = :id)
             ORDER BY test.path, test.start_line, line, target.n""", {"id": atom_id})
 
+    def runs(self, atom_id: str | None = None) -> list[dict]:
+        """Tests certain to run a definition (or any): ``target`` and
+        ``test`` are ids, ``outcomes`` the distinct results observed."""
+        rows = self._rows("""
+            SELECT target.id AS target, test.id AS test,
+                   (SELECT group_concat(DISTINCT outcome) FROM results
+                    WHERE results.test = test.n) AS outcomes
+            FROM links JOIN atoms test ON test.n = links.source
+                       JOIN atoms target ON target.n = links.target
+            WHERE test.kind = 'test' AND target.kind = 'implementation' AND candidates = 1
+              AND via IN ('call', 'helper') AND (:id IS NULL OR target.id = :id)
+            ORDER BY test.path, test.start_line, test.n""", {"id": atom_id})
+        for row in rows:
+            row["outcomes"] = row["outcomes"].split(",") if row["outcomes"] else []
+        return rows
+
+    def failing_tests(self) -> list[dict]:
+        return self._atoms("n IN (SELECT test FROM results WHERE outcome IN ('failed', 'error'))",
+                           ())
+
     def link_counts(self) -> dict[str, int]:
         row = self._db.execute("""
             SELECT (SELECT count(*) FROM atoms WHERE kind = 'test'),

@@ -230,15 +230,97 @@ class LinkTest(Base):
         self.check(head + "    def unused(): helper()\n"
                           "    class Unused:\n        def m(self): helper()\n", set())
         for body in ("    def used(): helper()\n    used()\n",
-                     "    def used(): helper()\n    wrap(used)\n",
                      "    def deep(): helper()\n    def used(): deep()\n    used()\n",
                      "    @wrap\n    def used(): helper()\n",
                      "    def used(): pass\n    used()\n    def used(): helper()\n    used()\n",
                      "    def unused(a=helper()): Runner()\n",
                      "    class Used:\n        def m(self): helper()\n    Used().m()\n",
-                     "    wrap(lambda: helper())\n"):
+                     "    run = lambda: helper()\n    run()\n",
+                     "    wrap(lambda x=helper(): x)\n"):
             with self.subTest(body):
                 self.check(head + body, {("helper", "call")})
+        for body in ("    def passed(): helper()\n    wrap(passed)\n",
+                     "    wrap(lambda: helper())\n"):
+            self.check(head + body, {("helper", "reference")})
+
+    def test_what_a_helper_only_names_does_not_run(self):
+        head = "from pkg.core import helper\n"
+        for source, via in (
+                ("def get(): return helper\ndef test_a(): assert callable(get())\n", "reference"),
+                ("def get(): return helper\ndef test_a():\n    get()\n    helper()\n", "call"),
+                ("def run(): helper()\ndef test_a(p): p.setattr('x', run)\n", "reference"),
+                ("def deep(): helper()\ndef run(): deep()\ndef test_a(p): p(run)\n",
+                 "reference"),
+                ("def run(): helper()\ndef test_a(p):\n    p(run)\n    run()\n", "helper"),
+                ("def run(): helper()\ndef test_a():\n    run()\n    x = helper\n", "helper"),
+                ("def test_a():\n    f = helper\n    helper()\n", "call"),
+                ("def test_a(p):\n    class H:\n        def m(self): helper()\n    p(H())\n",
+                 "reference"),
+                ("def test_a(): helper.cache_clear()\n", "reference"),
+                ("def clear(): helper.cache_clear()\ndef test_a(): clear()\n", "reference")):
+            with self.subTest(source):
+                self.check(head + source, {("helper", via)})
+
+    def test_coroutines_and_generators_run_when_consumed(self):
+        core = {"src/pkg/core.py": "async def helper(): pass\n"}, \
+            {"src/pkg/core.py": "def helper():\n    if x: yield 1\n"}
+        for source, via in (
+                ("def test_a(): helper().close()", "reference"),
+                ("def test_a(): assert isinstance(helper(), object)", "reference"),
+                ("def test_a():\n    x = helper()\n    x.close()", "reference"),
+                ("def test_a(): list(helper())", "call"),
+                ("def test_a(): run(main=helper())", "call"),
+                ("def test_a():\n    x = helper()\n    run(x)", "call"),
+                ("def test_a(): helper().send(None)", "call"),
+                ("def test_a():\n    for x in helper(): pass", "call"),
+                ("def test_a(): [x for x in helper()]", "call"),
+                ("def test_a(): x = [*helper()]", "call"),
+                ("def test_a(): a, b = helper()", "call"),
+                ("def test_a(): assert 1 in helper()", "call"),
+                ("def test_a():\n    with helper(): pass", "call"),
+                ("async def test_a(): await helper()", "call"),
+                ("async def main(): await helper()\ndef test_a(): run(main())", "helper"),
+                ("async def main(): await helper()\ndef test_a(): main().close()", "reference")):
+            for files in core:
+                with self.subTest(source, files=files):
+                    self.check("from pkg.core import helper\n" + source + "\n",
+                               {("helper", via)}, files)
+        # The inner generator is not this function's.
+        self.check("from pkg.core import helper\ndef test_a(): helper()\n", {("helper", "call")},
+                   {"src/pkg/core.py": "def helper():\n    def g(): yield\n"})
+        self.build({"app.py": "import click\n@click.command()\n@wrap\nasync def cli(): pass\n",
+                    "test_x.py": "from app import cli\ndef test_a(): cli.main([])\n"})
+        self.assertIn(("app.py::cli", "call", 1), self.links("test_x.py::test_a"))
+
+    def test_generator_expressions_run_when_consumed(self):
+        for body, via in (("x = (helper() for _ in y)", "reference"),
+                          ("x = (_ for _ in y if helper())", "reference"),
+                          ("x = (_ for a in y for _ in helper())", "reference"),
+                          ("x = (run() for _ in y)", "reference"),
+                          ("x = (_ for _ in helper())", "call"),
+                          ("x = [helper() for _ in y]", "call"),
+                          ("assert any(helper() for _ in y)", "call"),
+                          ("x = (helper() for _ in y); list(x)", "call"),
+                          ("list(run() for _ in y)", "helper")):
+            with self.subTest(body):
+                self.check("from pkg.core import helper\ndef run(): helper()\n"
+                           f"def test_a(y): {body}\n", {("helper", via)})
+        self.check("from pkg.core import helper\ndef test_a(y): x = (helper() for _ in y)\n",
+                   {("helper", "reference")})
+        with Snapshot(self.db) as snapshot:  # where the call leads is known all the same
+            self.assertEqual([call["linked"] for call in
+                              snapshot.calls("test:tests/test_x.py::test_a")], [1])
+
+    def test_properties_run_when_read(self):
+        for body, via in (("T().size", "call"), ("T.size", "reference"), ("T().work", "reference"),
+                          ("read()", "helper")):
+            with self.subTest(body):
+                self.build({"m.py": "class T:\n    @property\n    def size(self): pass\n"
+                                    "    def work(self): pass\n",
+                            "test_x.py": "from m import T\ndef read(): return T().size\n"
+                                         f"def test_a(): {body}\n"})
+                self.assertEqual({v for t, v, _ in self.links("test_x.py::test_a")
+                                  if t.rpartition(".")[2] in ("size", "work")}, {via})
 
     def test_identical_modules_keep_their_own_imports(self):
         same = "from .impl import f\n" + "# padding\n" * 100
@@ -285,6 +367,25 @@ class LinkTest(Base):
             'runner.invoke(cli, ["later"])',
             'runner.invoke(cli, [name, "config"])',
         ), [full, full, ["cli", "config"], ["cli"], ["cli"], ["cli", "late"], ["cli"]])
+
+    def test_commands_run_when_invoked(self):
+        both = {"cli": "call", "config": "call"}
+        for text, expected in (
+                ('r.invoke(cli, ["config", "set", "k"])', both | {"set": "call"}),
+                ('r.invoke(cli, ["config", "set", "--help"])', both | {"set": "reference"}),
+                ('r.invoke(cli, ["config"])', {"cli": "call", "config": "reference"}),
+                ('r.invoke(cli, ["--help"])', {"cli": "reference"}),
+                ("r.invoke(cli, arguments)", {"cli": "call"}),
+                ("cli.main(arguments)", {"cli": "call"}),
+                ("cli.callback()", {"cli": "call"}),
+                ("cli.get_help(r)", {"cli": "reference"}),
+                ('assert cli.name == "cli"', {"cli": "reference"}),
+                ("print(cli)", {"cli": "reference"})):
+            with self.subTest(text):
+                self.commands(text)
+                self.assertEqual({t.rpartition("::")[2]: via for t, via, _ in
+                                  self.links("test_x.py::test_0") if t.startswith("app.py")
+                                  and t.rpartition("::")[2] in ("cli", "config", "set")}, expected)
 
     def test_options_taking_several_values(self):
         def links(settings, given="'--pair', 'left', 'wrong', 'real'"):
