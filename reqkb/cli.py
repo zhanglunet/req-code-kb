@@ -11,6 +11,7 @@ Usage:
                             --changed-files src/click/testing.py,... --pr "#3896"
     python -m reqkb snapshot --repo <path-or-URL> --commit HEAD
     python -m reqkb atoms --q CliRunner.invoke
+    python -m reqkb find --q "invoke a command with context settings"
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
 """
@@ -27,6 +28,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 
+from . import capabilities
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -413,6 +415,13 @@ def cmd_atoms(args) -> int:
     return 0
 
 
+def cmd_find(args) -> int:
+    with Snapshot(args.db) as snapshot:
+        result = capabilities.search(snapshot, args.q, limit=args.limit)
+        print(capabilities.render(result), end="")
+    return 0 if result["found"] else 2
+
+
 def cmd_evidence(args) -> int:
     with Snapshot(args.db) as snapshot:
         commit = snapshot.info["commit"]
@@ -482,6 +491,13 @@ def main(argv=None) -> int:
     p_atoms.add_argument("--kind", choices=KINDS, default=None)
     p_atoms.add_argument("--limit", type=int, default=20)
     p_atoms.set_defaults(func=cmd_atoms)
+
+    p_find = sub.add_parser("find", help="find capabilities by intent")
+    p_find.add_argument("--db", default=_ATOM_DB)
+    p_find.add_argument("--q", required=True, help="一句话说明想做什么")
+    p_find.add_argument("--limit", type=int, default=capabilities.DEFAULT_LIMIT,
+                        help="最多列出多少个")
+    p_find.set_defaults(func=cmd_find)
 
     p_evidence = sub.add_parser("evidence", help="code, uses, tests and docs of one atom")
     p_evidence.add_argument("--db", default=_ATOM_DB)

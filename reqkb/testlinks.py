@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from .names import Names
 
 _MAX_DEPTH = 12  # steps through aliases, re-exports or base classes
+_MAX_STEPS = 2000  # tried for one reference before giving it up
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 Key = tuple[str, int]  # (path, index of the atom in its file)
 
@@ -317,6 +318,8 @@ def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[i
 class _Resolver:
     def __init__(self, modules: dict[str, Module], duplicates: dict[str, str]) -> None:
         self.modules, self.duplicates = modules, duplicates
+        self._answers: dict[tuple[str, str], set[Key]] = {}
+        self._stars: dict[tuple[str, str], list[tuple[str, bool]]] = {}
         self.places: dict[str, str] = {}  # path without ".py" or "/__init__.py" -> path
         self.named: dict[str, list[str]] = {}  # dotted name -> paths
         paths = [*modules, *duplicates]
@@ -336,17 +339,25 @@ class _Resolver:
 
     def find(self, target: str, path: str) -> set[Key]:
         """Definitions a reference written in ``path`` leads to."""
-        self._found: dict[tuple[str, str], set[Key]] = {}
-        return self._find(target, path, 0)
+        query = (target, path)
+        if query not in self._answers:
+            self._found: dict[tuple[str, str], tuple[int, set[Key]]] = {}
+            self._steps = 0
+            found = self._find(target, path, 0)
+            # With steps left out, what was found may not be all.
+            self._answers[query] = found if self._steps <= _MAX_STEPS else set()
+        return self._answers[query]
 
     def _find(self, target: str, path: str, depth: int) -> set[Key]:
-        # Each step is taken once, as modules may import each other.
+        # Modules may import each other, so a step is taken again only
+        # from nearer by, as the first time may have ended too deep.
         step = (target, path)
-        if step not in self._found:
-            self._found[step] = set()
-            if depth <= _MAX_DEPTH:
-                self._found[step] = self._follow(target, path, depth)
-        return self._found[step]
+        if step not in self._found or self._found[step][0] > depth:
+            self._found[step] = (depth, set())
+            self._steps += 1
+            if depth <= _MAX_DEPTH and self._steps <= _MAX_STEPS:
+                self._found[step] = (depth, self._follow(target, path, depth))
+        return self._found[step][1]
 
     def _follow(self, target: str, path: str, depth: int) -> set[Key]:
         if target.startswith(":"):
@@ -386,6 +397,35 @@ class _Resolver:
             found = [other for other in found if nearness(other) == best]
         return found
 
+    def _starred(self, path: str, name: str) -> list[tuple[str, bool]]:
+        """Where ``import *`` in ``path`` takes ``name`` from: modules
+        that bind it themselves, or (True) the submodule of that name.
+
+        Going from module to module, rather than from name to name, ends
+        even when a package and its modules star-import each other."""
+        key = (path, name)
+        if key not in self._stars:
+            self._stars[key] = found = []
+            seen, waiting = {path}, [path]
+            for place in waiting:
+                module = self.modules.get(self.duplicates.get(place, place))
+                for star in module.stars if module else ():
+                    level = len(star) - len(star.lstrip("."))
+                    parts = [part for part in star[level:].split(".") if part]
+                    for source in self._modules(parts, level, place):
+                        if source in seen:
+                            continue
+                        seen.add(source)
+                        other = self.modules.get(self.duplicates.get(source, source))
+                        submodule = self.places.get(f"{source.removesuffix('/__init__.py')}/{name}")
+                        if other and (name in other.definitions or name in other.exports):
+                            found.append((source, False))
+                        elif submodule and source.endswith("/__init__.py"):
+                            found.append((submodule, True))
+                        else:
+                            waiting.append(source)
+        return self._stars[key]
+
     def _member(self, path: str, parts: list[str], depth: int) -> set[Key]:
         # A duplicate shares the atoms of the file kept in its place, but
         # its relative imports start from where it is.
@@ -416,7 +456,13 @@ class _Resolver:
             return inherited or (set() if instance else here)
         targets = module.exports.get(names[0])
         if targets is None:
-            targets = [f"{star}{names[0]}" for star in module.stars]
+            found = set()
+            for place, is_module in self._starred(path, names[0]):
+                if not is_module:
+                    found |= self._member(place, parts, depth + 1)
+                elif len(parts) > 1:
+                    found |= self._member(place, parts[1:], depth + 1)
+            return found
         call = "()" if parts[0].endswith("()") else ""
         return {key for target in targets
                 for key in self._find(".".join([target + call, *parts[1:]]), path, depth + 1)}
