@@ -346,7 +346,7 @@ def _python_atoms(record: FileRecord, text: str) -> None:
     _weigh(record, text, {
         index: ast.get_docstring(node, clean=False)
         for index, (_, node, _) in enumerate(visitor.definitions)})
-    record.module = collect(tree, visitor.definitions, names, tests, commands,
+    record.module = collect(visitor.definitions, names, tests, commands,
                             [(index, node) for index, _, _, node in scripts])
 
 

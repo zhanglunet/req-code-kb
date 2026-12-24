@@ -89,6 +89,12 @@ class LinkTest(Base):
     def test_annotations_are_no_use(self):
         self.check("from pkg import Runner\ndef test_a(r: Runner) -> Runner: r.go()\n", set())
 
+    def test_calls_in_annotations_of_assignments(self):
+        self.check("from pkg import Runner\nfrom pydantic import Field\n"
+                   "size: Annotated[int, Field(gt=1), print(1)] = 3\n"
+                   "def test_a():\n    x: Annotated[int, zip(1)] = Runner()\n",
+                   {("Runner", "call")})
+
     def test_helpers_of_the_test_file(self):
         self.check("from pkg.core import helper\nimport pkg\n"
                    "def deep(): helper()\ndef run(): deep()\ndef test_a(): run()\n",
@@ -304,6 +310,10 @@ class LinkTest(Base):
                 with self.subTest(source, files=files):
                     self.check("from pkg.core import helper\n" + source + "\n",
                                {("helper", via)}, files)
+        # In a comprehension, only the first iterable may yield.
+        self.check("from pkg.core import helper\ndef test_a(): helper()\n",
+                   {("helper", "reference")},
+                   {"src/pkg/core.py": "def helper(): [x for x in (y for y in (yield))]\n"})
         # The inner generator is not this function's.
         self.check("from pkg.core import helper\ndef test_a(): helper()\n", {("helper", "call")},
                    {"src/pkg/core.py": "def helper():\n    def g(): yield\n"})
