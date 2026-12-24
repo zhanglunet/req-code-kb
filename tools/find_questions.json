@@ -1,0 +1,28 @@
+{
+ "repo": "pallets/click",
+ "base": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+ "within": "src/click/",
+ "note": "Written from the public documentation before any search was run, in the words of someone who wants something done. Each answer lists definitions, any of which is right. Three of the test lists were corrected against the sources after the first run; an empty list means that no test uses it.",
+ "questions": [
+  {"q": "show a progress bar while looping over items", "answers": ["progressbar", "ProgressBar"], "tests": ["tests/test_termui.py"]},
+  {"q": "ask the user a yes or no question", "answers": ["confirm"], "tests": ["tests/test_utils/test_confirm.py", "tests/test_termui.py"]},
+  {"q": "ask for a password without showing what is typed", "answers": ["prompt", "hidden_prompt_func", "password_option"], "tests": ["tests/test_termui.py", "tests/test_utils/test_prompt.py"]},
+  {"q": "read an option value from an environment variable", "answers": ["Parameter.resolve_envvar_value", "Parameter.value_from_envvar", "Option.resolve_envvar_value", "Option.value_from_envvar"], "tests": ["tests/test_options.py"]},
+  {"q": "page long output through less", "answers": ["echo_via_pager", "_pipepager", "get_pager_file"], "tests": ["tests/test_utils/test_echo_via_pager.py", "tests/test_termui.py"]},
+  {"q": "suggest similar names when a command is mistyped", "answers": ["NoSuchCommand", "Group.resolve_command", "_format_possibilities"], "tests": ["tests/test_commands.py"]},
+  {"q": "where the configuration directory of an application is", "answers": ["get_app_dir"], "tests": []},
+  {"q": "print the program version and exit", "answers": ["version_option"], "tests": ["tests/test_basic.py"]},
+  {"q": "generate tab completion script for zsh", "answers": ["ZshComplete", "ShellComplete.source"], "tests": ["tests/test_shell_completion.py"]},
+  {"q": "restrict a value to a fixed set of choices", "answers": ["Choice"], "tests": ["tests/test_types/test_Choice.py"]},
+  {"q": "check that a number lies within a range", "answers": ["IntRange", "_NumberRangeBase", "FloatRange"], "tests": ["tests/test_types/test_IntRange.py", "tests/test_types/test_FloatRange.py"]},
+  {"q": "write to a file atomically", "answers": ["File", "open_file", "open_stream", "_AtomicFile"], "tests": ["tests/test_types/test_File.py", "tests/test_utils/test_open_file.py", "tests/test_arguments.py"]},
+  {"q": "remove colors from output when it is not a terminal", "answers": ["should_strip_ansi", "strip_ansi", "echo", "unstyle"], "tests": ["tests/test_utils/test_echo.py", "tests/test_utils/test_style.py", "tests/test_compat.py"]},
+  {"q": "open a text editor and return what was written", "answers": ["edit", "Editor"], "tests": ["tests/test_termui.py"]},
+  {"q": "wait for a key press", "answers": ["pause", "getchar"], "tests": ["tests/test_termui.py", "tests/test_testing.py", "tests/test_utils/test_echo.py"]},
+  {"q": "run a command in tests and capture its output", "answers": ["CliRunner"], "tests": ["tests/test_testing.py"]},
+  {"q": "close resources when the context ends", "answers": ["Context.call_on_close", "Context.with_resource", "Context.close"], "tests": ["tests/test_context.py"]},
+  {"q": "merge several groups of commands into one", "answers": ["CommandCollection"], "tests": []},
+  {"q": "wrap help text to the width of the terminal", "answers": ["wrap_text", "HelpFormatter"], "tests": ["tests/test_formatting.py"]},
+  {"q": "expand wildcards in arguments on Windows", "answers": ["_expand_args"], "tests": ["tests/test_utils/test__expand_args.py"]}
+ ]
+}

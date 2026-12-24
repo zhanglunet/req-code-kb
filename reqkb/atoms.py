@@ -26,6 +26,7 @@ import sqlite3
 import subprocess
 import warnings
 import zlib
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -50,8 +51,9 @@ from .parse import (
 from .retrieve import split_markdown_sections
 from .testlinks import Command, Module, collect, is_overload, link_uses
 from .treesitter import MODULE, load_language, parse_code
+from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
@@ -83,7 +85,8 @@ CREATE TABLE atoms (
     path TEXT NOT NULL REFERENCES files(path),
     start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
     details TEXT NOT NULL, implementation INTEGER REFERENCES atoms(n),
-    missing TEXT NOT NULL);
+    missing TEXT NOT NULL, words INTEGER);
+CREATE TABLE words (word TEXT PRIMARY KEY, entries BLOB NOT NULL) WITHOUT ROWID;
 CREATE INDEX atoms_by_name ON atoms(name, language, path);
 CREATE TABLE calls (
     caller INTEGER REFERENCES atoms(n), path TEXT NOT NULL REFERENCES files(path),
@@ -128,6 +131,7 @@ class Atom:
     missing: list[str] = field(default_factory=list)
     details: dict = field(default_factory=dict)
     implementation: int | None = None  # index of that atom in the same file
+    words: Counter | None = None  # weighed, for finding it by intent
 
 
 @dataclass
@@ -339,8 +343,30 @@ def _python_atoms(record: FileRecord, text: str) -> None:
             INTERFACE, item.type, item.name, item.name, item.start_line, item.end_line,
             item.signature, item.missing + ([] if owner is not None else ["implementation"]),
             item.details, owner))
+    _weigh(record, text, {
+        index: ast.get_docstring(node, clean=False)
+        for index, (_, node, _) in enumerate(visitor.definitions)})
     record.module = collect(tree, visitor.definitions, names, tests, commands,
                             [(index, node) for index, _, _, node in scripts])
+
+
+def _weigh(record: FileRecord, text: str, docstrings: dict[int, str | None]) -> None:
+    """Note the words of what can be found by intent: definitions and
+    tables, other than those of tests."""
+    if is_test_path(record.path):
+        return
+    file_words = FileWords(record.path, _lines(text))
+    commands: dict[int, list[str]] = {}
+    for atom in record.atoms:
+        if atom.type in ("command", "group") and atom.implementation is not None:
+            commands.setdefault(atom.implementation, []).append(atom.name)
+    for index, atom in enumerate(record.atoms):
+        if atom.details.get("overload") or atom.type in _NOT_CALLABLE \
+                or atom.kind != IMPLEMENTATION and atom.type not in ("table", "view"):
+            continue
+        atom.words = file_words.weigh(
+            [atom.qualname, *commands.get(index, ())], atom.signature, docstrings.get(index),
+            None if atom.type == "class" else (atom.start_line, atom.end_line))
 
 
 def _add_script(record: FileRecord, name: str, start: int, end: int) -> int:
@@ -378,6 +404,7 @@ def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
         index = _add_script(record, MODULE, *parsed.ranges[MODULE])
         record.calls = [(index if owner is None else owner, name, line)
                         for owner, name, line in record.calls]
+    _weigh(record, text, {})
 
 
 def _lines(text: str) -> list[str]:
@@ -499,7 +526,8 @@ def _atom_id(kind: str, path: str, qualname: str, occurrence: int) -> str:
 
 
 def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]) -> None:
-    for table in ("results", "reports", "links", "calls", "imports", "atoms", "files", "meta"):
+    for table in ("words", "results", "reports", "links", "calls", "imports", "atoms",
+                  "files", "meta"):
         connection.execute(f"DROP TABLE IF EXISTS {table}")
     for statement in _SCHEMA.split(";\n"):
         if statement.strip():
@@ -530,6 +558,7 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     in_repo: dict[tuple[str, str], int] = {}
     numbers: dict[tuple[str, int], int] = {}
     atom_rows = []
+    words: dict[str, list[tuple[int, int]]] = {}
     for record in records:
         seen: dict[tuple[str, str], int] = {}
         for index, atom in enumerate(record.atoms):
@@ -544,13 +573,17 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
                 atom.end_line, json.dumps(atom.details, ensure_ascii=False),
                 None if atom.implementation is None
                 else numbers[record.path, atom.implementation],
-                json.dumps(atom.missing)))
+                json.dumps(atom.missing), atom.words.total() if atom.words else None))
+            for word, weight in (atom.words or {}).items():
+                words.setdefault(word, []).append((number, weight))
             if atom.kind != INTERFACE and atom.type not in _NOT_CALLABLE:
                 for table, key in ((in_file, (record.path, atom.name)),
                                    (in_repo, (record.language, atom.name))):
                     table[key] = table.get(key, 0) + 1
     connection.executemany(
-        f"INSERT INTO atoms VALUES ({', '.join('?' * 14)})", atom_rows)
+        f"INSERT INTO atoms VALUES ({', '.join('?' * 15)})", atom_rows)
+    connection.executemany("INSERT INTO words VALUES (?, ?)", [
+        (word, pack(entries)) for word, entries in sorted(words.items())])
 
     connection.executemany("INSERT INTO links VALUES (?, ?, ?, ?, ?)", [
         (numbers[source], numbers[link.target], link.line, link.via, link.candidates)
@@ -690,6 +723,7 @@ class Snapshot:
     @staticmethod
     def _atom(row: dict) -> dict:
         row.pop("n")
+        row.pop("words")
         row["implementation"] = row.pop("implementation_id")
         return row | {"missing": json.loads(row["missing"]),
                       "details": json.loads(row["details"])}
@@ -718,6 +752,32 @@ class Snapshot:
     def named(self, name: str) -> list[dict]:
         """Atoms with exactly this name or qualified name."""
         return self._atoms("name = ? OR qualname = ?", (name, name))
+
+    def searchable(self) -> list[dict]:
+        """Atoms that can be found by intent."""
+        return self._atoms("words IS NOT NULL", ())
+
+    def word_stats(self) -> tuple[int, float]:
+        """How many atoms have words, and how much these weigh on average."""
+        count, mean = self._db.execute("SELECT count(words), avg(words) FROM atoms").fetchone()
+        return count, mean or 1.0
+
+    def word_entries(self, word: str) -> list[tuple[int, int, int]]:
+        """(atom number, weight of the word, weight of all its words)."""
+        row = self._db.execute("SELECT entries FROM words WHERE word = ?", (word,)).fetchone()
+        weights = dict(unpack(row[0])) if row else {}
+        return [(number, weights[number], total) for number, total in self._db.execute(
+            "SELECT n, words FROM atoms WHERE n IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(weights)),))]
+
+    def places(self, numbers: Iterable[int]) -> dict[int, tuple[str, str]]:
+        return {number: (path, qualname) for number, path, qualname in self._db.execute(
+            "SELECT n, path, qualname FROM atoms WHERE n IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(numbers)),))}
+
+    def atoms_numbered(self, numbers: list[int]) -> list[dict]:
+        """Atoms by number, in the order given."""
+        return [atom for number in numbers for atom in self._atoms("n = ?", (number,))]
 
     def in_file(self, path: str) -> list[dict]:
         return self._atoms("path = ?", (path,))
