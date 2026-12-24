@@ -156,7 +156,7 @@ class AtomIndexTest(unittest.TestCase):
                    snapshot.files("ignored") + snapshot.files("error")}
         self.assertEqual(details["copy/deep/guide.md"], "docs/guide.md")
         self.assertIn("2", details["bad.py"])
-        self.assertIsNone(snapshot.atom_counts()["interface"])
+        self.assertEqual(snapshot.atom_counts()["interface"], 0)
 
     def test_same_files_and_symbols_as_build(self):
         self.build(FILES)
@@ -166,7 +166,7 @@ class AtomIndexTest(unittest.TestCase):
                           for row in snapshot.files(status)}, set(files))
         self.assertEqual(
             {(a["path"], a["qualname"]) for a in snapshot.find("", limit=1000)
-             if a["kind"] != "document" and a["type"] != "script"},
+             if a["kind"] in ("implementation", "test") and a["type"] != "script"},
             {(path, name) for path, info in files.items() for name in info.symbols})
 
     def test_implementation_atoms(self):
@@ -205,6 +205,45 @@ class AtomIndexTest(unittest.TestCase):
         rows = sqlite3.connect(self.db).execute(
             "SELECT line, module, name FROM imports WHERE path = 'app.py'").fetchall()
         self.assertEqual(rows, [(1, "os.path", None), (2, ".", "helpers")])
+
+    def test_interfaces_point_at_their_implementation(self):
+        self.build({"cli.py": """import os, click, argparse
+
+ROOT = os.environ["ROOT"]
+
+
+@click.group()
+def cli():
+    pass
+
+
+@cli.command("run")
+def run_it():
+    return os.getenv("HOME"), run()
+
+
+def run():
+    pass
+
+
+if __name__ == "__main__":
+    cli(auto_envvar_prefix="X")
+"""})
+        snapshot = self.open()
+        found = {a["name"]: a for a in snapshot.find("", kind="interface")}
+        self.assertEqual({name: a["implementation"] for name, a in found.items()}, {
+            "ROOT": None, "cli": "implementation:cli.py::cli",
+            "run": "implementation:cli.py::run_it", "HOME": "implementation:cli.py::run_it",
+            "X_*": "implementation:cli.py::__main__"})
+        self.assertIn("implementation", found["ROOT"]["missing"])
+        self.assertEqual(found["run"]["details"]["parent"], "cli")
+        self.assertEqual(snapshot.other_frameworks(), {"argparse": 1})
+        # A command name is not a function a call can lead to.
+        call = next(c for c in snapshot.calls("implementation:cli.py::run_it")
+                    if c["name"] == "run")
+        self.assertEqual(call["candidates"], 1)
+        self.assertEqual([a["id"] for a in snapshot.candidates(call)],
+                         ["implementation:cli.py::run"])
 
     def test_documents_cover_the_text_before_the_first_section(self):
         self.build(FILES)
@@ -346,7 +385,8 @@ class AtomIndexTest(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("扫描 17，成功 6，出错 3，忽略 6，不支持 2", text)
         self.assertIn("app.py#L20-L21", text)
-        self.assertIn("数据与接口 未收录", text)
+        self.assertIn("数据与接口 0", text)
+        self.assertIn("只收录 click 命令、环境变量、SQL 表和视图", text)
         self.assertIn("https://example.com/x@", text)
         self.assertNotIn("secret", text)
         self.assertIn("missing", err.getvalue())
@@ -370,7 +410,7 @@ class AtomIndexTest(unittest.TestCase):
             [("a.js", "A", "class", 1), ("a.js", "A.m", "method", 1),
              ("a.js", "g", "function", 2), ("a.sh", "f", "function", 1),
              ("a.sh", "<module>", "script", 1), ("a.sh", "f", "function", 2),
-             ("a.sql", "t", "object", 1), ("a.sql", "statement_2_1", "statement", 2)])
+             ("a.sql", "t", "table", 1), ("a.sql", "statement_2_1", "statement", 2)])
         self.assertEqual([(r["path"], r["reason"]) for r in snapshot.files("error")],
                          [("bad.js", "partial-parse")])
         self.assertIsNone(snapshot.calls("implementation:a.sh::f@2")[0]["name"])

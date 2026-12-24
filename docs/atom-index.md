@@ -1,7 +1,7 @@
 # 原子索引
 
-给仓库的一个提交建一份可查询的清单：每个函数、文档小节和测试各算一条，都能定位到该提交的文件和行号，
-没读到的部分也写明原因。这是 [#29](https://github.com/zhanglunet/req-code-kb/issues/29) 的第一步，知识页的生成不受影响。
+给仓库的一个提交建一份可查询的清单：每个函数、接口、文档小节和测试各算一条，都能定位到该提交的文件和行号，
+没读到的部分也写明原因（[#29](https://github.com/zhanglunet/req-code-kb/issues/29)）。知识页的生成不受影响。
 
 ```bash
 python -m reqkb snapshot --repo <仓库路径或 URL> --commit HEAD
@@ -19,11 +19,31 @@ python -m reqkb atoms --q CliRunner.invoke
 | 实现 `implementation` | 函数、类、方法、脚本入口。Python 带签名，装饰器算在行区间内；调用和导入另存 | 非 Python 代码和脚本入口的签名 |
 | 说明 `document` | Markdown 二级标题小节，以及第一个小节之前的文字 | 证据状态、对应的实现 |
 | 验证 `test` | 按 pytest、unittest 的命名规则识别的 Python 测试 | 检查对象、运行时版本、运行结果 |
-| 数据与接口 `interface` | 尚未收录，快照里会明确标出 | |
+| 数据与接口 `interface` | click 命令、环境变量、SQL 表和视图，见下节 | 命令的输出、关联的测试，以及要运行才知道的部分 |
 
 同一文件里重名的定义都保留，编号依次加 `@2`、`@3`。名称里原有的 `@`、`%` 以及路径里的 `:`、`%` 在编号中写成 `%40` 这类形式，避免撞号。
 
 测试只按名字判断，没有真的运行测试工具，所以可能和实际收集结果不同。JavaScript、Bash 和 SQL 的测试不识别。
+
+## 数据与接口
+
+只读源码，不导入也不运行。约束按源码原文保存在 `details`，不推算取值。
+
+| 类型 | 识别的写法 | `details` |
+| --- | --- | --- |
+| `command`、`group` | `@click.command`、`@click.group`，以及命令组对象上的 `@组.command`、`@组.group` | 上级对象、参数及约束、命令设置 |
+| `environment` | `os.environ` 的下标、`get`、`pop`、`setdefault`、`in`，`os.getenv`，click 的 `envvar` 和 `auto_envvar_prefix` | 用途（读、写、删、检查、click 选项或前缀）、默认值 |
+| `table`、`view` | `.sql` 文件里的 `CREATE TABLE`、`CREATE VIEW`，需启用 `--language sql` | 列和表约束 |
+
+- 命令和环境变量会关联到所在的函数（`implementation`）。环境变量每用一次算一条；写在模块顶层的没有对应函数，记为未知。
+- 要运行才知道的名称写成 `<dynamic>`，`missing` 里有 `name`。只赋值一次的模块级字符串常量会代入。
+- 没写名称的命令按 click 的规则从函数名推出。函数名以 `_cmd`、`_command`、`_group`、`_grp` 结尾时，click 8.2 起会去掉后缀，更早的版本不会；这里按新规则写，并把 `name` 记为未知。
+- 命令上有看不出作用的装饰器时，`parameters` 记为未知，装饰器列在 `unread_decorators`。
+- `command` 和 `group` 按装饰器名区分，`@click.command(cls=自定义组)` 仍记为 `command`。
+- 表是建表语句当时的样子，不合并后面的 `ALTER TABLE`。Python 字符串里的 SQL 不识别。
+
+**没有收录**：直接构造的 `click.Command(...)`、argparse、typer、HTTP 路由、ORM 模型、事件和配置文件。
+快照会按导入列出可能有这类接口的框架和文件数，提醒查不到不等于没有。
 
 ## 完整性计数
 
@@ -58,15 +78,17 @@ Python 的语法判断取决于运行 reqkb 的 Python 版本，版本号记在�
 
 ## 实测
 
-| 仓库 | 文件 | 实现 / 说明 / 验证 | 调用 | 耗时 | 索引大小 |
+| 仓库 | 文件 | 实现 / 接口 / 说明 / 验证 | 调用 | 耗时 | 索引大小 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| click `08b803cf` | 179 | 1,474 / 258 / 620 | 7,165 | 0.5 秒 | 1.4 MB |
-| CLI-Anything `34f51953` | 1,872 | 10,978 / 3,216 / 5,704 | 98,086 | 5.3 秒 | 22 MB |
+| click `08b803cf` | 179 | 1,474 / 589 / 258 / 620 | 7,165 | 0.6 秒 | 1.7 MB |
+| CLI-Anything `34f51953` | 1,872 | 10,978 / 3,313 / 3,216 / 5,704 | 98,086 | 6 秒 | 25 MB |
 
 均启用 Bash 和 JavaScript，单次运行。两个仓库的文件集合、符号和有名字的调用数都与 `build` 的解析结果一致；
 对照 `git show` 的内容，每个函数、类和文档小节的行区间里都能找到它的名字。
 
+命令另有两项核对：两个仓库里所有 `.command`、`.group` 装饰器都已收录；用真实的 click 加载它自带的示例，
+40 个命令中 31 个的名称和参数完全一致，7 个已标明参数可能不全，2 个是上面说的 `cls=自定义组`，类型不同。
+
 ## 还没做
 
-- 数据与接口：命令、环境变量、SQL 表等。
 - 测试与实现的关联，以及导入测试运行结果。

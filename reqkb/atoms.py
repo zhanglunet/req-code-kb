@@ -2,7 +2,8 @@
 
 A snapshot lists every file of the commit with what became of it, and
 the atoms found in the readable ones: implementations (functions,
-classes, methods, script entry points), documentation sections and test
+classes, methods, script entry points), interfaces (click commands,
+environment variables, SQL tables), documentation sections and test
 cases. Each atom points at a path and line range of that commit. What
 could not be read or worked out is recorded as such, never left out
 silently (docs/atom-index.md).
@@ -31,6 +32,7 @@ from datetime import datetime, timezone
 from importlib import metadata
 
 from . import __version__
+from .interfaces import find_interfaces
 from .parse import (
     _INVALID_SOURCE_ERRORS,
     _TOO_COMPLEX_ERRORS,
@@ -46,17 +48,23 @@ from .parse import (
 from .retrieve import split_markdown_sections
 from .treesitter import MODULE, load_language, parse_code
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
-IMPLEMENTATION, DOCUMENT, TEST = "implementation", "document", "test"
-KINDS = (IMPLEMENTATION, DOCUMENT, TEST)
+IMPLEMENTATION, INTERFACE = "implementation", "interface"
+DOCUMENT, TEST = "document", "test"
+KINDS = (IMPLEMENTATION, INTERFACE, DOCUMENT, TEST)
 # Told to every reader of a snapshot, so that finding none of these is
 # not mistaken for the repository having none.
-NOT_COLLECTED = {
-    "interface": "API、命令、表、事件和配置合同尚未收录",
+PARTIAL_KINDS = {
+    INTERFACE: "只收录 click 命令、环境变量、SQL 表和视图",
+    TEST: "只识别 Python 测试",
 }
+# Imports hinting at interfaces that are not collected.
+_OTHER_FRAMEWORKS = (
+    "aiohttp", "argparse", "celery", "django", "fastapi", "flask", "optparse",
+    "pydantic", "pydantic_settings", "sqlalchemy", "starlette", "tornado", "typer")
 STATUSES = ("ok", "error", "ignored", "unsupported")
 
 _SCHEMA = """
@@ -70,6 +78,7 @@ CREATE TABLE atoms (
     name TEXT NOT NULL, qualname TEXT NOT NULL, signature TEXT,
     path TEXT NOT NULL REFERENCES files(path),
     start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+    details TEXT NOT NULL, implementation INTEGER REFERENCES atoms(n),
     missing TEXT NOT NULL);
 CREATE INDEX atoms_by_name ON atoms(name, language, path);
 CREATE TABLE calls (
@@ -98,6 +107,8 @@ class Atom:
     end_line: int
     signature: str | None = None
     missing: list[str] = field(default_factory=list)
+    details: dict = field(default_factory=dict)
+    implementation: int | None = None  # index of that atom in the same file
 
 
 @dataclass
@@ -281,11 +292,22 @@ def _python_atoms(record: FileRecord, text: str) -> None:
         entries = [(1, len(_lines(text)))] if tree.body else []
     else:
         entries = [(n.lineno, n.end_lineno) for n in tree.body if _is_main_guard(n)]
+    scripts = []
     for start, end in entries:
         index = _add_script(record, "__main__", start, end)
         record.calls = [
             (index if owner is None and start <= line <= end else owner, name, line)
             for owner, name, line in record.calls]
+        scripts.append((index, start, end))
+    for item in find_interfaces(tree, visitor.definitions):
+        owner = item.owner
+        if owner is None:
+            owner = next((index for index, start, end in scripts
+                          if start <= item.start_line <= end), None)
+        record.atoms.append(Atom(
+            INTERFACE, item.type, item.name, item.name, item.start_line, item.end_line,
+            item.signature, item.missing + ([] if owner is not None else ["implementation"]),
+            item.details, owner))
 
 
 def _add_script(record: FileRecord, name: str, start: int, end: int) -> int:
@@ -301,8 +323,16 @@ def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
     parsed = parse_code(text, record.language)
     if parsed.has_error:
         record.mark("error", "partial-parse")
-    for qualname, node_type, start, end in parsed.definitions:
+    for index, (qualname, node_type, start, end) in enumerate(parsed.definitions):
         name = qualname.split(".")[-1]
+        if table := parsed.tables.get(index):
+            columns = ", ".join(column["name"] for column in table.columns)
+            record.atoms.append(Atom(
+                INTERFACE, table.type, name, qualname, start, end,
+                f"{qualname}({columns})" if table.complete else None,
+                ["tests", "implementation"] + ([] if table.complete else ["columns"]),
+                {"columns": table.columns, "constraints": table.constraints}))
+            continue
         if record.language == "sql":
             type_ = "statement" if re.fullmatch(r"statement_\d+_\d+", name) else "object"
         else:
@@ -458,13 +488,16 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
             atom_rows.append((
                 number, atom_id, atom.kind, atom.type, record.language, atom.name,
                 atom.qualname, atom.signature, record.path, atom.start_line,
-                atom.end_line, json.dumps(atom.missing)))
-            if atom.type not in _NOT_CALLABLE:
+                atom.end_line, json.dumps(atom.details, ensure_ascii=False),
+                None if atom.implementation is None
+                else numbers[record.path, atom.implementation],
+                json.dumps(atom.missing)))
+            if atom.kind != INTERFACE and atom.type not in _NOT_CALLABLE:
                 for table, key in ((in_file, (record.path, atom.name)),
                                    (in_repo, (record.language, atom.name))):
                     table[key] = table.get(key, 0) + 1
     connection.executemany(
-        f"INSERT INTO atoms VALUES ({', '.join('?' * 12)})", atom_rows)
+        f"INSERT INTO atoms VALUES ({', '.join('?' * 14)})", atom_rows)
 
     def call_rows():
         for record in records:
@@ -500,7 +533,7 @@ def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
             "root": root or ".",
             "languages": ["markdown", "python", *languages],
             "parsers": _parser_versions(languages),
-            "not_collected": NOT_COLLECTED,
+            "partial_kinds": PARTIAL_KINDS,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         connection.execute("BEGIN IMMEDIATE")
@@ -570,11 +603,19 @@ class Snapshot:
         return self._rows("SELECT * FROM files WHERE status = ? ORDER BY path", (status,))
 
     def atom_counts(self) -> dict[str, int]:
-        """Atoms by kind; None for a kind this snapshot does not collect."""
+        """Atoms by kind; ``info["partial_kinds"]`` tells which are partial."""
         counts = dict.fromkeys(KINDS, 0)
         counts.update(self._db.execute(
             "SELECT kind, count(*) FROM atoms GROUP BY kind").fetchall())
-        return counts | dict.fromkeys(self.info["not_collected"])
+        return counts
+
+    def other_frameworks(self) -> dict[str, int]:
+        """Files importing packages whose interfaces are not collected."""
+        counts: dict[str, set[str]] = {}
+        for module, path in self._db.execute("SELECT DISTINCT module, path FROM imports"):
+            if (top := module.split(".")[0]) in _OTHER_FRAMEWORKS:
+                counts.setdefault(top, set()).add(path)
+        return {name: len(counts[name]) for name in sorted(counts)}
 
     def call_counts(self) -> dict[str, int]:
         """Calls by how many definitions share the called name."""
@@ -588,13 +629,16 @@ class Snapshot:
     @staticmethod
     def _atom(row: dict) -> dict:
         row.pop("n")
-        return row | {"missing": json.loads(row["missing"])}
+        row["implementation"] = row.pop("implementation_id")
+        return row | {"missing": json.loads(row["missing"]),
+                      "details": json.loads(row["details"])}
 
     def find(self, query: str, *, kind: str | None = None, limit: int = 20) -> list[dict]:
         """Atoms whose qualified name or path contains ``query``, exact names first."""
         pattern = "%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"
         return [self._atom(row) for row in self._rows(r"""
-            SELECT * FROM atoms
+            SELECT *, (SELECT i.id FROM atoms i WHERE i.n = atoms.implementation)
+                AS implementation_id FROM atoms
             WHERE (qualname LIKE :pattern ESCAPE '\' OR path LIKE :pattern ESCAPE '\')
               AND (:kind IS NULL OR kind = :kind)
             ORDER BY qualname != :query AND name != :query,
@@ -619,7 +663,8 @@ class Snapshot:
         """
         marks = ", ".join("?" * len(_NOT_CALLABLE))
         return [self._atom(row) for row in self._rows(f"""
-            SELECT * FROM atoms WHERE name = ?
+            SELECT *, NULL AS implementation_id FROM atoms
+            WHERE name = ? AND kind != 'interface'
               AND language = (SELECT language FROM files WHERE path = ?)
               AND (? = 'repo' OR path = ?) AND type NOT IN ({marks})
             ORDER BY path, start_line, n""",

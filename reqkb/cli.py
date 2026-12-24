@@ -305,8 +305,12 @@ def _print_coverage(snapshot: Snapshot) -> None:
         if entries:
             print(f"  {name}：{entries}")
     print("原子：" + "，".join(
-        f"{_KIND_NAMES[kind]} {'未收录' if count is None else count}"
-        for kind, count in snapshot.atom_counts().items()))
+        f"{_KIND_NAMES[kind]} {count}" for kind, count in snapshot.atom_counts().items()))
+    for kind, note in info["partial_kinds"].items():
+        print(f"  {_KIND_NAMES[kind]}：{note}")
+    if frameworks := snapshot.other_frameworks():
+        print("  可能有接口未收录的框架：" + "、".join(
+            f"{name}（{count} 个文件）" for name, count in frameworks.items()))
 
 
 def cmd_snapshot(args) -> int:
@@ -341,6 +345,8 @@ def cmd_atoms(args) -> int:
         for atom in found:
             print(f"[{_KIND_NAMES[atom['kind']]}] {atom['signature'] or atom['qualname']}")
             print(f"    {atom['path']}#L{atom['start_line']}-L{atom['end_line']}  {atom['id']}")
+            if atom["implementation"]:
+                print(f"    实现：{atom['implementation']}")
             if atom["missing"]:
                 print(f"    未知：{'、'.join(atom['missing'])}")
         if not found:
