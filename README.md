@@ -49,7 +49,8 @@ python3 tests/test_multilang.py
 动态派发和 SQL 方言的专有语法可能只能获得部分结果。
 
 想查整个仓库有哪些函数、命令、文档小节和测试，每个测试用到了什么，以及哪些文件没覆盖到，见
-[原子索引](docs/atom-index.md)。
+[原子索引](docs/atom-index.md)。想在给定篇幅内拿到某个函数或命令的代码、调用、测试和文档，见
+[带证据的查询](docs/evidence.md)。
 
 ## 它怎么做
 
