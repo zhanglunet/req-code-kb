@@ -258,6 +258,37 @@ class LinkTest(Base):
             with self.subTest(source):
                 self.check(head + source, {("helper", via)})
 
+    def test_coroutines_and_generators_run_when_consumed(self):
+        core = {"src/pkg/core.py": "async def helper(): pass\n"}, \
+            {"src/pkg/core.py": "def helper():\n    if x: yield 1\n"}
+        for source, via in (
+                ("def test_a(): helper().close()", "reference"),
+                ("def test_a(): assert isinstance(helper(), object)", "reference"),
+                ("def test_a():\n    x = helper()\n    x.close()", "reference"),
+                ("def test_a(): list(helper())", "call"),
+                ("def test_a(): run(main=helper())", "call"),
+                ("def test_a():\n    x = helper()\n    run(x)", "call"),
+                ("def test_a(): helper().send(None)", "call"),
+                ("def test_a():\n    for x in helper(): pass", "call"),
+                ("def test_a(): [x for x in helper()]", "call"),
+                ("def test_a(): x = [*helper()]", "call"),
+                ("def test_a(): a, b = helper()", "call"),
+                ("def test_a(): assert 1 in helper()", "call"),
+                ("def test_a():\n    with helper(): pass", "call"),
+                ("async def test_a(): await helper()", "call"),
+                ("async def main(): await helper()\ndef test_a(): run(main())", "helper"),
+                ("async def main(): await helper()\ndef test_a(): main().close()", "reference")):
+            for files in core:
+                with self.subTest(source, files=files):
+                    self.check("from pkg.core import helper\n" + source + "\n",
+                               {("helper", via)}, files)
+        # The inner generator is not this function's.
+        self.check("from pkg.core import helper\ndef test_a(): helper()\n", {("helper", "call")},
+                   {"src/pkg/core.py": "def helper():\n    def g(): yield\n"})
+        self.build({"app.py": "import click\n@click.command()\n@wrap\nasync def cli(): pass\n",
+                    "test_x.py": "from app import cli\ndef test_a(): cli.main([])\n"})
+        self.assertIn(("app.py::cli", "call", 1), self.links("test_x.py::test_a"))
+
     def test_properties_run_when_read(self):
         for body, via in (("T().size", "call"), ("T.size", "reference"), ("T().work", "reference"),
                           ("read()", "helper")):

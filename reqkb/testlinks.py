@@ -25,12 +25,17 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from .names import Names
 
 _MAX_DEPTH = 12  # steps through aliases, re-exports or base classes
 _MAX_STEPS = 2000  # tried for one reference before giving it up
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_RESUMING = {"__next__", "__anext__", "send", "asend"}
+# Functions looking at a coroutine or generator without running it.
+_INSPECTING = {"bool", "callable", "hasattr", "id", "isasyncgen", "isawaitable", "iscoroutine",
+               "isgenerator", "isinstance", "print", "repr", "str", "type"}
 Key = tuple[str, int]  # (path, index of the atom in its file)
 
 
@@ -41,6 +46,7 @@ class Use:
     targets: list[str]
     arguments: list[str | None] | None = None  # command line given along
     called: str | None = None  # name as written, if this is a call
+    consumed: bool = False  # whether a coroutine or generator so made would run
     helper: str | None = None  # "run" or only "passed" on, if in a helper of a test
 
 
@@ -62,6 +68,7 @@ class Module:
     classes: dict[int, list[str]] = field(default_factory=dict)  # -> bases
     exports: dict[str, list[str]] = field(default_factory=dict)
     properties: set[int] = field(default_factory=set)
+    lazy: set[int] = field(default_factory=set)  # calling these only makes an object
     stars: list[str] = field(default_factory=list)  # ``pkg.mod.``, ready for a name
     uses: dict[int, list[Use]] = field(default_factory=dict)  # by test
     others: dict[int, list[Use]] = field(default_factory=dict)  # by any other atom
@@ -94,6 +101,32 @@ class _Reader:
                     owner = f":{qualname.rpartition('.')[0]}"
                     self.selves[parameters[0]] = owner if "classmethod" in kinds else f"{owner}()"
         self.qualnames = {node: qualname for qualname, node, _ in definitions}
+
+    @cached_property
+    def consumed(self) -> set[ast.AST]:
+        """Expressions, or what the names there stand for, that are
+        awaited, iterated, entered or given to a function."""
+        found: set[ast.AST] = set()
+        for node in ast.walk(self.tree):
+            if isinstance(node, (ast.Await, ast.YieldFrom, ast.Starred)):
+                found.add(node.value)
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                found.add(node.iter)
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                found |= {item.context_expr for item in node.items}
+            elif isinstance(node, ast.Assign) and isinstance(node.targets[0], (ast.Tuple, ast.List)):
+                found.add(node.value)
+            elif isinstance(node, ast.Compare):
+                found |= {value for op, value in zip(node.ops, node.comparators)
+                          if isinstance(op, (ast.In, ast.NotIn))}
+            elif isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", None))
+                if name in _RESUMING and isinstance(node.func, ast.Attribute):
+                    found.add(node.func.value)
+                if name not in _INSPECTING:
+                    found |= {*node.args, *(k.value for k in node.keywords)}
+        return found | {value for node in found if isinstance(node, ast.Name)
+                        for value in self.names.bindings(node) if isinstance(value, ast.AST)}
 
     def targets(self, node: ast.AST, depth: int = 0) -> list[str]:
         """References for everything an expression may be; [] if unsure."""
@@ -160,19 +193,22 @@ class _Reader:
         inside = self.qualnames.get(function, "")
         work: list[tuple[ast.AST, str, list | None]] = \
             [(function, "reference", None)] if start is None else start
-        called = set()  # functions of the calls seen
+        called = {}  # functions of the calls seen -> the calls
         while work:
             node, via, arguments = work.pop()
             if isinstance(node, (ast.Name, ast.Attribute)):
                 if isinstance(node.ctx, ast.Load):
+                    consumed = called.get(node, node) in self.consumed
                     if targets := self.targets(node):
                         name = node.id if isinstance(node, ast.Name) else node.attr
                         runs = via in ("call", "applied", "invoked")
                         found.append(Use(node.lineno, "call" if runs else via,
                                          targets, arguments,
-                                         name if via == "call" or node in called else None))
+                                         name if via == "call" or node in called else None,
+                                         consumed))
                     helpers += [
-                        (node.lineno, helper, certain and via in ("call", "applied", "invoked"))
+                        (node.lineno, helper, certain and via in ("call", "applied", "invoked")
+                         and (consumed or not _is_lazy(helper)))
                         for helper, certain in self.helpers(targets, inside)]
                 while isinstance(node, ast.Attribute):
                     node = node.value
@@ -189,7 +225,7 @@ class _Reader:
                 given = self.arguments(node)
                 command = None if given is None else \
                     node.args[0] if node.func.attr == "invoke" and node.args else node.func
-                called.add(node.func)
+                called[node.func] = node
                 invoked = node.args[0] if node.args and isinstance(node.func, ast.Attribute) \
                     and node.func.attr == "invoke" else None
                 for child in children:
@@ -277,7 +313,7 @@ class _Reader:
             for use in uses:
                 if line is not None or not runs:
                     use = Use(line or use.line, use.via, use.targets, use.arguments,
-                              helper="run" if runs else "passed")
+                              consumed=use.consumed, helper="run" if runs else "passed")
                 found.append(use)
             for used_at, helper, run in sorted(helpers, key=lambda item: item[0]):
                 run = run and runs
@@ -286,6 +322,20 @@ class _Reader:
                     own = line is None and self.qualnames[helper].startswith(inside)
                     work.append((helper, None if own else line or used_at, run))
         return found
+
+
+def _is_lazy(node: ast.AST) -> bool:
+    """Whether calling a function only makes a coroutine or generator."""
+    if isinstance(node, ast.AsyncFunctionDef):
+        return True
+    waiting = list(node.body) if isinstance(node, ast.FunctionDef) else []
+    while waiting:
+        part = waiting.pop()
+        if isinstance(part, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(part, (*_FUNCTIONS, ast.ClassDef, ast.Lambda)):
+            waiting += ast.iter_child_nodes(part)
+    return False
 
 
 def is_overload(node: ast.AST, names: Names) -> bool:
@@ -307,6 +357,8 @@ def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[i
             module.classes[index] = [t for base in node.bases for t in reader.targets(base)]
         elif any(ast.unparse(d).endswith("property") for d in node.decorator_list):
             module.properties.add(index)
+        if _is_lazy(node):
+            module.lazy.add(index)
     for name, values in names.module_bindings().items():
         values = [v for v in values if v not in reader.qualnames]
         if name == "*":
@@ -624,6 +676,9 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str],
         else:  # reading a property of an instance
             runs = all(index in modules[file].properties for file, index in found) \
                 and all(target.rpartition(".")[0].endswith("()") for target in use.targets)
+        if not use.consumed and any(index in modules[file].lazy for file, index in found
+                                    if (file, index) not in commands):
+            runs = False
         if not runs or use.helper == "passed":
             return "reference"
         return "helper" if use.helper else "call"
