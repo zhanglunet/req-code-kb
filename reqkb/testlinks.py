@@ -34,9 +34,9 @@ _MAX_STEPS = 2000  # tried for one reference before giving it up
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _RESUMING = {"__next__", "__anext__", "send", "asend"}
 _WRAPPING = {"enumerate", "filter", "iter", "map", "zip"}  # iterate only when iterated
-# Functions looking at a coroutine or generator without running it.
-_INSPECTING = {"bool", "callable", "hasattr", "id", "isasyncgen", "isawaitable", "iscoroutine",
-               "isgenerator", "isinstance", "print", "repr", "str", "type"}
+# Functions looking at a coroutine or generator without running it: builtin, imported.
+_INSPECTING = {"bool", "callable", "hasattr", "id", "isinstance", "print", "repr", "str", "type"}
+_TELLING = {"isasyncgen", "isawaitable", "iscoroutine", "isgenerator"}
 Key = tuple[str, int]  # (path, index of the atom in its file)
 
 
@@ -124,10 +124,9 @@ class _Reader:
                 found |= {value for op, value in zip(node.ops, node.comparators)
                           if isinstance(op, (ast.In, ast.NotIn))}
             elif isinstance(node, ast.Call):
-                name = getattr(node.func, "attr", getattr(node.func, "id", None))
-                if name in _RESUMING and isinstance(node.func, ast.Attribute):
+                if isinstance(node.func, ast.Attribute) and node.func.attr in _RESUMING:
                     found.add(node.func.value)
-                if name not in _INSPECTING and not _is_wrapper(node):
+                if not self._inspects(node.func) and not self._wraps(node):
                     found |= {*node.args, *(k.value for k in node.keywords)}
         waiting = list(found)
         while waiting:
@@ -137,11 +136,22 @@ class _Reader:
                 within = [v for v in self.names.bindings(node) if isinstance(v, ast.AST)]
             elif isinstance(node, ast.GeneratorExp):
                 within = [part.iter for part in node.generators]
-            elif _is_wrapper(node):
+            elif self._wraps(node):
                 within = node.args
             waiting += (new := set(within) - found)
             found |= new
         return found
+
+    def _wraps(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.names.builtin(node.func) in _WRAPPING
+
+    def _inspects(self, function: ast.expr) -> bool:
+        if isinstance(function, ast.Attribute):
+            return function.attr in _TELLING
+        if self.names.builtin(function) in _INSPECTING:
+            return True
+        return isinstance(function, ast.Name) and function.id in _TELLING \
+            and not any(isinstance(v, ast.AST) for v in self.names.bindings(function))
 
     @cached_property
     def dormant(self) -> set[ast.AST]:
@@ -356,11 +366,6 @@ class _Reader:
                     own = line is None and self.qualnames[helper].startswith(inside)
                     work.append((helper, None if own else line or used_at, run))
         return found
-
-
-def _is_wrapper(node: ast.AST) -> bool:
-    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
-        and node.func.id in _WRAPPING
 
 
 def _is_lazy(node: ast.AST) -> bool:

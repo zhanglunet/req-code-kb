@@ -273,6 +273,16 @@ class LinkTest(Base):
                 ("def test_a(): x = enumerate(helper())", "reference"),
                 ("def test_a(): x = zip(y, map(str, helper()))", "reference"),
                 ("def test_a():\n    x = (i for i in helper())\n    y = (i for i in x)", "reference"),
+                ("from inspect import isgenerator\ndef test_a(): isgenerator(helper())", "reference"),
+                ("import inspect\ndef test_a(): inspect.isgenerator(helper())", "reference"),
+                # The file's own functions of these names are no builtins.
+                ("def map(f, xs): return [f(x) for x in xs]\n"
+                 "def test_a(): map(str, helper())", "call"),
+                ("from eager import zip\ndef test_a(): zip(y, helper())", "call"),
+                ("def test_a(filter): filter(None, helper())", "call"),
+                ("def print(x): return list(x)\ndef test_a(): print(helper())", "call"),
+                ("def isgenerator(x): return list(x)\ndef test_a(): isgenerator(helper())", "call"),
+                ("def test_a(): console.print(helper())", "call"),
                 ("def test_a(): list(i for i in helper())", "call"),
                 ("def test_a():\n    x = (i for i in helper())\n    list(i for i in x)", "call"),
                 ("def test_a():\n    for x in enumerate(helper()): pass", "call"),
