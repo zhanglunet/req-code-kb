@@ -9,11 +9,17 @@ import ast
 
 # Packages offering click's decorators under click's names.
 CLICK = {"click", "rich_click", "asyncclick"}
+# Besides calls and comparisons, what may run a coroutine or generator or
+# put off running what is in it.
+_RUNNING = frozenset({
+    ast.Assign, ast.AsyncFor, ast.AsyncWith, ast.Await, ast.DictComp, ast.For, ast.GeneratorExp,
+    ast.Lambda, ast.ListComp, ast.SetComp, ast.Starred, ast.With, ast.YieldFrom})
 
 
 class _Scope:
-    def __init__(self, kind: str, parent: "_Scope | None") -> None:
+    def __init__(self, kind: str, parent: "_Scope | None", node: ast.AST | None = None) -> None:
         self.kind, self.parent = kind, parent  # module, function, class or inner
+        self.node = node  # of a function
         self.bindings: dict[str, list[ast.AST | str]] = {}
         self.redirected: dict[str, str] = {}  # name -> "global" or "nonlocal"
 
@@ -30,6 +36,8 @@ class Names:
         self.modules: set[str] = set()  # imported ones, by first part
         # Calls, subscripts and comparisons, to spare others a walk.
         self.expressions: list[ast.expr] = []
+        self.running: list[ast.AST] = []  # the same for ``_RUNNING``
+        self.generators: set[ast.AST] = set()  # functions that yield
         self._scope_of: dict[ast.Name, _Scope] = {}
         module = _Scope("module", None)
         bound: list[tuple[_Scope, str, ast.AST | str]] = []
@@ -38,9 +46,11 @@ class Names:
         while work:
             node, scope = work.pop()
             inner = scope
+            if type(node) in _RUNNING:
+                self.running.append(node)
             outside: list[ast.AST | None] = []  # evaluated in the outer scope
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                inner = _Scope("function", scope)
+                inner = _Scope("function", scope, node)
                 outside = [*node.args.defaults, *node.args.kw_defaults,
                            *getattr(node, "decorator_list", ())]
                 if not isinstance(node, ast.Lambda):
@@ -72,6 +82,9 @@ class Names:
                 bound.append((scope, node.arg, node))
             elif isinstance(node, (ast.Call, ast.Subscript, ast.Compare)):
                 self.expressions.append(node)
+            elif isinstance(node, (ast.Yield, ast.YieldFrom)):
+                if scope.kind == "function":
+                    self.generators.add(scope.node)
             elif isinstance(node, ast.Name):
                 self._scope_of[node] = scope
                 if not isinstance(node.ctx, ast.Load):

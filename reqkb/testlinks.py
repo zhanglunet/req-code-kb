@@ -26,6 +26,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from functools import cached_property
+from itertools import chain
 
 from .names import Names
 
@@ -88,8 +89,8 @@ class Link:
 
 
 class _Reader:
-    def __init__(self, tree: ast.Module, definitions: list, names: Names) -> None:
-        self.tree, self.names = tree, names
+    def __init__(self, definitions: list, names: Names) -> None:
+        self.names = names
         self.nodes: dict[str, list[ast.AST]] = {}
         for qualname, node, _ in definitions:
             self.nodes.setdefault(qualname, []).append(node)
@@ -103,13 +104,15 @@ class _Reader:
                     owner = f":{qualname.rpartition('.')[0]}"
                     self.selves[parameters[0]] = owner if "classmethod" in kinds else f"{owner}()"
         self.qualnames = {node: qualname for qualname, node, _ in definitions}
+        # Many tests share a helper.
+        self._used: dict[ast.AST, tuple] = {}
 
     @cached_property
     def consumed(self) -> set[ast.AST]:
         """Expressions, or what the names there stand for, that are
         awaited, iterated, entered or given to a function."""
         found: set[ast.AST] = set()
-        for node in ast.walk(self.tree):
+        for node in chain(self.names.running, self.names.expressions):
             if isinstance(node, (ast.Await, ast.YieldFrom, ast.Starred)):
                 found.add(node.value)
             elif isinstance(node, (ast.For, ast.AsyncFor)):
@@ -142,6 +145,10 @@ class _Reader:
             found |= new
         return found
 
+    def is_lazy(self, node: ast.AST) -> bool:
+        """Whether calling a function only makes a coroutine or generator."""
+        return isinstance(node, ast.AsyncFunctionDef) or node in self.names.generators
+
     def _wraps(self, node: ast.AST) -> bool:
         return isinstance(node, ast.Call) and self.names.builtin(node.func) in _WRAPPING
 
@@ -157,10 +164,14 @@ class _Reader:
     def dormant(self) -> set[ast.AST]:
         """What stands in lambdas that are not called here and in
         generator expressions that are not consumed."""
-        called = {value for node in ast.walk(self.tree) if isinstance(node, ast.Call)
-                  for value in (node.func, *self.names.bindings(node.func))}
+        waiting = [node for node in self.names.running
+                   if isinstance(node, (ast.Lambda, ast.GeneratorExp))]
         found: set[ast.AST] = set()
-        for node in ast.walk(self.tree):
+        if not waiting:
+            return found
+        called = {value for node in self.names.expressions if isinstance(node, ast.Call)
+                  for value in (node.func, *self.names.bindings(node.func))}
+        for node in waiting:
             parts: list[ast.AST] = []
             if isinstance(node, ast.Lambda) and node not in called:
                 parts = [node.body]
@@ -252,7 +263,7 @@ class _Reader:
                                          consumed, dormant))
                     helpers += [
                         (node.lineno, helper, certain and via in ("call", "applied", "invoked")
-                         and not dormant and (consumed or not _is_lazy(helper)))
+                         and not dormant and (consumed or not self.is_lazy(helper)))
                         for helper, certain in self.helpers(targets, inside)]
                 while isinstance(node, ast.Attribute):
                     node = node.value
@@ -353,7 +364,9 @@ class _Reader:
         work: list[tuple[ast.AST, int | None, bool]] = [(test, None, True)]
         while work:
             function, line, runs = work.pop(0)
-            uses, helpers = self.uses(function)
+            if function not in self._used:
+                self._used[function] = self.uses(function)
+            uses, helpers = self._used[function]
             for use in uses:
                 if line is not None or not runs:
                     use = replace(use, line=line or use.line,
@@ -368,30 +381,16 @@ class _Reader:
         return found
 
 
-def _is_lazy(node: ast.AST) -> bool:
-    """Whether calling a function only makes a coroutine or generator."""
-    if isinstance(node, ast.AsyncFunctionDef):
-        return True
-    waiting = list(node.body) if isinstance(node, ast.FunctionDef) else []
-    while waiting:
-        part = waiting.pop()
-        if isinstance(part, (ast.Yield, ast.YieldFrom)):
-            return True
-        if not isinstance(part, (*_FUNCTIONS, ast.ClassDef, ast.Lambda)):
-            waiting += ast.iter_child_nodes(part)
-    return False
-
-
 def is_overload(node: ast.AST, names: Names) -> bool:
     return any(names.resolve(d) in ("typing.overload", "typing_extensions.overload")
                for d in node.decorator_list)
 
 
-def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[int],
-            commands: list[Command], scripts: Iterable[tuple[int, ast.AST]] = ()) -> Module:
+def collect(definitions: list, names: Names, tests: Iterable[int], commands: list[Command],
+            scripts: Iterable[tuple[int, ast.AST]] = ()) -> Module:
     """``definitions`` is the visitor's list; ``tests`` indexes into it.
     ``scripts`` are atoms that run on their own, with their code."""
-    reader = _Reader(tree, definitions, names)
+    reader = _Reader(definitions, names)
     module = Module(commands=commands)
     for index, (qualname, node, _in_class) in enumerate(definitions):
         if is_overload(node, names):
@@ -401,7 +400,7 @@ def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[i
             module.classes[index] = [t for base in node.bases for t in reader.targets(base)]
         elif any(ast.unparse(d).endswith("property") for d in node.decorator_list):
             module.properties.add(index)
-        if _is_lazy(node):
+        if reader.is_lazy(node):
             module.lazy.add(index)
     for name, values in names.module_bindings().items():
         values = [v for v in values if v not in reader.qualnames]
