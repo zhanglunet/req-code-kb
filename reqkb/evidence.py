@@ -16,12 +16,12 @@ from .atoms import DOCUMENT, IMPLEMENTATION, INTERFACE, TEST, Snapshot, Snapshot
 from .parse import _path_rank
 from .results import OUTCOMES
 from .retrieve import _BACKTICK_RE, _FENCE_RUN_RE
+from .verify import COMMANDS as _COMMANDS, Reviews, Verifier, is_verifiable
 
 DEFAULT_BUDGET, MIN_BUDGET = 4000, 500
 MAX_DEPTH = 3
 _SUBJECT_LINES, _EXCERPT_LINES = 160, 40
 _SHOWN_CANDIDATES = 3
-_COMMANDS = ("command", "group")
 # Related items by role, in the order they are shown; most of each.
 ROLES = {"member": 20, "test": 10, "uses": 15, "used_by": 10, "document": 5}
 _VIA_ORDER = ("call", "base", "helper", "reference", "decorator")
@@ -40,7 +40,7 @@ def choose(snapshot: Snapshot, query: str) -> list[dict]:
 
 
 def gather(snapshot: Snapshot, atom: dict, *, budget: int = DEFAULT_BUDGET,
-           depth: int = 1) -> dict:
+           depth: int = 1, reviews: Reviews | None = None) -> dict:
     """Evidence about ``atom`` whose text, as ``render`` writes it, takes
     at most ``budget`` tokens. ``depth`` limits how many uses away a
     related definition may be."""
@@ -64,6 +64,8 @@ def gather(snapshot: Snapshot, atom: dict, *, budget: int = DEFAULT_BUDGET,
     result = {
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
         "budget": budget, "depth": depth,
+        "status": Verifier(snapshot, reviews).status(subject[-1]).text()
+        if is_verifiable(subject[-1]) else None,
         "subject": [_item(a) for a in subject],
         **{role: [] for role in ROLES}, "unconfirmed": [],
         "total": {**{role: len(items) for role, items in found.items()},
@@ -297,6 +299,8 @@ def render(result: dict) -> str:
     out = [f"# {_short(result['subject'][0]['qualname'])}",
            f"快照 {result['repo']}@{result['commit'][:12]}，预算 {result['budget']} tokens，"
            f"关系深度 {result['depth']}"]
+    if result["status"]:
+        out.append(f"验证状态：{_short(result['status'], 300)}")
     for role, title in _TITLES.items():
         items = result[role]
         total = result["total"].get(role, len(items))

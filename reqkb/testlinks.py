@@ -161,7 +161,8 @@ class _Reader:
                 if isinstance(node.ctx, ast.Load):
                     if targets := self.targets(node):
                         name = node.id if isinstance(node, ast.Name) else node.attr
-                        found.append(Use(node.lineno, via, targets, arguments,
+                        found.append(Use(node.lineno, "call" if via == "applied" else via,
+                                         targets, arguments,
                                          name if via == "call" or node in called else None))
                     helpers += [(node.lineno, helper)
                                 for helper in self.helpers(targets, inside)]
@@ -188,8 +189,11 @@ class _Reader:
                 continue
             skipped = {id(getattr(node, name, None))
                        for name in ("annotation", "returns")}
-            work += [(child, "reference", None) for child in children
-                     if id(child) not in skipped]
+            # Decorating with ``@name`` calls it.
+            applied = {id(part) for part in getattr(node, "decorator_list", ())}
+            work += [(child, "applied" if id(child) in applied
+                      and not isinstance(child, ast.Call) else "reference", None)
+                     for child in children if id(child) not in skipped]
         return found, helpers
 
     def helpers(self, targets: list[str], function: str) -> Iterator[ast.AST]:
