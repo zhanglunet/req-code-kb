@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -142,6 +143,28 @@ class LinkTest(Base):
         self.assertEqual(self.links("test_x.py::test_a"), {("m.py::factory", "call", 1)})
         self.assertEqual({t for t, _, _ in self.links("test_x.py::test_b")},
                          {"m.py::Box", "m.py::Box.Inner", "m.py::Box.Inner.run"})
+
+    def test_packages_with_many_star_imports_stay_cheap(self):
+        names = [f"m{i}" for i in range(8)]
+        files = {f"pkg/{name}.py": f"from . import *\ndef f_{name}(): pass\n" for name in names}
+        files["pkg/__init__.py"] = "".join(f"from .{name} import *\n" for name in names)
+        files["pkg/m0.py"] += "def m0(): pass\n"
+        files["test_x.py"] = ("import pkg\nfrom pkg import missing, f_m7, m0\n"
+                              "def test_a(): missing(); pkg.gone(); pkg.m1.gone()\n"
+                              "def test_b(): f_m7(); m0()\n")
+        with patch("reqkb.testlinks._MAX_STEPS", 200):
+            self.build(files)
+        self.assertEqual(self.links("test_x.py::test_a"), set())
+        self.assertEqual(self.links("test_x.py::test_b"),
+                         {("pkg/m7.py::f_m7", "call", 1), ("pkg/m0.py::m0", "call", 1)})
+
+    def test_a_search_without_end_is_given_up(self):
+        self.build({"m.py": "def f(): pass\n", "test_x.py": "from m import f\ndef test_a(): f()\n"})
+        self.assertEqual(len(self.links("test_x.py::test_a")), 1)
+        with patch("reqkb.testlinks._MAX_STEPS", 0):
+            self.build({"m.py": "def f(): pass\n",
+                        "test_x.py": "from m import f\ndef test_a(): f()\n"})
+        self.assertEqual(self.links("test_x.py::test_a"), set())
 
     def test_first_line_that_uses_a_helper(self):
         self.build({"m.py": "def f(): pass\n", "test_x.py":
