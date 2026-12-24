@@ -25,6 +25,7 @@ import re
 import sqlite3
 import subprocess
 import warnings
+import zlib
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -47,10 +48,10 @@ from .parse import (
     decode_text,
 )
 from .retrieve import split_markdown_sections
-from .testlinks import Command, Module, collect, link_tests
+from .testlinks import Command, Module, collect, is_overload, link_uses
 from .treesitter import MODULE, load_language, parse_code
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
@@ -73,7 +74,8 @@ _SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE files (
     path TEXT PRIMARY KEY, blob TEXT NOT NULL, size INTEGER,
-    language TEXT, status TEXT NOT NULL, reason TEXT, detail TEXT);
+    language TEXT, status TEXT NOT NULL, reason TEXT, detail TEXT,
+    content BLOB);
 CREATE TABLE atoms (
     n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL, type TEXT NOT NULL, language TEXT NOT NULL,
@@ -85,12 +87,15 @@ CREATE TABLE atoms (
 CREATE INDEX atoms_by_name ON atoms(name, language, path);
 CREATE TABLE calls (
     caller INTEGER REFERENCES atoms(n), path TEXT NOT NULL REFERENCES files(path),
-    line INTEGER NOT NULL, name TEXT, scope TEXT, candidates INTEGER NOT NULL);
+    line INTEGER NOT NULL, name TEXT, scope TEXT, candidates INTEGER NOT NULL,
+    linked INTEGER NOT NULL);
 CREATE INDEX calls_by_caller ON calls(caller);
 CREATE TABLE links (
-    test INTEGER NOT NULL REFERENCES atoms(n), target INTEGER NOT NULL REFERENCES atoms(n),
+    source INTEGER NOT NULL REFERENCES atoms(n), target INTEGER NOT NULL REFERENCES atoms(n),
     line INTEGER NOT NULL, via TEXT NOT NULL, candidates INTEGER NOT NULL,
-    PRIMARY KEY (test, target)) WITHOUT ROWID;
+    PRIMARY KEY (source, target)) WITHOUT ROWID;
+CREATE INDEX atoms_by_path ON atoms(path);
+CREATE INDEX atoms_by_implementation ON atoms(implementation);
 CREATE INDEX links_by_target ON links(target);
 CREATE TABLE reports (
     n INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
@@ -138,7 +143,8 @@ class FileRecord:
     # (index into atoms or None, called name or None, line)
     calls: list[tuple[int | None, str | None, int]] = field(default_factory=list)
     imports: list[tuple[str, str | None, int]] = field(default_factory=list)
-    module: Module | None = None  # for linking tests across files
+    module: Module | None = None  # for linking uses across files
+    content: bytes | None = None  # compressed text, if the file was read
 
     def mark(self, status: str, reason: str, detail: str | None = None) -> None:
         self.status, self.reason, self.detail = status, reason, detail
@@ -306,22 +312,25 @@ def _python_atoms(record: FileRecord, text: str) -> None:
     record.imports = visitor.import_sites
 
     if record.path.rsplit("/", 1)[-1] == "__main__.py":
-        entries = [(1, len(_lines(text)))] if tree.body else []
+        entries = [(1, len(_lines(text)), tree)] if tree.body else []
     else:
-        entries = [(n.lineno, n.end_lineno) for n in tree.body if _is_main_guard(n)]
+        entries = [(n.lineno, n.end_lineno, n) for n in tree.body if _is_main_guard(n)]
     scripts = []
-    for start, end in entries:
+    for start, end, node in entries:
         index = _add_script(record, "__main__", start, end)
         record.calls = [
             (index if owner is None and start <= line <= end else owner, name, line)
             for owner, name, line in record.calls]
-        scripts.append((index, start, end))
+        scripts.append((index, start, end, node))
     names = Names(tree)
+    for index, (_, node, _) in enumerate(visitor.definitions):
+        if is_overload(node, names):
+            record.atoms[index].details["overload"] = True
     commands = []
     for item in find_interfaces(visitor.definitions, names):
         owner = item.owner
         if owner is None:
-            owner = next((index for index, start, end in scripts
+            owner = next((index for index, start, end, _ in scripts
                           if start <= item.start_line <= end), None)
         if item.type in ("command", "group"):
             commands.append(Command(item.owner, len(record.atoms), item.name,
@@ -330,7 +339,8 @@ def _python_atoms(record: FileRecord, text: str) -> None:
             INTERFACE, item.type, item.name, item.name, item.start_line, item.end_line,
             item.signature, item.missing + ([] if owner is not None else ["implementation"]),
             item.details, owner))
-    record.module = collect(tree, visitor.definitions, names, tests, commands)
+    record.module = collect(tree, visitor.definitions, names, tests, commands,
+                            [(index, node) for index, _, _, node in scripts])
 
 
 def _add_script(record: FileRecord, name: str, start: int, end: int) -> int:
@@ -377,6 +387,10 @@ def _lines(text: str) -> list[str]:
     return lines if lines[-1] else lines[:-1]
 
 
+def _text(content: bytes) -> str:
+    return zlib.decompress(content).decode("utf-8", "surrogatepass")
+
+
 def _document_atoms(record: FileRecord, text: str) -> None:
     lines = _lines(text)
     sections = split_markdown_sections(lines)
@@ -406,6 +420,7 @@ def _read_atoms(record: FileRecord, raw: bytes, kept: dict[str, str]) -> None:
         if original != record.path:
             record.mark("ignored", "duplicate", original)
             return
+    record.content = zlib.compress(text.encode("utf-8", "surrogatepass"))
     if record.language == "markdown":
         _document_atoms(record, text)
     elif record.language == "python":
@@ -492,16 +507,18 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     connection.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
     connection.executemany("INSERT INTO meta VALUES (?, ?)", [
         (key, json.dumps(value, ensure_ascii=False)) for key, value in info.items()])
-    connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", [
-        (r.path, r.blob, r.size, r.language, r.status, r.reason, r.detail)
+    connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        (r.path, r.blob, r.size, r.language, r.status, r.reason, r.detail, r.content)
         for r in records])
 
     by_path = {record.path: record for record in records}
-    links = link_tests(
+    links, explained = link_uses(
         {r.path: r.module for r in records if r.module},
         {r.path: r.detail for r in records
          if r.reason == "duplicate" and r.language == "python"})
     for (path, index), found in links.items():
+        if by_path[path].atoms[index].kind != TEST:
+            continue
         if found:
             by_path[path].atoms[index].missing.remove("target")
         for link in found:
@@ -536,8 +553,8 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
         f"INSERT INTO atoms VALUES ({', '.join('?' * 14)})", atom_rows)
 
     connection.executemany("INSERT INTO links VALUES (?, ?, ?, ?, ?)", [
-        (numbers[test], numbers[link.target], link.line, link.via, link.candidates)
-        for test, found in links.items() for link in found])
+        (numbers[source], numbers[link.target], link.line, link.via, link.candidates)
+        for source, found in links.items() for link in found])
 
     def call_rows():
         for record in records:
@@ -547,10 +564,12 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
                     scope, count = "file", in_file[record.path, name]
                 elif (record.language, name) in in_repo:
                     scope, count = "repo", in_repo[record.language, name]
+                linked = explained[record.path, owner, line, name] > 0
+                explained[record.path, owner, line, name] -= linked
                 yield (numbers.get((record.path, owner)), record.path, line,
-                       name, scope, count)
+                       name, scope, count, linked)
 
-    connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", call_rows())
+    connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?)", call_rows())
     connection.executemany("INSERT INTO imports VALUES (?, ?, ?, ?)", [
         (r.path, line, module, name) for r in records for module, name, line in r.imports])
 
@@ -640,7 +659,9 @@ class Snapshot:
             ORDER BY status, count DESC, reason""")
 
     def files(self, status: str) -> list[dict]:
-        return self._rows("SELECT * FROM files WHERE status = ? ORDER BY path", (status,))
+        return self._rows(
+            "SELECT path, blob, size, language, status, reason, detail FROM files "
+            "WHERE status = ? ORDER BY path", (status,))
 
     def atom_counts(self) -> dict[str, int]:
         """Atoms by kind; ``info["partial_kinds"]`` tells which are partial."""
@@ -686,6 +707,65 @@ class Snapshot:
             LIMIT :limit""", {"pattern": pattern, "kind": kind, "query": query,
                               "limit": limit})]
 
+    def _atoms(self, where: str, args: tuple, order: str = "path, start_line, n") -> list[dict]:
+        return [self._atom(row) for row in self._rows(f"""
+            SELECT *, (SELECT i.id FROM atoms i WHERE i.n = atoms.implementation)
+                AS implementation_id FROM atoms WHERE {where} ORDER BY {order}""", args)]
+
+    def atom(self, atom_id: str) -> dict | None:
+        return next(iter(self._atoms("id = ?", (atom_id,))), None)
+
+    def named(self, name: str) -> list[dict]:
+        """Atoms with exactly this name or qualified name."""
+        return self._atoms("name = ? OR qualname = ?", (name, name))
+
+    def in_file(self, path: str) -> list[dict]:
+        return self._atoms("path = ?", (path,))
+
+    def members(self, atom: dict) -> list[dict]:
+        """Functions and classes defined inside an atom."""
+        return self._atoms(
+            "path = ? AND start_line >= ? AND end_line <= ? AND kind IN (?, ?) "
+            "AND substr(qualname, 1, ?) = ?",
+            (atom["path"], atom["start_line"], atom["end_line"], IMPLEMENTATION, TEST,
+             len(atom["qualname"]) + 1, f"{atom['qualname']}."))
+
+    def interfaces(self, atom_id: str) -> list[dict]:
+        """Commands and environment variables belonging to a function."""
+        return self._atoms("implementation = (SELECT n FROM atoms WHERE id = ?)", (atom_id,))
+
+    def file(self, path: str) -> dict | None:
+        return next(iter(self._rows(
+            "SELECT path, blob, size, language, status, reason, detail FROM files "
+            "WHERE path = ?", (path,))), None)
+
+    def lines(self, path: str) -> list[str]:
+        """The file as it is in the commit; [] if it was not read."""
+        row = self._db.execute("SELECT content FROM files WHERE path = ?", (path,)).fetchone()
+        return _lines(_text(row[0])) if row and row[0] is not None else []
+
+    def documents(self, text: str) -> Iterator[tuple[str, list[str]]]:
+        """Markdown files containing ``text``, with their lines."""
+        for path, content in self._db.execute(
+                "SELECT path, content FROM files WHERE language = 'markdown' "
+                "AND content IS NOT NULL ORDER BY path").fetchall():
+            if text in (whole := _text(content)):
+                yield path, _lines(whole)
+
+    def uses(self, atom_ids: Iterable[str], *, forward: bool) -> list[dict]:
+        """Links from (or, not ``forward``, to) any of the atoms; links
+        among them are left out. ``line`` and ``kind`` are the source's.
+        Python only. ``via`` is as in ``links``, or ``decorator``, or
+        ``base`` for a class inheriting from the target.
+        """
+        near, far = ("source", "target") if forward else ("target", "source")
+        return self._rows(f"""
+            WITH chosen AS (SELECT n FROM atoms WHERE id IN (SELECT value FROM json_each(?)))
+            SELECT s.id AS source, t.id AS target, s.kind, line, via, candidates
+            FROM links JOIN atoms s ON s.n = source JOIN atoms t ON t.n = target
+            WHERE {near} IN chosen AND {far} NOT IN chosen
+            ORDER BY s.path, s.start_line, line, t.n""", (json.dumps(list(atom_ids)),))
+
     def links(self, atom_id: str) -> list[dict]:
         """Definitions and commands a test uses, or the tests using an
         atom: ``test`` and ``target`` are ids, ``line`` is in the test.
@@ -696,15 +776,16 @@ class Snapshot:
         """
         return self._rows("""
             SELECT test.id AS test, target.id AS target, line, via, candidates
-            FROM links JOIN atoms test ON test.n = links.test
+            FROM links JOIN atoms test ON test.n = links.source
                        JOIN atoms target ON target.n = links.target
-            WHERE test.id = :id OR target.id = :id
+            WHERE test.kind = 'test' AND (test.id = :id OR target.id = :id)
             ORDER BY test.path, test.start_line, line, target.n""", {"id": atom_id})
 
     def link_counts(self) -> dict[str, int]:
         row = self._db.execute("""
             SELECT (SELECT count(*) FROM atoms WHERE kind = 'test'),
-                   count(DISTINCT test), count(*) FROM links""").fetchone()
+                   count(DISTINCT source), count(*)
+            FROM links JOIN atoms ON n = source WHERE kind = 'test'""").fetchone()
         return dict(zip(("tests", "linked", "links"), row))
 
     def reports(self) -> list[dict]:
@@ -729,9 +810,10 @@ class Snapshot:
 
     def calls(self, atom_id: str) -> list[dict]:
         """Calls made by an atom: line, name (None when computed at run
-        time), and how many definitions the name may refer to."""
+        time), how many definitions the name may refer to, and whether
+        a link says what it leads to (``linked``)."""
         return self._rows("""
-            SELECT calls.path, line, calls.name, scope, candidates
+            SELECT calls.path, line, calls.name, scope, candidates, linked
             FROM calls JOIN atoms ON caller = n WHERE id = ? ORDER BY line, calls.rowid""",
                           (atom_id,))
 

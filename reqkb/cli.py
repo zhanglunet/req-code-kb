@@ -11,6 +11,7 @@ Usage:
                             --changed-files src/click/testing.py,... --pr "#3896"
     python -m reqkb snapshot --repo <path-or-URL> --commit HEAD
     python -m reqkb atoms --q CliRunner.invoke
+    python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
 """
 
@@ -27,6 +28,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
+from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import decode_text, parse_repo
 from .qa import ask
@@ -295,7 +297,6 @@ _FILE_REASONS = {
 _FILE_STATUSES = {"ok": "成功", "error": "出错", "ignored": "忽略", "unsupported": "不支持"}
 _KIND_NAMES = {"implementation": "实现", "document": "说明", "test": "验证",
                "interface": "数据与接口"}
-_OUTCOMES = dict(zip(OUTCOMES, ("通过", "失败", "出错", "跳过", "预期失败")))
 _VIA = {"call": "直接调用", "reference": "引用", "helper": "经辅助函数"}
 _MAX_LINKS = 5  # shown per atom
 
@@ -328,7 +329,7 @@ def _print_coverage(snapshot: Snapshot) -> None:
 
 
 def _outcomes(counts: dict[str, int]) -> str:
-    return "，".join(f"{_OUTCOMES[name]} {counts[name]}" for name in OUTCOMES if counts.get(name))
+    return "，".join(f"{OUTCOME_NAMES[name]} {counts[name]}" for name in OUTCOMES if counts.get(name))
 
 
 def _print_links(snapshot: Snapshot, atom: dict) -> None:
@@ -354,7 +355,7 @@ def _print_results(snapshot: Snapshot, atom: dict) -> None:
         print(f"    结果：{_outcomes(counts)}（{runtime or '运行时未知'}，{report}）")
         for result in results:
             if result["outcome"] in ("failed", "error"):
-                print(f"      {result['name']}：{result['detail'] or _OUTCOMES[result['outcome']]}")
+                print(f"      {result['name']}：{result['detail'] or OUTCOME_NAMES[result['outcome']]}")
 
 
 def cmd_results(args) -> int:
@@ -412,6 +413,27 @@ def cmd_atoms(args) -> int:
     return 0
 
 
+def cmd_evidence(args) -> int:
+    with Snapshot(args.db) as snapshot:
+        commit = snapshot.info["commit"]
+        if args.commit and not (len(args.commit) >= 7 and commit.startswith(args.commit.lower())):
+            raise SnapshotError(f"快照是提交 {commit[:12]} 的，不是 {args.commit}。")
+        found = choose(snapshot, args.q)
+        if len(found) == 1:
+            print(render(gather(snapshot, found[0], budget=args.budget, depth=args.depth)), end="")
+            return 0
+        if found:
+            print(f"有 {len(found)} 个条目叫 {args.q}，请用编号指定一个：")
+        else:
+            found = snapshot.find(args.q)
+            print(f"没有叫 {args.q} 的条目" + ("，名称或路径相近的有：" if found else "。"))
+        for atom in found[:20]:
+            print(f"  {atom['id']}（{atom['path']}#L{atom['start_line']}）")
+        if len(found) > 20:
+            print(f"  另有 {len(found) - 20} 个")
+    return 2
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="reqkb")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -460,6 +482,16 @@ def main(argv=None) -> int:
     p_atoms.add_argument("--kind", choices=KINDS, default=None)
     p_atoms.add_argument("--limit", type=int, default=20)
     p_atoms.set_defaults(func=cmd_atoms)
+
+    p_evidence = sub.add_parser("evidence", help="code, uses, tests and docs of one atom")
+    p_evidence.add_argument("--db", default=_ATOM_DB)
+    p_evidence.add_argument("--q", required=True, help="编号，或完整名称")
+    p_evidence.add_argument("--commit", default="", help="要求快照是这个提交的")
+    p_evidence.add_argument("--budget", type=int, default=DEFAULT_BUDGET,
+                            help="输出最多多少 tokens")
+    p_evidence.add_argument("--depth", type=int, default=1, choices=range(MAX_DEPTH + 1),
+                            help="顺着使用关系走几层")
+    p_evidence.set_defaults(func=cmd_evidence)
 
     p_results = sub.add_parser("results", help="import a JUnit XML test report")
     p_results.add_argument("--db", default=_ATOM_DB)
