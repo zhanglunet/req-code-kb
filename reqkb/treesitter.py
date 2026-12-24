@@ -39,6 +39,14 @@ def load_language(name: str):
 
 
 @dataclass
+class SqlTable:
+    type: str  # table or view
+    columns: list[dict[str, str]]  # name, definition as written
+    constraints: str  # table constraints as written
+    complete: bool  # whether the columns could all be read
+
+
+@dataclass
 class ParsedCode:
     ranges: dict[str, tuple[int, int]] = field(default_factory=dict)
     calls: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
@@ -50,6 +58,8 @@ class ParsedCode:
     # (index of the enclosing definition, called name, line)
     call_sites: list[tuple[int | None, str | None, int]] = field(default_factory=list)
     import_sites: list[tuple[str, None, int]] = field(default_factory=list)
+    # index into definitions -> the SQL table or view created there
+    tables: dict[int, "SqlTable"] = field(default_factory=dict)
     has_error: bool = False  # part of the text did not match the grammar
 
 
@@ -165,6 +175,32 @@ def _sql_definition(node, source: bytes) -> str:
     return f"statement_{point.row + 1}_{point.column + 1}"
 
 
+_SQL_TABLES = {"create_table": "table", "create_view": "view",
+               "create_materialized_view": "view"}
+
+
+def _sql_table(statement, source: bytes) -> SqlTable | None:
+    created = next((c for c in statement.named_children if c.type in _SQL_TABLES), None)
+    if created is None:
+        return None
+
+    def written(node, start: int | None = None) -> str:
+        raw = source[node.start_byte if start is None else start:node.end_byte]
+        return raw.decode("utf-8", errors="replace").strip()
+
+    columns, constraints = [], ""
+    body = next((c for c in created.named_children if c.type == "column_definitions"), None)
+    for child in body.named_children if body else ():
+        if child.type == "column_definition":
+            name = child.child_by_field_name("name") or child.named_child(0)
+            columns.append({"name": normalize_sql_identifier(_text(name, source)),
+                            "definition": written(child, name.end_byte)})
+        elif child.type == "constraints":
+            constraints = written(child).lstrip(", \t\r\n")
+    return SqlTable(_SQL_TABLES[created.type], columns, constraints,
+                    bool(columns) and not statement.has_error)
+
+
 def _sql_action(node, source: bytes) -> tuple[str, str]:
     if node.type == "invocation":
         target = node.named_child(0)
@@ -202,6 +238,8 @@ def parse_code(text: str, language: str) -> ParsedCode:
             owner = len(result.definitions)
             result.definitions.append(
                 (scope, value.type if value else node.type, *_lines(node)))
+            if language == "sql" and (table := _sql_table(node, source)):
+                result.tables[owner] = table
         callee, imported = action(node, source)
         if callee:
             result.calls.setdefault(scope, []).append((callee, node.start_point.row + 1))
