@@ -133,6 +133,16 @@ class LinkTest(Base):
         self.assertEqual(self.links("test_x.py::TestT.test_a"), set())
         self.assertEqual(self.links("test_x.py::TestT.test_b"), set())
 
+    def test_result_of_a_function_does_not_have_its_inner_functions(self):
+        self.build({"m.py": "def factory():\n    def run(): pass\n    return other()\n"
+                            "class Box:\n    class Inner:\n        def run(self): pass\n",
+                    "test_x.py": "from m import Box, factory\n"
+                                 "def test_a(): factory().run()\n"
+                                 "def test_b(): Box().Inner().run()\n"})
+        self.assertEqual(self.links("test_x.py::test_a"), {("m.py::factory", "call", 1)})
+        self.assertEqual({t for t, _, _ in self.links("test_x.py::test_b")},
+                         {"m.py::Box", "m.py::Box.Inner", "m.py::Box.Inner.run"})
+
     def test_first_line_that_uses_a_helper(self):
         self.build({"m.py": "def f(): pass\n", "test_x.py":
                     "from m import f\ndef run(): f()\ndef a(): run()\ndef b(): run()\n"
@@ -238,13 +248,13 @@ class LinkTest(Base):
         ), [full, full, ["cli", "config"], ["cli"], ["cli"], ["cli", "late"], ["cli"]])
 
     def test_options_taking_several_values(self):
-        def links(settings):
+        def links(settings, given="'--pair', 'left', 'wrong', 'real'"):
             self.build({"app.py": "import click\n@click.group()\n"
                                   f"@click.option('--pair', {settings})\ndef cli(pair): pass\n"
                                   "@cli.command()\ndef wrong(): pass\n"
                                   "@cli.command()\ndef real(): pass\n",
                         "test_x.py": "from app import cli\ndef test_a(r):\n"
-                                     "    r.invoke(cli, ['--pair', 'left', 'wrong', 'real'])\n"})
+                                     f"    r.invoke(cli, [{given}])\n"})
             return {t.rpartition("::")[2] for t, _, _ in self.links("test_x.py::test_a")} - {"cli"}
 
         self.assertEqual(links("type=str"), {"wrong"})
@@ -252,6 +262,10 @@ class LinkTest(Base):
         for settings in ("type=(str, str)", "nargs=2", "type=click.Tuple([str, str])",
                          "type=(str, str), multiple=True"):
             self.assertEqual(links(settings), {"real"}, settings)
+        inline = "'--pair=left', 'wrong', 'real'"
+        self.assertEqual(links("type=str", inline), {"wrong"})
+        self.assertEqual(links("type=(str, str)", inline), {"real"})
+        self.assertEqual(links("type=PAIR", inline), set())
         for settings in ("type=PAIR", "multiple=True, default=[(1, 2)]", "nargs=N"):
             self.assertEqual(links(settings), set(), settings)
 

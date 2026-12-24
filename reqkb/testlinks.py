@@ -388,7 +388,12 @@ class _Resolver:
         if module is None:
             return set()
         names = [part.removesuffix("()") for part in parts]
-        for size in range(len(parts), 0, -1):
+        # Only what a class returns is known to have the names inside it.
+        longest = next((size for size in range(1, len(parts))
+                        if parts[size - 1].endswith("()") and not any(
+                            index in module.classes for index in
+                            module.definitions.get(".".join(names[:size]), ()))), len(parts))
+        for size in range(longest, 0, -1):
             indexes = module.definitions.get(".".join(names[:size]))
             if not indexes:
                 continue
@@ -469,11 +474,11 @@ def _subcommand(arguments: list[str | None], command: Command) -> tuple[str, lis
         flag = _is_flag(option) if option else None
         if flag is None:
             return None
-        if not flag and not given:
+        if not flag:
             count = _value_count(option["constraints"])
             if count is None:
                 return None
-            position += count
+            position += count - bool(given)  # "--pair=a b" gives two
     return None
 
 
