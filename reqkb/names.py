@@ -83,8 +83,11 @@ class Names:
             elif isinstance(node, (ast.Call, ast.Subscript, ast.Compare)):
                 self.expressions.append(node)
             elif isinstance(node, (ast.Yield, ast.YieldFrom)):
-                if scope.kind == "function":
-                    self.generators.add(scope.node)
+                home = scope
+                while home.kind == "inner":
+                    home = home.parent
+                if home.kind == "function":
+                    self.generators.add(home.node)
             elif isinstance(node, ast.Name):
                 self._scope_of[node] = scope
                 if not isinstance(node.ctx, ast.Load):

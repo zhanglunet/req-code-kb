@@ -310,6 +310,10 @@ class LinkTest(Base):
                 with self.subTest(source, files=files):
                     self.check("from pkg.core import helper\n" + source + "\n",
                                {("helper", via)}, files)
+        # In a comprehension, only the first iterable may yield.
+        self.check("from pkg.core import helper\ndef test_a(): helper()\n",
+                   {("helper", "reference")},
+                   {"src/pkg/core.py": "def helper(): [x for x in (y for y in (yield))]\n"})
         # The inner generator is not this function's.
         self.check("from pkg.core import helper\ndef test_a(): helper()\n", {("helper", "call")},
                    {"src/pkg/core.py": "def helper():\n    def g(): yield\n"})
