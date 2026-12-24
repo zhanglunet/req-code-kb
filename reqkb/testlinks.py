@@ -54,7 +54,7 @@ class Module:
     definitions: dict[str, list[int]] = field(default_factory=dict)
     classes: dict[int, list[str]] = field(default_factory=dict)  # -> bases
     exports: dict[str, list[str]] = field(default_factory=dict)
-    stars: list[str] = field(default_factory=list)
+    stars: list[str] = field(default_factory=list)  # ``pkg.mod.``, ready for a name
     uses: dict[int, list[Use]] = field(default_factory=dict)  # by test
     commands: list[Command] = field(default_factory=list)
     # (group, command, its name there or None for its own)
@@ -85,7 +85,8 @@ class _Reader:
             return [f"{base}()" for base in self.targets(node.func, depth + 1)]
         if not isinstance(node, ast.Name):
             return []
-        return self.bound(self.names.bindings(node), depth)
+        return self.bound(self.names.bindings(node), depth) \
+            or self.names.star_targets(node)
 
     def bound(self, values: list, depth: int = 0) -> list[str]:
         found: list[str] = []
@@ -125,7 +126,10 @@ class _Reader:
 
     def uses(self, function: ast.AST) -> tuple[list[Use], list[tuple[int, ast.AST]]]:
         """Every name used in a function, annotations aside, and the
-        functions of this file it calls or passes on, each with a line."""
+        functions of this file it calls or passes on, each with a line.
+
+        A function defined inside counts as passed on if decorated.
+        """
         scope = self.qualnames[function].rpartition(".")[0]
         first = next(iter([*function.args.posonlyargs, *function.args.args]), None)
         in_class = isinstance(self.nodes.get(scope), ast.ClassDef)
@@ -138,6 +142,7 @@ class _Reader:
                     if targets := self.targets(node):
                         found.append(Use(node.lineno, via, targets, arguments))
                         helper = self.names.definition(node)
+                        helpers += [(node.lineno, inner) for inner in self.inner(node, function)]
                     elif in_class and isinstance(node, ast.Attribute) \
                             and self.names.bindings(node.value) == [first]:
                         helper = self.nodes.get(f"{scope}.{node.attr}")
@@ -151,6 +156,11 @@ class _Reader:
                     work.append((node, "reference", None))
                 continue
             children = list(ast.iter_child_nodes(node))
+            if isinstance(node, _FUNCTIONS) and node is not function:
+                if node.decorator_list:
+                    helpers.append((node.lineno, node))
+                children = [*node.decorator_list, *node.args.defaults,
+                            *filter(None, node.args.kw_defaults)]
             if isinstance(node, ast.Call):
                 given = self.arguments(node)
                 command = None if given is None else \
@@ -165,6 +175,14 @@ class _Reader:
                      if id(child) not in skipped]
         return found, helpers
 
+    def inner(self, node: ast.expr, function: ast.AST) -> Iterator[ast.AST]:
+        """Functions, or methods of classes, defined in ``function`` that
+        a name may refer to."""
+        for value in self.names.bindings(node) if isinstance(node, ast.Name) else ():
+            if self.qualnames.get(value, "").startswith(f"{self.qualnames[function]}."):
+                yield from [value] if isinstance(value, _FUNCTIONS) else (
+                    item for item in value.body if isinstance(item, _FUNCTIONS))
+
     def test_uses(self, test: ast.AST) -> list[Use]:
         """What a test uses, itself or through helpers in its file."""
         found = []
@@ -178,9 +196,10 @@ class _Reader:
                 found.append(use if line is None else
                              Use(line, "helper", use.targets, use.arguments))
             for used_at, helper in helpers:
-                if helper not in seen and not self.qualnames[helper].startswith(inside):
+                if helper not in seen:
                     seen.add(helper)
-                    work.append((helper, line or used_at))
+                    own = line is None and self.qualnames[helper].startswith(inside)
+                    work.append((helper, None if own else line or used_at))
         return found
 
 
@@ -199,7 +218,7 @@ def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[i
     for name, values in names.module_bindings().items():
         values = [v for v in values if v not in reader.qualnames]
         if name == "*":
-            module.stars = [value.removesuffix("*").rstrip(".") or "." for value in values]
+            module.stars = [value.removesuffix("*") for value in values]
         elif targets := reader.bound(values):
             module.exports[name] = targets
     for index in tests:
@@ -316,8 +335,7 @@ class _Resolver:
             return inherited or (set() if instance else here)
         targets = module.exports.get(names[0])
         if targets is None:
-            targets = [f"{star}{'' if star.endswith('.') else '.'}{names[0]}"
-                       for star in module.stars]
+            targets = [f"{star}{names[0]}" for star in module.stars]
         call = "()" if parts[0].endswith("()") else ""
         return {key for target in targets
                 for key in self._find(".".join([target + call, *parts[1:]]), path, depth + 1)}

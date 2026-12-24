@@ -84,6 +84,7 @@ Python 的语法判断取决于运行 reqkb 的 Python 版本，版本号记在�
 - `runner = CliRunner()` 之后的 `runner.invoke` 会找到 `CliRunner.invoke`。
 - `runner.invoke(cli, ["config", "set"])` 会找到子命令 `config set`，包括用 `add_command` 挂上的。遇到要运行才知道的参数或不认识的选项就停在已确定的那一级。
 - 测试调用同一文件里的辅助函数时，辅助函数用到的也算，标为 `helper`。
+- 测试内部定义的函数，被引用或带装饰器时才算用到。
 - 写在测试代码里的定义不算检查对象。
 
 `via` 说明用法：`call` 直接调用，`reference` 只提到，`helper` 经辅助函数。`candidates` 大于 1 表示有多个同名定义，不确定是哪个。

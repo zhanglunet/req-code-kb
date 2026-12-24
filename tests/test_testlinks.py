@@ -120,6 +120,29 @@ class LinkTest(Base):
                       "test_x.py": "from m0 import f, gone\ndef test_a(): f(), gone()\n"})
         self.assertEqual(self.links("test_x.py::test_a"), {("m7.py::f", "call", 1)})
 
+    def test_star_import_in_the_test_file(self):
+        self.build({"a/__init__.py": "def top(): pass\n", "a/m.py": "def f(): pass\ndef g(): pass\n",
+                    "a/t/__init__.py": "", "a/t/test_x.py":
+                    "from ..m import *\nfrom .. import *\n"
+                    "def test_a(g):\n    f(), g(), top(), len('')\n"})
+        self.assertEqual(self.links("a/t/test_x.py::test_a"),
+                         {("a/m.py::f", "call", 1), ("a/__init__.py::top", "call", 1)})
+
+    def test_inner_functions_count_once_used(self):
+        head = "from pkg.core import helper, Runner\ndef test_a(wrap):\n"
+        self.check(head + "    def unused(): helper()\n"
+                          "    class Unused:\n        def m(self): helper()\n", set())
+        for body in ("    def used(): helper()\n    used()\n",
+                     "    def used(): helper()\n    wrap(used)\n",
+                     "    def deep(): helper()\n    def used(): deep()\n    used()\n",
+                     "    @wrap\n    def used(): helper()\n",
+                     "    def used(): pass\n    used()\n    def used(): helper()\n    used()\n",
+                     "    def unused(a=helper()): Runner()\n",
+                     "    class Used:\n        def m(self): helper()\n    Used().m()\n",
+                     "    wrap(lambda: helper())\n"):
+            with self.subTest(body):
+                self.check(head + body, {("helper", "call")})
+
     def test_several_definitions_are_marked(self):
         self.build({"m.py": "import typing\nif A:\n    def f(): pass\nelse:\n    def f(): pass\n"
                             "@typing.overload\ndef g(a): ...\ndef g(a): pass\n",

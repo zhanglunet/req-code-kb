@@ -132,6 +132,12 @@ class Names:
             current = current.parent
         return []
 
+    def star_targets(self, node: ast.Name) -> list[str]:
+        """What a name bound nowhere may be through ``import *``."""
+        if node not in self._scope_of or self._find(node.id, self._scope_of[node]):
+            return []
+        return [f"{star[:-1]}{node.id}" for star in self._module.bindings.get("*", [])]
+
     def bindings(self, node: ast.expr) -> list[ast.AST | str]:
         """Everything a name may stand for, less ``= None`` placeholders."""
         if not isinstance(node, ast.Name) or node not in self._scope_of:
