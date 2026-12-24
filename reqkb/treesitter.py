@@ -43,6 +43,14 @@ class ParsedCode:
     ranges: dict[str, tuple[int, int]] = field(default_factory=dict)
     calls: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
     imports: list[str] = field(default_factory=list)
+    # Every occurrence, for the atom index: the mappings above keep one
+    # range per name and only calls whose target can be read.
+    # (qualified name, syntax node type, first line, last line)
+    definitions: list[tuple[str, str, int, int]] = field(default_factory=list)
+    # (index of the enclosing definition, called name, line)
+    call_sites: list[tuple[int | None, str | None, int]] = field(default_factory=list)
+    import_sites: list[tuple[str, None, int]] = field(default_factory=list)
+    has_error: bool = False  # part of the text did not match the grammar
 
 
 def _text(node, source: bytes) -> str:
@@ -172,6 +180,9 @@ _VISITORS = {
 }
 
 
+_CALL_NODES = {"call_expression", "new_expression", "command", "invocation"}
+
+
 def parse_code(text: str, language: str) -> ParsedCode:
     """Walk recovered syntax nodes without executing or sourcing any file."""
     grammar = load_language(language)
@@ -180,19 +191,26 @@ def parse_code(text: str, language: str) -> ParsedCode:
     source = text.encode("utf-8")
     root = Parser(grammar).parse(source).root_node
     definition, action = _VISITORS[language]
-    result = ParsedCode()
-    work = [(root, MODULE)]
+    result = ParsedCode(has_error=root.has_error)
+    work = [(root, MODULE, None)]
     while work:
-        node, scope = work.pop()
+        node, scope, owner = work.pop()
         if name := definition(node, source):
             scope = name if scope == MODULE else f"{scope}.{name}"
             result.ranges[scope] = _lines(node)
+            value = node.child_by_field_name("value")
+            owner = len(result.definitions)
+            result.definitions.append(
+                (scope, value.type if value else node.type, *_lines(node)))
         callee, imported = action(node, source)
         if callee:
             result.calls.setdefault(scope, []).append((callee, node.start_point.row + 1))
         if imported:
             result.imports.append(imported)
-        work.extend((child, scope) for child in reversed(node.named_children))
+            result.import_sites.append((imported, None, node.start_point.row + 1))
+        elif node.type in _CALL_NODES:
+            result.call_sites.append((owner, callee or None, node.start_point.row + 1))
+        work.extend((child, scope, owner) for child in reversed(node.named_children))
 
     if root.named_child_count and (not result.ranges or MODULE in result.calls):
         result.ranges[MODULE] = _lines(root)
