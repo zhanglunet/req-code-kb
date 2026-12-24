@@ -72,7 +72,9 @@ class Link:
 class _Reader:
     def __init__(self, tree: ast.Module, definitions: list, names: Names) -> None:
         self.tree, self.names = tree, names
-        self.nodes = {qualname: node for qualname, node, _ in definitions}
+        self.nodes: dict[str, list[ast.AST]] = {}
+        for qualname, node, _ in definitions:
+            self.nodes.setdefault(qualname, []).append(node)
         self.qualnames = {node: qualname for qualname, node, _ in definitions}
 
     def targets(self, node: ast.AST, depth: int = 0) -> list[str]:
@@ -132,7 +134,7 @@ class _Reader:
         """
         scope = self.qualnames[function].rpartition(".")[0]
         first = next(iter([*function.args.posonlyargs, *function.args.args]), None)
-        in_class = isinstance(self.nodes.get(scope), ast.ClassDef)
+        in_class = isinstance(self.nodes.get(scope, [None])[-1], ast.ClassDef)
         found, helpers = [], []
         work: list[tuple[ast.AST, str, list | None]] = [(function, "reference", None)]
         while work:
@@ -141,15 +143,11 @@ class _Reader:
                 if isinstance(node.ctx, ast.Load):
                     if targets := self.targets(node):
                         found.append(Use(node.lineno, via, targets, arguments))
-                        helper = self.names.definition(node)
-                        helpers += [(node.lineno, inner) for inner in self.inner(node, function)]
                     elif in_class and isinstance(node, ast.Attribute) \
                             and self.names.bindings(node.value) == [first]:
-                        helper = self.nodes.get(f"{scope}.{node.attr}")
-                    else:
-                        helper = None
-                    if isinstance(helper, _FUNCTIONS) and helper in self.qualnames:
-                        helpers.append((node.lineno, helper))
+                        targets = [f":{scope}.{node.attr}"]
+                    helpers += [(node.lineno, helper)
+                                for helper in self.helpers(targets, self.qualnames[function])]
                 while isinstance(node, ast.Attribute):
                     node = node.value
                 if not isinstance(node, ast.Name):
@@ -175,13 +173,30 @@ class _Reader:
                      if id(child) not in skipped]
         return found, helpers
 
-    def inner(self, node: ast.expr, function: ast.AST) -> Iterator[ast.AST]:
-        """Functions, or methods of classes, defined in ``function`` that
-        a name may refer to."""
-        for value in self.names.bindings(node) if isinstance(node, ast.Name) else ():
-            if self.qualnames.get(value, "").startswith(f"{self.qualnames[function]}."):
-                yield from [value] if isinstance(value, _FUNCTIONS) else (
-                    item for item in value.body if isinstance(item, _FUNCTIONS))
+    def helpers(self, targets: list[str], function: str) -> Iterator[ast.AST]:
+        """Functions of this file that using ``targets`` may run.
+
+        A class runs its ``__init__``; one defined in ``function`` is
+        taken to have every method used, as it is often handed on.
+        """
+        for target in targets:
+            # The result of an earlier call does not run it again, and
+            # only a class has methods to run.
+            owner, is_instance, _ = target[1:].rpartition("().")
+            if not target.startswith(":") or target.endswith("()") or is_instance \
+                    and not isinstance(self.nodes.get(owner, [None])[-1], ast.ClassDef):
+                continue
+            qualname = target[1:].replace("().", ".")
+            nodes = self.nodes.get(qualname, [])
+            inside = qualname.startswith(f"{function}.")
+            if not inside and (len(targets) > 1 or len(nodes) > 1):
+                continue  # which one is meant is unknown
+            for node in nodes:
+                if isinstance(node, _FUNCTIONS):
+                    yield node
+                else:
+                    yield from (item for item in node.body if isinstance(item, _FUNCTIONS)
+                                and (inside or item.name == "__init__"))
 
     def test_uses(self, test: ast.AST) -> list[Use]:
         """What a test uses, itself or through helpers in its file."""
@@ -190,12 +205,12 @@ class _Reader:
         seen = {test}
         work: list[tuple[ast.AST, int | None]] = [(test, None)]
         while work:
-            function, line = work.pop()
+            function, line = work.pop(0)
             uses, helpers = self.uses(function)
             for use in uses:
                 found.append(use if line is None else
                              Use(line, "helper", use.targets, use.arguments))
-            for used_at, helper in helpers:
+            for used_at, helper in sorted(helpers, key=lambda item: item[0]):
                 if helper not in seen:
                     seen.add(helper)
                     own = line is None and self.qualnames[helper].startswith(inside)

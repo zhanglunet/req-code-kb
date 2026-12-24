@@ -93,6 +93,30 @@ class LinkTest(Base):
                    "def deep(): helper()\ndef run(): deep()\ndef test_a(): run()\n",
                    {("helper", "helper")})
 
+    def test_helpers_reached_in_other_ways(self):
+        for source in ("def run(): helper()\nalias = run\nother = alias\ndef test_a(): other()\n",
+                       "def run(): helper()\ndef test_a():\n    alias = run\n    alias()\n",
+                       "class H:\n    def run(self): helper()\ndef test_a(): H().run()\n",
+                       "class H:\n    def run(self): helper()\n"
+                       "def test_a():\n    h = H()\n    h.run()\n",
+                       "class H:\n    @staticmethod\n    def run(): helper()\n"
+                       "def test_a(): H.run()\n",
+                       "class H:\n    def __init__(self): helper()\ndef test_a(): H()\n"):
+            with self.subTest(source):
+                self.check("from pkg.core import helper\n" + source, {("helper", "helper")})
+        self.check("from pkg.core import helper\nclass H:\n    def run(self): helper()\n"
+                   "def test_a(): H()\n", set())
+        self.check("from pkg.core import helper\ndef run():\n    def field(): helper()\n"
+                   "    helper()\nRESULT = run()\ndef test_a(): RESULT, RESULT.field\n", set())
+
+    def test_first_line_that_uses_a_helper(self):
+        self.build({"m.py": "def f(): pass\n", "test_x.py":
+                    "from m import f\ndef run(): f()\ndef a(): run()\ndef b(): run()\n"
+                    "def test_a():\n    a()\n    b()\n    a()\n"})
+        with Snapshot(self.db) as snapshot:
+            self.assertEqual([link["line"] for link in snapshot.links("test:test_x.py::test_a")],
+                             [6])
+
     def test_own_methods_as_helpers(self):
         self.build({"m.py": "def f(): pass\n", "test_x.py":
                     "import unittest\nfrom m import f\nclass T(unittest.TestCase):\n"
