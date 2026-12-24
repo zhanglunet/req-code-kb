@@ -319,6 +319,7 @@ class _Resolver:
     def __init__(self, modules: dict[str, Module], duplicates: dict[str, str]) -> None:
         self.modules, self.duplicates = modules, duplicates
         self._answers: dict[tuple[str, str], set[Key]] = {}
+        self._stars: dict[tuple[str, str], list[tuple[str, bool]]] = {}
         self.places: dict[str, str] = {}  # path without ".py" or "/__init__.py" -> path
         self.named: dict[str, list[str]] = {}  # dotted name -> paths
         paths = [*modules, *duplicates]
@@ -365,20 +366,14 @@ class _Resolver:
         parts = [part for part in target[level:].split(".") if part]
         clean = next((i for i, part in enumerate(parts) if part.endswith("()")), len(parts))
         found: set[Key] = set()
-        in_module = False
         for size in range(clean, -1 if level else 0, -1):
-            places = self._modules(parts[:size], level, path)
-            for place in places:
+            for place in self._modules(parts[:size], level, path):
                 # With nothing left it is the module itself, unless its
                 # package binds the name to something else.
                 if size < len(parts):
-                    # ``pkg.mod.x`` missing from the module is not sought
-                    # through ``import *`` of the package: from ``.mod``
-                    # that would ask for ``.mod.mod.x`` and so on.
-                    found |= self._member(place, parts[size:], depth, stars=not in_module)
+                    found |= self._member(place, parts[size:], depth)
             if found:
                 break
-            in_module |= bool(places) and size < len(parts)
         return found
 
     def _modules(self, parts: list[str], level: int, path: str) -> list[str]:
@@ -402,8 +397,36 @@ class _Resolver:
             found = [other for other in found if nearness(other) == best]
         return found
 
-    def _member(self, path: str, parts: list[str], depth: int,
-                stars: bool = True) -> set[Key]:
+    def _starred(self, path: str, name: str) -> list[tuple[str, bool]]:
+        """Where ``import *`` in ``path`` takes ``name`` from: modules
+        that bind it themselves, or (True) the submodule of that name.
+
+        Going from module to module, rather than from name to name, ends
+        even when a package and its modules star-import each other."""
+        key = (path, name)
+        if key not in self._stars:
+            self._stars[key] = found = []
+            seen, waiting = {path}, [path]
+            for place in waiting:
+                module = self.modules.get(self.duplicates.get(place, place))
+                for star in module.stars if module else ():
+                    level = len(star) - len(star.lstrip("."))
+                    parts = [part for part in star[level:].split(".") if part]
+                    for source in self._modules(parts, level, place):
+                        if source in seen:
+                            continue
+                        seen.add(source)
+                        other = self.modules.get(self.duplicates.get(source, source))
+                        submodule = self.places.get(f"{source.removesuffix('/__init__.py')}/{name}")
+                        if other and (name in other.definitions or name in other.exports):
+                            found.append((source, False))
+                        elif submodule and source.endswith("/__init__.py"):
+                            found.append((submodule, True))
+                        else:
+                            waiting.append(source)
+        return self._stars[key]
+
+    def _member(self, path: str, parts: list[str], depth: int) -> set[Key]:
         # A duplicate shares the atoms of the file kept in its place, but
         # its relative imports start from where it is.
         kept = self.duplicates.get(path, path)
@@ -433,9 +456,13 @@ class _Resolver:
             return inherited or (set() if instance else here)
         targets = module.exports.get(names[0])
         if targets is None:
-            if not stars:
-                return set()
-            targets = [f"{star}{names[0]}" for star in module.stars]
+            found = set()
+            for place, is_module in self._starred(path, names[0]):
+                if not is_module:
+                    found |= self._member(place, parts, depth + 1)
+                elif len(parts) > 1:
+                    found |= self._member(place, parts[1:], depth + 1)
+            return found
         call = "()" if parts[0].endswith("()") else ""
         return {key for target in targets
                 for key in self._find(".".join([target + call, *parts[1:]]), path, depth + 1)}

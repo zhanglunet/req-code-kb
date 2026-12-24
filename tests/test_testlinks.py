@@ -158,6 +158,22 @@ class LinkTest(Base):
         self.assertEqual(self.links("test_x.py::test_b"),
                          {("pkg/m7.py::f_m7", "call", 1), ("pkg/m0.py::m0", "call", 1)})
 
+    def test_star_imported_names_equal_to_modules(self):
+        self.build({
+            "pkg/__init__.py": "from .Writer import *\nfrom .sub import *\n",
+            "pkg/Writer.py": "class Writer:\n    @staticmethod\n    def save(): pass\n",
+            "pkg/sub/__init__.py": "from . import tool\n",
+            "pkg/sub/tool.py": "def run(): pass\n",
+            "pkg/sub/other.py": "def go(): pass\n",
+            "test_x.py": "from pkg import Writer, tool, other\n"
+                         "def test_a(): Writer.save()\n"
+                         "def test_b(): tool.run()\n"
+                         "def test_c(): other.go()\n"
+                         "def test_d(): Writer.gone()\n"})
+        for test, target in (("a", "pkg/Writer.py::Writer.save"), ("b", "pkg/sub/tool.py::run"),
+                             ("c", "pkg/sub/other.py::go"), ("d", "pkg/Writer.py::Writer")):
+            self.assertEqual({link[0] for link in self.links(f"test_x.py::test_{test}")}, {target})
+
     def test_a_search_without_end_is_given_up(self):
         self.build({"m.py": "def f(): pass\n", "test_x.py": "from m import f\ndef test_a(): f()\n"})
         self.assertEqual(len(self.links("test_x.py::test_a")), 1)
