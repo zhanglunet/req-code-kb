@@ -242,10 +242,21 @@ class _Resolver:
             for first in range(start, -1, -1):
                 self.named.setdefault(".".join(parts[first:]), []).append(path)
 
-    def find(self, target: str, path: str, depth: int = 0) -> set[Key]:
+    def find(self, target: str, path: str) -> set[Key]:
         """Definitions a reference written in ``path`` leads to."""
-        if depth > _MAX_DEPTH:
-            return set()
+        self._found: dict[tuple[str, str], set[Key]] = {}
+        return self._find(target, path, 0)
+
+    def _find(self, target: str, path: str, depth: int) -> set[Key]:
+        # Each step is taken once, as modules may import each other.
+        step = (target, path)
+        if step not in self._found:
+            self._found[step] = set()
+            if depth <= _MAX_DEPTH:
+                self._found[step] = self._follow(target, path, depth)
+        return self._found[step]
+
+    def _follow(self, target: str, path: str, depth: int) -> set[Key]:
         if target.startswith(":"):
             return self._member(path, target[1:].split("."), depth)
         level = len(target) - len(target.lstrip("."))
@@ -254,9 +265,10 @@ class _Resolver:
         found: set[Key] = set()
         for size in range(clean, -1 if level else 0, -1):
             for place in self._modules(parts[:size], level, path):
-                if size == len(parts):
-                    return set()  # the module itself
-                found |= self._member(place, parts[size:], depth)
+                # With nothing left it is the module itself, unless its
+                # package binds the name to something else.
+                if size < len(parts):
+                    found |= self._member(place, parts[size:], depth)
             if found:
                 break
         return found
@@ -300,7 +312,7 @@ class _Resolver:
             call = "()" if instance else ""
             inherited = {
                 key for index in indexes for base in module.classes.get(index, ())
-                for key in self.find(".".join([base + call, *parts[size:]]), path, depth + 1)}
+                for key in self._find(".".join([base + call, *parts[size:]]), path, depth + 1)}
             return inherited or (set() if instance else here)
         targets = module.exports.get(names[0])
         if targets is None:
@@ -308,7 +320,7 @@ class _Resolver:
                        for star in module.stars]
         call = "()" if parts[0].endswith("()") else ""
         return {key for target in targets
-                for key in self.find(".".join([target + call, *parts[1:]]), path, depth + 1)}
+                for key in self._find(".".join([target + call, *parts[1:]]), path, depth + 1)}
 
 
 def _is_flag(parameter: dict) -> bool | None:

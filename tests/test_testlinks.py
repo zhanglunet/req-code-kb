@@ -105,6 +105,21 @@ class LinkTest(Base):
                    {"src/pkg/all.py": "from .core import *\nfrom .loop import *\n",
                     "src/pkg/loop.py": "from .all import *\n"})
 
+    def test_function_named_like_its_module(self):
+        files = {"lib/__init__.py": "from .api import api\nfrom . import plain\n",
+                 "lib/api.py": "def api(): pass\ndef other(): pass\n",
+                 "lib/plain.py": "def f(): pass\n"}
+        self.check("from lib import api, plain\nfrom lib.api import other\nimport lib\n"
+                   "def test_a():\n    api()\n    plain\n    other()\n    plain.f()\n",
+                   {("api", "call"), ("other", "call"), ("f", "call")}, files)
+
+    def test_modules_importing_each_other_stay_fast(self):
+        stars = "".join(f"from m{i} import *\n" for i in range(8))
+        self.build({f"m{i}.py": f"{stars}V{i} = 1\n" for i in range(8)}
+                   | {"m7.py": stars + "def f(): pass\n",
+                      "test_x.py": "from m0 import f, gone\ndef test_a(): f(), gone()\n"})
+        self.assertEqual(self.links("test_x.py::test_a"), {("m7.py::f", "call", 1)})
+
     def test_several_definitions_are_marked(self):
         self.build({"m.py": "import typing\nif A:\n    def f(): pass\nelse:\n    def f(): pass\n"
                             "@typing.overload\ndef g(a): ...\ndef g(a): pass\n",
