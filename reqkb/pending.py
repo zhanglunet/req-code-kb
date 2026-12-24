@@ -12,10 +12,12 @@ means is still for a person to say, so nothing here is called wrong.
 
 from __future__ import annotations
 
+import abc
 import ast
 import builtins
 import os
 import re
+import typing
 from collections.abc import Iterator
 
 from .atoms import DOCUMENT, IMPLEMENTATION, Snapshot, SnapshotError
@@ -33,7 +35,7 @@ REASONS = {
     "untested": "有说明或是命令，但没有验证",
 }
 DEFAULT_LIMIT = 10
-_PLAIN_BASES = {"object", "ABC", "Generic", "Protocol"}
+_PLAIN_BASES = {"ABC": abc.ABC, "Generic": typing.Generic, "Protocol": typing.Protocol}
 _CHANGELOG_RE = re.compile(r"(?i)^(change|history|news|release|whatsnew|upgrad|migrat)")
 _EXTENSIONS = {"c", "cfg", "cpp", "css", "csv", "db", "exe", "gz", "h", "html", "ini", "ipynb",
                "jpg", "js", "json", "lock", "log", "md", "pdf", "png", "py", "pyi", "rst", "sh",
@@ -298,7 +300,7 @@ class _Names:
         bases = [base.value if isinstance(base, ast.Subscript) else base for base in node.bases]
         bases = [base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", None)
                  for base in bases]
-        bases = [base for base in bases if base not in _PLAIN_BASES]
+        names |= set(dir(type))  # what any class has
         linked = {link["target"] for link in self.snapshot.uses([atom["id"]], forward=True)
                   if link["via"] == "base" and link["candidates"] == 1}
         parents = {parent["name"]: parent for parent in map(self.snapshot.atom, linked)}
@@ -306,8 +308,8 @@ class _Names:
             if base in parents:
                 inherited = self.attributes(parents[base])
             else:
-                kind = getattr(builtins, base or "", None)
-                inherited = set(dir(kind)) if isinstance(kind, type) else None
+                kind = _PLAIN_BASES.get(base) or getattr(builtins, base or "", None)
+                inherited = {*dir(kind), *dir(type(kind))} if isinstance(kind, type) else None
             if inherited is None:
                 return None
             names |= inherited

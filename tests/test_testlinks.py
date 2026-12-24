@@ -254,7 +254,8 @@ class LinkTest(Base):
                 ("def test_a():\n    f = helper\n    helper()\n", "call"),
                 ("def test_a(p):\n    class H:\n        def m(self): helper()\n    p(H())\n",
                  "reference"),
-                ("def test_a(): helper.cache_clear()\n", "reference")):
+                ("def test_a(): helper.cache_clear()\n", "reference"),
+                ("def clear(): helper.cache_clear()\ndef test_a(): clear()\n", "reference")):
             with self.subTest(source):
                 self.check(head + source, {("helper", via)})
 

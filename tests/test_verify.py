@@ -118,7 +118,7 @@ def test_wraps():
 # Use
 
 `Store.load`, `Store.size`, `Store.limit`, `Store.inherited()` and `app.passes` work.
-`Foreign.what`, `Loose.what`, `other.what`, `app.json`, `open.what` and `untested` cannot be told.
+`Foreign.what`, `Loose.what`, `other.what`, `app.json`, `open.what`, `Plain.register()`, `Store.mro()` and `untested` cannot be told.
 
 ## Old
 

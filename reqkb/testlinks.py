@@ -24,7 +24,7 @@ import shlex
 import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 from .names import Names
@@ -312,8 +312,8 @@ class _Reader:
             uses, helpers = self.uses(function)
             for use in uses:
                 if line is not None or not runs:
-                    use = Use(line or use.line, use.via, use.targets, use.arguments,
-                              consumed=use.consumed, helper="run" if runs else "passed")
+                    use = replace(use, line=line or use.line,
+                                  helper="run" if runs else "passed")
                 found.append(use)
             for used_at, helper, run in sorted(helpers, key=lambda item: item[0]):
                 run = run and runs
@@ -691,7 +691,8 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str],
             best: dict[Key, Link] = {}
             for use in sorted(uses, key=lambda use: (use.helper is not None, use.line)):
                 for step, (found, may_run) in enumerate(reached(use, path)):
-                    if use.called and not step and not is_member_unknown(use, path, found) \
+                    if use.called and use.helper is None and not step \
+                            and not is_member_unknown(use, path, found) \
                             and not (is_test and all(key[0] in test_code for key in found)):
                         explained[path, source, use.line, use.called] += 1
                     via = test_via(use, path, found, may_run) if is_test else use.via
