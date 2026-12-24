@@ -109,6 +109,28 @@ class LinkTest(Base):
         self.check("from pkg.core import helper\ndef run():\n    def field(): helper()\n"
                    "    helper()\nRESULT = run()\ndef test_a(): RESULT, RESULT.field\n", set())
 
+    def test_self_is_an_instance_of_its_class(self):
+        for body, via in (
+                ("class TestT(Thing):\n    def test_a(self): self.work()\n", "call"),
+                ("class TestT(Thing):\n    def test_a(self):\n        me = self\n"
+                 "        def inner(): me.work()\n        inner()\n", "call"),
+                ("class TestT(Thing):\n    @classmethod\n    def test_a(cls): cls.work\n",
+                 "reference"),
+                ("class TestT(Thing):\n    def run(self): self.work()\n"
+                 "    def test_a(self): self.run()\n", "helper"),
+                ("class Mixin:\n    def run(self): Thing.work(self)\nclass Other(Mixin): pass\n"
+                 "class TestT(Other):\n    def test_a(self): self.run()\n", "helper")):
+            with self.subTest(body):
+                self.build({"m.py": "class Thing:\n    def work(self): pass\n",
+                            "test_x.py": "from m import Thing\n" + body})
+                self.assertEqual(self.links("test_x.py::TestT.test_a"),
+                                 {("m.py::Thing.work", via, 1)})
+        self.build({"test_x.py": "from m import Thing\nclass TestT(Thing):\n"
+                                 "    @staticmethod\n    def test_a(v): v.work()\n"
+                                 "    def test_b(self): self.data, self.test_a\n"})
+        self.assertEqual(self.links("test_x.py::TestT.test_a"), set())
+        self.assertEqual(self.links("test_x.py::TestT.test_b"), set())
+
     def test_first_line_that_uses_a_helper(self):
         self.build({"m.py": "def f(): pass\n", "test_x.py":
                     "from m import f\ndef run(): f()\ndef a(): run()\ndef b(): run()\n"

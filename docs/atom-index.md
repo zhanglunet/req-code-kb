@@ -83,6 +83,7 @@ Python 的语法判断取决于运行 reqkb 的 Python 版本，版本号记在�
 - 顺着导入、别名、转导出、`import *` 和基类找到定义；被局部变量遮住的名字不算。
 - `runner = CliRunner()` 之后的 `runner.invoke` 会找到 `CliRunner.invoke`。
 - `runner.invoke(cli, ["config", "set"])` 会找到子命令 `config set`，包括用 `add_command` 挂上的。遇到要运行才知道的参数或不认识的选项就停在已确定的那一级。
+- 测试方法里的 `self` 当作所在类的实例，会顺着基类找到继承来的方法。
 - 测试调用同一文件里的辅助函数时，辅助函数用到的也算，标为 `helper`。
 - 测试内部定义的函数，被引用或带装饰器时才算用到。
 - 写在测试代码里的定义不算检查对象。

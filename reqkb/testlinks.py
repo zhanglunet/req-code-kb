@@ -75,6 +75,15 @@ class _Reader:
         self.nodes: dict[str, list[ast.AST]] = {}
         for qualname, node, _ in definitions:
             self.nodes.setdefault(qualname, []).append(node)
+        # First parameter of a method -> its class or an instance of it.
+        self.selves: dict[ast.arg, str] = {}
+        for qualname, node, in_class in definitions:
+            if in_class and isinstance(node, _FUNCTIONS):
+                parameters = [*node.args.posonlyargs, *node.args.args]
+                kinds = [names.builtin(d) for d in node.decorator_list]
+                if parameters and "staticmethod" not in kinds:
+                    owner = f":{qualname.rpartition('.')[0]}"
+                    self.selves[parameters[0]] = owner if "classmethod" in kinds else f"{owner}()"
         self.qualnames = {node: qualname for qualname, node, _ in definitions}
 
     def targets(self, node: ast.AST, depth: int = 0) -> list[str]:
@@ -97,6 +106,8 @@ class _Reader:
                 targets = [value]
             elif value in self.qualnames:
                 targets = [f":{self.qualnames[value]}"]
+            elif value in self.selves:
+                targets = [self.selves[value]]
             elif isinstance(value, ast.Name) and not isinstance(value.ctx, ast.Load):
                 return []  # a loop variable and the like
             else:
@@ -132,9 +143,6 @@ class _Reader:
 
         A function defined inside counts as passed on if decorated.
         """
-        scope = self.qualnames[function].rpartition(".")[0]
-        first = next(iter([*function.args.posonlyargs, *function.args.args]), None)
-        in_class = isinstance(self.nodes.get(scope, [None])[-1], ast.ClassDef)
         found, helpers = [], []
         work: list[tuple[ast.AST, str, list | None]] = [(function, "reference", None)]
         while work:
@@ -143,9 +151,6 @@ class _Reader:
                 if isinstance(node.ctx, ast.Load):
                     if targets := self.targets(node):
                         found.append(Use(node.lineno, via, targets, arguments))
-                    elif in_class and isinstance(node, ast.Attribute) \
-                            and self.names.bindings(node.value) == [first]:
-                        targets = [f":{scope}.{node.attr}"]
                     helpers += [(node.lineno, helper)
                                 for helper in self.helpers(targets, self.qualnames[function])]
                 while isinstance(node, ast.Attribute):
@@ -180,14 +185,11 @@ class _Reader:
         taken to have every method used, as it is often handed on.
         """
         for target in targets:
-            # The result of an earlier call does not run it again, and
-            # only a class has methods to run.
-            owner, is_instance, _ = target[1:].rpartition("().")
-            if not target.startswith(":") or target.endswith("()") or is_instance \
-                    and not isinstance(self.nodes.get(owner, [None])[-1], ast.ClassDef):
+            # The result of an earlier call does not run it again.
+            if not target.startswith(":") or target.endswith("()"):
                 continue
-            qualname = target[1:].replace("().", ".")
-            nodes = self.nodes.get(qualname, [])
+            nodes = self.members(target[1:])
+            qualname = self.qualnames[nodes[0]] if nodes else ""
             inside = qualname.startswith(f"{function}.")
             if not inside and (len(targets) > 1 or len(nodes) > 1):
                 continue  # which one is meant is unknown
@@ -197,6 +199,25 @@ class _Reader:
                 else:
                     yield from (item for item in node.body if isinstance(item, _FUNCTIONS)
                                 and (inside or item.name == "__init__"))
+
+    def members(self, target: str, depth: int = 0) -> list[ast.AST]:
+        """Definitions of ``name`` or ``Class.method``, bases in this
+        file included."""
+        if depth > _MAX_DEPTH:
+            return []
+        owner, _, name = target.rpartition(".")
+        is_instance, owner = owner.endswith("()"), owner.removesuffix("()")
+        parent = self.nodes.get(owner, [None])[-1]
+        if is_instance and not isinstance(parent, ast.ClassDef):
+            return []  # only a class has methods to run
+        if nodes := self.nodes.get(f"{owner}.{name}" if owner else name):
+            return nodes
+        for base in parent.bases if isinstance(parent, ast.ClassDef) else ():
+            for found in self.targets(base):
+                if found.startswith(":") and (
+                        nodes := self.members(f"{found[1:]}.{name}", depth + 1)):
+                    return nodes
+        return []
 
     def test_uses(self, test: ast.AST) -> list[Use]:
         """What a test uses, itself or through helpers in its file."""

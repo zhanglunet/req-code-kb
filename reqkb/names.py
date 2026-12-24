@@ -132,6 +132,12 @@ class Names:
             current = current.parent
         return []
 
+    def builtin(self, node: ast.expr) -> str | None:
+        """The name, if nothing in the module binds it."""
+        if not isinstance(node, ast.Name) or self._find(node.id, self._scope_of[node]):
+            return None
+        return node.id
+
     def star_targets(self, node: ast.Name) -> list[str]:
         """What a name bound nowhere may be through ``import *``."""
         if node not in self._scope_of or self._find(node.id, self._scope_of[node]):
