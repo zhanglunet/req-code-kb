@@ -33,9 +33,10 @@ _MAX_DEPTH = 12  # steps through aliases, re-exports or base classes
 _MAX_STEPS = 2000  # tried for one reference before giving it up
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _RESUMING = {"__next__", "__anext__", "send", "asend"}
-# Functions looking at a coroutine or generator without running it.
-_INSPECTING = {"bool", "callable", "hasattr", "id", "isasyncgen", "isawaitable", "iscoroutine",
-               "isgenerator", "isinstance", "print", "repr", "str", "type"}
+_WRAPPING = {"enumerate", "filter", "iter", "map", "zip"}  # iterate only when iterated
+# Functions looking at a coroutine or generator without running it: builtin, imported.
+_INSPECTING = {"bool", "callable", "hasattr", "id", "isinstance", "print", "repr", "str", "type"}
+_TELLING = {"isasyncgen", "isawaitable", "iscoroutine", "isgenerator"}
 Key = tuple[str, int]  # (path, index of the atom in its file)
 
 
@@ -111,8 +112,10 @@ class _Reader:
         for node in ast.walk(self.tree):
             if isinstance(node, (ast.Await, ast.YieldFrom, ast.Starred)):
                 found.add(node.value)
-            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            elif isinstance(node, (ast.For, ast.AsyncFor)):
                 found.add(node.iter)
+            elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
+                found |= {part.iter for part in node.generators}
             elif isinstance(node, (ast.With, ast.AsyncWith)):
                 found |= {item.context_expr for item in node.items}
             elif isinstance(node, ast.Assign) and isinstance(node.targets[0], (ast.Tuple, ast.List)):
@@ -121,13 +124,34 @@ class _Reader:
                 found |= {value for op, value in zip(node.ops, node.comparators)
                           if isinstance(op, (ast.In, ast.NotIn))}
             elif isinstance(node, ast.Call):
-                name = getattr(node.func, "attr", getattr(node.func, "id", None))
-                if name in _RESUMING and isinstance(node.func, ast.Attribute):
+                if isinstance(node.func, ast.Attribute) and node.func.attr in _RESUMING:
                     found.add(node.func.value)
-                if name not in _INSPECTING:
+                if not self._inspects(node.func) and not self._wraps(node):
                     found |= {*node.args, *(k.value for k in node.keywords)}
-        return found | {value for node in found if isinstance(node, ast.Name)
-                        for value in self.names.bindings(node) if isinstance(value, ast.AST)}
+        waiting = list(found)
+        while waiting:
+            node = waiting.pop()
+            within: list = []
+            if isinstance(node, ast.Name):
+                within = [v for v in self.names.bindings(node) if isinstance(v, ast.AST)]
+            elif isinstance(node, ast.GeneratorExp):
+                within = [part.iter for part in node.generators]
+            elif self._wraps(node):
+                within = node.args
+            waiting += (new := set(within) - found)
+            found |= new
+        return found
+
+    def _wraps(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.names.builtin(node.func) in _WRAPPING
+
+    def _inspects(self, function: ast.expr) -> bool:
+        if isinstance(function, ast.Attribute):
+            return function.attr in _TELLING
+        if self.names.builtin(function) in _INSPECTING:
+            return True
+        return isinstance(function, ast.Name) and function.id in _TELLING \
+            and not any(isinstance(v, ast.AST) for v in self.names.bindings(function))
 
     @cached_property
     def dormant(self) -> set[ast.AST]:
