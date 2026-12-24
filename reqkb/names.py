@@ -133,8 +133,12 @@ class Names:
         return []
 
     def builtin(self, node: ast.expr) -> str | None:
-        """The name, if nothing in the module binds it."""
-        if not isinstance(node, ast.Name) or self._find(node.id, self._scope_of[node]):
+        """The name, if nothing in the module binds it.
+
+        Names in the annotation of an assignment have no scope here.
+        """
+        if not isinstance(node, ast.Name) or node not in self._scope_of \
+                or self._find(node.id, self._scope_of[node]):
             return None
         return node.id
 
