@@ -1,0 +1,243 @@
+"""Links from tests to what they use, and imported test results."""
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+
+from test_atoms import commit, git, write
+
+from reqkb.atoms import Snapshot, SnapshotError, build_snapshot
+from reqkb.cli import main
+from reqkb.results import import_results
+
+CLI = '''\
+import click
+
+@click.group()
+@click.option("--json", is_flag=True)
+@click.option("--home")
+def cli(json, home): pass
+
+@cli.group()
+def config(): pass
+
+@config.command("set")
+@click.argument("key")
+def set_value(key): pass
+
+@click.command()
+def late(): pass
+
+cli.add_command(late, name="later")
+'''
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.join(tmp.name, "repo")
+        self.db = os.path.join(tmp.name, "atoms.sqlite")
+        os.mkdir(self.root)
+        git(self.root, "init", "-q")
+
+    def build(self, files):
+        write(self.root, files)
+        self.sha = commit(self.root)
+        build_snapshot(self.root, self.db)
+
+    def links(self, test):
+        with Snapshot(self.db) as snapshot:
+            return {(link["target"].partition(":")[2], link["via"], link["candidates"])
+                    for link in snapshot.links(f"test:{test}")}
+
+
+class LinkTest(Base):
+    def check(self, source, expected, files=None):
+        """``source`` is the body of tests/test_x.py; targets by short name."""
+        self.build({"src/pkg/__init__.py": "from .core import Runner as Runner\n",
+                    "src/pkg/core.py": "class Base:\n    def stop(self): pass\n\n"
+                                       "class Runner(Base):\n    def go(self): pass\n\n"
+                                       "def helper(): pass\n",
+                    "tests/test_x.py": source} | (files or {}))
+        found = {(target.rpartition("::")[2], via)
+                 for target, via, _ in self.links("tests/test_x.py::test_a")}
+        self.assertEqual(found, set(expected))
+
+    def test_imports_and_reexports(self):
+        self.check("from pkg import Runner\nimport pkg.core as c\n"
+                   "def test_a():\n    Runner()\n    x = c.helper\n",
+                   {("Runner", "call"), ("helper", "reference")})
+
+    def test_methods_of_instances(self):
+        self.check("from pkg import Runner\n"
+                   "def test_a():\n    r = Runner()\n    r.go()\n    r.stop()\n    r.data\n",
+                   {("Runner", "call"), ("Runner.go", "call"), ("Base.stop", "call")})
+
+    def test_same_name_elsewhere_is_no_link(self):
+        self.check("from other import helper\nfrom json import loads\n"
+                   "def test_a(pkg):\n    helper()\n    pkg.core.helper()\n    loads('1')\n",
+                   set(), {"json.py": "def loads(): pass\n"})
+
+    def test_annotations_are_no_use(self):
+        self.check("from pkg import Runner\ndef test_a(r: Runner) -> Runner: r.go()\n", set())
+
+    def test_helpers_of_the_test_file(self):
+        self.check("from pkg.core import helper\nimport pkg\n"
+                   "def deep(): helper()\ndef run(): deep()\ndef test_a(): run()\n",
+                   {("helper", "helper")})
+
+    def test_own_methods_as_helpers(self):
+        self.build({"m.py": "def f(): pass\n", "test_x.py":
+                    "import unittest\nfrom m import f\nclass T(unittest.TestCase):\n"
+                    "    def run_it(self): f()\n    def test_a(self): self.run_it()\n"})
+        self.assertEqual(self.links("test_x.py::T.test_a"), {("m.py::f", "helper", 1)})
+
+    def test_star_imports_and_cycles(self):
+        self.check("from pkg.all import helper, nothing\ndef test_a(): helper(), nothing()\n",
+                   {("helper", "call")},
+                   {"src/pkg/all.py": "from .core import *\nfrom .loop import *\n",
+                    "src/pkg/loop.py": "from .all import *\n"})
+
+    def test_several_definitions_are_marked(self):
+        self.build({"m.py": "import typing\nif A:\n    def f(): pass\nelse:\n    def f(): pass\n"
+                            "@typing.overload\ndef g(a): ...\ndef g(a): pass\n",
+                    "test_x.py": "import m\ndef test_a():\n    m.f()\n    m.g(1)\n"})
+        self.assertEqual(self.links("test_x.py::test_a"),
+                         {("m.py::f", "call", 2), ("m.py::f@2", "call", 2),
+                          ("m.py::g@2", "call", 1)})
+
+    def test_nearest_of_same_named_modules(self):
+        self.build({f"{d}/{name}": text for d in "ab" for name, text in {
+            "util.py": f"def f(): return '{d}'\n",
+            "tests/test_x.py": f"from util import f\ndef test_a(): f()  # {d}\n"}.items()})
+        self.assertEqual(self.links("b/tests/test_x.py::test_a"), {("b/util.py::f", "call", 1)})
+
+    def commands(self, *invocations):
+        self.build({"app.py": CLI, "test_x.py": "from app import cli\n" + "".join(
+            f"def test_{i}(runner):\n    {text}\n" for i, text in enumerate(invocations))})
+        with Snapshot(self.db) as snapshot:
+            return [sorted(link["target"].rpartition("::")[2] for link in
+                           snapshot.links(f"test:test_x.py::test_{i}")
+                           if link["target"].startswith("interface"))
+                    for i in range(len(invocations))]
+
+    def test_subcommands(self):
+        full = ["cli", "config", "set"]
+        self.assertEqual(self.commands(
+            'runner.invoke(cli, ["config", "set", "k"])',
+            'runner.invoke(cli, "--json --home x config set")',
+            'cli.main(args=["--home=x", "config", key])',
+            'runner.invoke(cli, ["--home", "config"])',
+            'runner.invoke(cli, ["--unknown", "config"])',
+            'runner.invoke(cli, ["later"])',
+            'runner.invoke(cli, [name, "config"])',
+        ), [full, full, ["cli", "config"], ["cli"], ["cli"], ["cli", "late"], ["cli"]])
+
+    def test_missing_fields_follow_the_links(self):
+        self.build({"app.py": CLI, "test_x.py":
+                    "from app import cli\ndef test_a(r): r.invoke(cli)\ndef test_b(r): pass\n"})
+        with Snapshot(self.db) as snapshot:
+            missing = {a["qualname"]: a["missing"] for a in snapshot.find("", limit=99)
+                       if a["kind"] in ("test", "interface")}
+        self.assertNotIn("target", missing["test_a"])
+        self.assertIn("target", missing["test_b"])
+        self.assertNotIn("tests", missing["cli"])
+        self.assertIn("tests", missing["set"])
+
+
+REPORT = '''<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest">
+<testcase classname="tests.test_x" name="test_a[1]"/>
+<testcase classname="tests.test_x" name="test_a[x[2]::y]"><failure message="bad&#10;more">t</failure></testcase>
+<testcase classname="tests.test_x.TestT" name="test_b"><skipped type="pytest.xfail" message=""/></testcase>
+<testcase classname="tests.test_x.TestT" name="test_c"><skipped type="pytest.skip" message="no"/></testcase>
+<testcase classname="tests.test_x" name="test_c"/>
+<testcase classname="" name="tests.test_y"><error message="collection failure"/></testcase>
+</testsuite></testsuites>
+'''
+
+
+class ResultTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.build({"sub/tests/test_x.py":
+                    "def test_a(v): pass\nclass TestT:\n    def test_b(self): pass\n"
+                    "    def test_c(self): pass\ndef test_d(): pass\n"})
+        self.report = os.path.join(self.root, "junit.xml")
+        self.save(REPORT)
+
+    def save(self, text):
+        with open(self.report, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def load(self, **kwargs):
+        return import_results(self.db, self.report,
+                              **{"commit": self.sha, "root": "sub"} | kwargs)
+
+    def results(self, name):
+        with Snapshot(self.db) as snapshot:
+            return [(r["outcome"], r["detail"], r["runtime"])
+                    for r in snapshot.results(f"test:sub/tests/test_x.py::{name}")]
+
+    def test_outcomes(self):
+        counts = self.load(runtime="Python 3.13")
+        self.assertEqual(counts, {"passed": 2, "failed": 1, "xfailed": 1, "skipped": 1,
+                                  "error": 1, "unmatched": 2, "tests": 3})
+        self.assertEqual(self.results("test_a"), [("passed", None, "Python 3.13"),
+                                                  ("failed", "bad", "Python 3.13")])
+        self.assertEqual(self.results("TestT.test_c"), [("skipped", "no", "Python 3.13")])
+        self.assertEqual(self.results("test_d"), [])
+        with Snapshot(self.db) as snapshot:
+            self.assertEqual(snapshot.reports()[0]["unmatched"], 2)
+            missing = {a["qualname"]: set(a["missing"]) for a in snapshot.find("test_", kind="test")}
+        self.assertEqual(missing["test_a"], {"target"})
+        self.assertEqual(missing["test_d"], {"target", "runtime", "result"})
+
+    def test_reports_add_up_and_reimport_replaces(self):
+        self.load()
+        self.load()
+        self.assertEqual(len(self.results("test_a")), 2)
+        with Snapshot(self.db) as snapshot:
+            self.assertIn("runtime", snapshot.find("test_a", kind="test")[0]["missing"])
+        self.save(REPORT + "\n")
+        self.load(runtime="3.10")
+        self.assertEqual(len(self.results("test_a")), 4)
+        build_snapshot(self.root, self.db)
+        self.assertEqual(self.results("test_a"), [])
+
+    def test_root_must_fit(self):
+        self.assertEqual(self.load(root=".")["unmatched"], 6)
+        self.assertEqual(self.load(root="./sub/")["unmatched"], 2)
+
+    def test_refusals_leave_the_snapshot_alone(self):
+        self.load()
+        for kwargs in ({"commit": "0" * 40}, {"commit": "HEAD"}, {"commit": self.sha[:6]}):
+            with self.subTest(kwargs), self.assertRaises(SnapshotError):
+                self.load(**kwargs)
+        for text in ("<testsuite>", "<html/>", "<testsuite/>",
+                     '<!DOCTYPE t [<!ENTITY a "b">]><testsuite><testcase name="&a;"/></testsuite>'):
+            self.save(text)
+            with self.subTest(text), self.assertRaises(SnapshotError):
+                self.load()
+        self.assertEqual(len(self.results("test_a")), 2)
+
+    def test_command_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["results", "--db", self.db, "--report", self.report, "--root", "sub",
+                  "--commit", self.sha[:12], "--runtime", "3.13"])
+            main(["atoms", "--db", self.db, "--q", "test_a"])
+        self.assertIn("2 个用例对不上", out.getvalue())
+        self.assertIn("结果：通过 1，失败 1（3.13，junit.xml）", out.getvalue())
+        self.assertIn("test_a[x[2]::y]：bad", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

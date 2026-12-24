@@ -1,0 +1,418 @@
+"""Which definitions and commands a Python test uses (docs/atom-index.md).
+
+Links follow names and imports, not spelling: ``CliRunner()`` in a test
+counts for the class its import leads to, not for any class so named.
+Using something is not proof of checking it, and what a test reaches
+only through fixtures, strings or subprocesses is not seen.
+
+``collect`` reads one file while its syntax tree is at hand and keeps
+references as text; ``link_tests`` then follows them across files.
+
+A reference is a dotted name: ``pkg.mod.Class.method`` or a relative
+``.mod.name`` as imported, or ``:Class.method`` for the file itself.
+``()`` marks an instance, as in ``pkg.Runner().invoke``.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import shlex
+import sys
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+
+from .names import Names
+
+_MAX_DEPTH = 12  # steps through aliases, re-exports or base classes
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+Key = tuple[str, int]  # (path, index of the atom in its file)
+
+
+@dataclass
+class Use:
+    line: int
+    via: str  # call, reference or helper
+    targets: list[str]
+    arguments: list[str | None] | None = None  # command line given along
+
+
+@dataclass
+class Command:
+    function: int  # indexes of the atoms in the file
+    interface: int
+    name: str
+    parameters: list[dict]
+    parent_node: ast.expr | None  # replaced by ``parent`` in ``collect``
+    parent: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Module:
+    """What other files need to know about one Python file."""
+
+    definitions: dict[str, list[int]] = field(default_factory=dict)
+    classes: dict[int, list[str]] = field(default_factory=dict)  # -> bases
+    exports: dict[str, list[str]] = field(default_factory=dict)
+    stars: list[str] = field(default_factory=list)
+    uses: dict[int, list[Use]] = field(default_factory=dict)  # by test
+    commands: list[Command] = field(default_factory=list)
+    # (group, command, its name there or None for its own)
+    attached: list[tuple[list[str], list[str], str | None]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Link:
+    target: Key
+    line: int
+    via: str
+    candidates: int  # how many definitions the reference may mean
+
+
+class _Reader:
+    def __init__(self, tree: ast.Module, definitions: list, names: Names) -> None:
+        self.tree, self.names = tree, names
+        self.nodes = {qualname: node for qualname, node, _ in definitions}
+        self.qualnames = {node: qualname for qualname, node, _ in definitions}
+
+    def targets(self, node: ast.AST, depth: int = 0) -> list[str]:
+        """References for everything an expression may be; [] if unsure."""
+        if depth > _MAX_DEPTH:
+            return []
+        if isinstance(node, ast.Attribute):
+            return [f"{base}.{node.attr}" for base in self.targets(node.value, depth + 1)]
+        if isinstance(node, ast.Call):
+            return [f"{base}()" for base in self.targets(node.func, depth + 1)]
+        if not isinstance(node, ast.Name):
+            return []
+        return self.bound(self.names.bindings(node), depth)
+
+    def bound(self, values: list, depth: int = 0) -> list[str]:
+        found: list[str] = []
+        for value in values:
+            if isinstance(value, str):
+                targets = [value]
+            elif value in self.qualnames:
+                targets = [f":{self.qualnames[value]}"]
+            elif isinstance(value, ast.Name) and not isinstance(value.ctx, ast.Load):
+                return []  # a loop variable and the like
+            else:
+                targets = self.targets(value, depth + 1)
+            if not targets:
+                return []
+            found += targets
+        return list(dict.fromkeys(found))
+
+    def arguments(self, call: ast.Call) -> list[str | None] | None:
+        """``args`` of ``runner.invoke(cli, args)`` or ``cli.main(args)``."""
+        method = call.func.attr if isinstance(call.func, ast.Attribute) else None
+        if method not in ("invoke", "main"):
+            return None
+        rest = call.args[1:] if method == "invoke" else call.args
+        value = rest[0] if rest else next(
+            (k.value for k in call.keywords if k.arg == "args"), None)
+        if isinstance(value, ast.Name):
+            values = self.names.bindings(value)
+            value = values[0] if len(values) == 1 else None
+        if isinstance(value, (ast.List, ast.Tuple)):
+            return [self.names.string(item) for item in value.elts]
+        if (text := self.names.string(value)) is not None:
+            try:
+                return shlex.split(text)
+            except ValueError:
+                return None
+        return None
+
+    def uses(self, function: ast.AST) -> tuple[list[Use], list[tuple[int, ast.AST]]]:
+        """Every name used in a function, annotations aside, and the
+        functions of this file it calls or passes on, each with a line."""
+        scope = self.qualnames[function].rpartition(".")[0]
+        first = next(iter([*function.args.posonlyargs, *function.args.args]), None)
+        in_class = isinstance(self.nodes.get(scope), ast.ClassDef)
+        found, helpers = [], []
+        work: list[tuple[ast.AST, str, list | None]] = [(function, "reference", None)]
+        while work:
+            node, via, arguments = work.pop()
+            if isinstance(node, (ast.Name, ast.Attribute)):
+                if isinstance(node.ctx, ast.Load):
+                    if targets := self.targets(node):
+                        found.append(Use(node.lineno, via, targets, arguments))
+                        helper = self.names.definition(node)
+                    elif in_class and isinstance(node, ast.Attribute) \
+                            and self.names.bindings(node.value) == [first]:
+                        helper = self.nodes.get(f"{scope}.{node.attr}")
+                    else:
+                        helper = None
+                    if isinstance(helper, _FUNCTIONS) and helper in self.qualnames:
+                        helpers.append((node.lineno, helper))
+                while isinstance(node, ast.Attribute):
+                    node = node.value
+                if not isinstance(node, ast.Name):
+                    work.append((node, "reference", None))
+                continue
+            children = list(ast.iter_child_nodes(node))
+            if isinstance(node, ast.Call):
+                given = self.arguments(node)
+                command = None if given is None else \
+                    node.args[0] if node.func.attr == "invoke" and node.args else node.func
+                for child in children:
+                    work.append((child, "call" if child is node.func else "reference",
+                                 given if child is command else None))
+                continue
+            skipped = {id(getattr(node, name, None))
+                       for name in ("annotation", "returns")}
+            work += [(child, "reference", None) for child in children
+                     if id(child) not in skipped]
+        return found, helpers
+
+    def test_uses(self, test: ast.AST) -> list[Use]:
+        """What a test uses, itself or through helpers in its file."""
+        found = []
+        inside = f"{self.qualnames[test]}."
+        seen = {test}
+        work: list[tuple[ast.AST, int | None]] = [(test, None)]
+        while work:
+            function, line = work.pop()
+            uses, helpers = self.uses(function)
+            for use in uses:
+                found.append(use if line is None else
+                             Use(line, "helper", use.targets, use.arguments))
+            for used_at, helper in helpers:
+                if helper not in seen and not self.qualnames[helper].startswith(inside):
+                    seen.add(helper)
+                    work.append((helper, line or used_at))
+        return found
+
+
+def collect(tree: ast.Module, definitions: list, names: Names, tests: Iterable[int],
+            commands: list[Command]) -> Module:
+    """``definitions`` is the visitor's list; ``tests`` indexes into it."""
+    reader = _Reader(tree, definitions, names)
+    module = Module(commands=commands)
+    for index, (qualname, node, _in_class) in enumerate(definitions):
+        if any(names.resolve(d) in ("typing.overload", "typing_extensions.overload")
+               for d in node.decorator_list):
+            continue  # only for type checkers; never what a call reaches
+        module.definitions.setdefault(qualname, []).append(index)
+        if isinstance(node, ast.ClassDef):
+            module.classes[index] = [t for base in node.bases for t in reader.targets(base)]
+    for name, values in names.module_bindings().items():
+        values = [v for v in values if v not in reader.qualnames]
+        if name == "*":
+            module.stars = [value.removesuffix("*").rstrip(".") or "." for value in values]
+        elif targets := reader.bound(values):
+            module.exports[name] = targets
+    for index in tests:
+        module.uses[index] = reader.test_uses(definitions[index][1])
+    for command in commands:
+        if command.parent_node is not None:
+            command.parent = reader.targets(command.parent_node)
+            command.parent_node = None
+    for node in names.expressions:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr == "add_command" and node.args:
+            name = node.args[1] if len(node.args) > 1 else next(
+                (k.value for k in node.keywords if k.arg == "name"), None)
+            text = names.string(name)
+            if name is None or text is not None:
+                module.attached.append((reader.targets(node.func.value),
+                                        reader.targets(node.args[0]), text))
+    return module
+
+
+# --- following references across files --------------------------------
+
+class _Resolver:
+    def __init__(self, modules: dict[str, Module], duplicates: dict[str, str]) -> None:
+        self.modules, self.duplicates = modules, duplicates
+        self.places: dict[str, str] = {}  # path without ".py" or "/__init__.py" -> path
+        self.named: dict[str, list[str]] = {}  # dotted name -> paths
+        paths = [*modules, *duplicates]
+        packages = {path.removesuffix("/__init__.py") for path in paths
+                    if path.endswith("/__init__.py")}
+        for path in paths:
+            place = path.removesuffix(".py").removesuffix("/__init__")
+            self.places[place] = path
+            parts = place.split("/")
+            # Inside a package a module is only importable from its root;
+            # which directory above that is on sys.path is not known.
+            start = len(parts) - 1
+            while start and "/".join(parts[:start]) in packages:
+                start -= 1
+            for first in range(start, -1, -1):
+                self.named.setdefault(".".join(parts[first:]), []).append(path)
+
+    def find(self, target: str, path: str, depth: int = 0) -> set[Key]:
+        """Definitions a reference written in ``path`` leads to."""
+        if depth > _MAX_DEPTH:
+            return set()
+        if target.startswith(":"):
+            return self._member(path, target[1:].split("."), depth)
+        level = len(target) - len(target.lstrip("."))
+        parts = [part for part in target[level:].split(".") if part]
+        clean = next((i for i, part in enumerate(parts) if part.endswith("()")), len(parts))
+        found: set[Key] = set()
+        for size in range(clean, -1 if level else 0, -1):
+            for place in self._modules(parts[:size], level, path):
+                if size == len(parts):
+                    return set()  # the module itself
+                found |= self._member(place, parts[size:], depth)
+            if found:
+                break
+        return found
+
+    def _modules(self, parts: list[str], level: int, path: str) -> list[str]:
+        if level:
+            base = path.split("/")[:-level]
+            if len(path.split("/")) < level:
+                return []
+            place = "/".join(base + parts)
+            found = [self.places[place]] if place in self.places else []
+        else:
+            found = self.named.get(".".join(parts), [])
+            if len(parts) == 1 and parts[0] in sys.stdlib_module_names:
+                return []
+            # Projects in one repository may share module names: take the
+            # one nearest to the importing file.
+            def nearness(other: str) -> int:
+                pairs = zip(path.split("/")[:-1], other.split("/")[:-1])
+                return next((i for i, (a, b) in enumerate(pairs) if a != b),
+                            min(path.count("/"), other.count("/")))
+            best = max(map(nearness, found), default=0)
+            found = [other for other in found if nearness(other) == best]
+        return [self.duplicates.get(place, place) for place in found]
+
+    def _member(self, path: str, parts: list[str], depth: int) -> set[Key]:
+        module = self.modules.get(path)
+        if module is None:
+            return set()
+        names = [part.removesuffix("()") for part in parts]
+        for size in range(len(parts), 0, -1):
+            indexes = module.definitions.get(".".join(names[:size]))
+            if not indexes:
+                continue
+            here = {(path, index) for index in indexes}
+            if size == len(parts):
+                return here
+            # Of an instance only a method found is certain; anything
+            # else may be data. ``Class.attr`` still uses the class.
+            instance = any(part.endswith("()") for part in parts[:size])
+            call = "()" if instance else ""
+            inherited = {
+                key for index in indexes for base in module.classes.get(index, ())
+                for key in self.find(".".join([base + call, *parts[size:]]), path, depth + 1)}
+            return inherited or (set() if instance else here)
+        targets = module.exports.get(names[0])
+        if targets is None:
+            targets = [f"{star}{'' if star.endswith('.') else '.'}{names[0]}"
+                       for star in module.stars]
+        call = "()" if parts[0].endswith("()") else ""
+        return {key for target in targets
+                for key in self.find(".".join([target + call, *parts[1:]]), path, depth + 1)}
+
+
+def _is_flag(parameter: dict) -> bool | None:
+    """Whether an option takes no value; None if that is not certain."""
+    settings = parameter["constraints"]
+    if parameter["kind"] != "option":
+        return parameter["kind"] != "password_option"
+    if any("/" in name for name in parameter["declarations"]):
+        return True
+    for key in ("is_flag", "count"):
+        if key in settings:
+            return {"True": True, "False": False}.get(settings[key])
+    if "flag_value" in settings:
+        return True
+    return None if "**" in settings else False
+
+
+def _subcommand(arguments: list[str | None], command: Command) -> tuple[str, list] | None:
+    """(first argument that is no option of the group, those after it)."""
+    if any(p["kind"] == "argument" for p in command.parameters):
+        return None
+    position = 0
+    while position < len(arguments):
+        text = arguments[position]
+        position += 1
+        if text is None:
+            return None
+        if not text.startswith("-"):
+            return text, arguments[position:]
+        name, given, _ = text.partition("=")
+        option = next((p for p in command.parameters if any(
+            name in re.split(r"\s*/\s*", declared) for declared in p["declarations"])), None)
+        flag = _is_flag(option) if option else None
+        if flag is None:
+            return None
+        if not flag and not given:
+            count = option["constraints"].get("nargs", "1")
+            if not count.isdigit():
+                return None
+            position += int(count)
+    return None
+
+
+def link_tests(modules: dict[str, Module], duplicates: dict[str, str]) -> dict[Key, list[Link]]:
+    """Links of every test, in the order the test uses the targets.
+
+    What is defined among the tests themselves (helpers, fixtures) is
+    not a target.
+    """
+    resolver = _Resolver(modules, duplicates)
+    commands: dict[Key, list[tuple[Key, Command]]] = {}
+    children: dict[Key, dict[str, set[Key]]] = {}
+    for path, module in modules.items():
+        for command in module.commands:
+            function = (path, command.function)
+            commands.setdefault(function, []).append(((path, command.interface), command))
+            for target in command.parent:
+                for group in resolver.find(target, path):
+                    children.setdefault(group, {}).setdefault(
+                        command.name, set()).add(function)
+    for path, module in modules.items():
+        for groups, added, name in module.attached:
+            for function in {k for target in added for k in resolver.find(target, path)}:
+                names = [name] if name else [c.name for _, c in commands.get(function, ())]
+                for group in {k for target in groups for k in resolver.find(target, path)}:
+                    for each in names:
+                        children.setdefault(group, {}).setdefault(each, set()).add(function)
+
+    def is_test_code(path: str) -> bool:
+        *directories, name = path.split("/")
+        return bool(modules[path].uses) or name == "conftest.py" \
+            or bool({"test", "tests"} & set(directories))
+
+    test_code = {path for path in modules if is_test_code(path)}
+
+    def reached(use: Use, path: str) -> Iterator[set[Key]]:
+        found = {key for target in use.targets if not target.endswith("()")
+                 for key in resolver.find(target, path)}
+        arguments = use.arguments
+        while found:
+            yield found
+            if arguments is None or len(found) != 1:
+                return
+            group, = found
+            step = next((_subcommand(arguments, command)
+                         for _, command in commands.get(group, ())), None)
+            if step is None:
+                return
+            name, arguments = step
+            found = children.get(group, {}).get(name, set())
+
+    links: dict[Key, list[Link]] = {}
+    for path, module in modules.items():
+        for test, uses in module.uses.items():
+            best: dict[Key, Link] = {}
+            for use in sorted(uses, key=lambda use: (use.via == "helper", use.line)):
+                for found in reached(use, path):
+                    for key in sorted(found):
+                        if key[0] in test_code:
+                            continue
+                        for target in [key, *(item for item, _ in commands.get(key, ()))]:
+                            link = Link(target, use.line, use.via, len(found))
+                            old = best.get(target)
+                            if old is None or link.candidates < old.candidates:
+                                best[target] = link
+            links[path, test] = list(best.values())
+    return links

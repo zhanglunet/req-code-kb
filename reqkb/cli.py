@@ -11,6 +11,7 @@ Usage:
                             --changed-files src/click/testing.py,... --pr "#3896"
     python -m reqkb snapshot --repo <path-or-URL> --commit HEAD
     python -m reqkb atoms --q CliRunner.invoke
+    python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from datetime import datetime, timezone
 
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
@@ -35,6 +37,7 @@ from .render import (
     render_page,
     update_index,
 )
+from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
 from .treesitter import EXTENSIONS, OptionalLanguageError
 
@@ -292,6 +295,9 @@ _FILE_REASONS = {
 _FILE_STATUSES = {"ok": "成功", "error": "出错", "ignored": "忽略", "unsupported": "不支持"}
 _KIND_NAMES = {"implementation": "实现", "document": "说明", "test": "验证",
                "interface": "数据与接口"}
+_OUTCOMES = dict(zip(OUTCOMES, ("通过", "失败", "出错", "跳过", "预期失败")))
+_VIA = {"call": "直接调用", "reference": "引用", "helper": "经辅助函数"}
+_MAX_LINKS = 5  # shown per atom
 
 
 def _print_coverage(snapshot: Snapshot) -> None:
@@ -311,6 +317,54 @@ def _print_coverage(snapshot: Snapshot) -> None:
     if frameworks := snapshot.other_frameworks():
         print("  可能有接口未收录的框架：" + "、".join(
             f"{name}（{count} 个文件）" for name, count in frameworks.items()))
+    links = snapshot.link_counts()
+    print(f"测试关联：{links['tests']} 个测试中 {links['linked']} 个找到了用到的定义，"
+          f"共 {links['links']} 条")
+    for report in snapshot.reports():
+        print(f"测试结果：{report['name']}（{report['runtime'] or '运行时未知'}）"
+              f"{_outcomes(report['outcomes'])}"
+              + (f"，其中 {report['unmatched']} 个对不上快照里的测试"
+                 if report["unmatched"] else ""))
+
+
+def _outcomes(counts: dict[str, int]) -> str:
+    return "，".join(f"{_OUTCOMES[name]} {counts[name]}" for name in OUTCOMES if counts.get(name))
+
+
+def _print_links(snapshot: Snapshot, atom: dict) -> None:
+    links = snapshot.links(atom["id"])
+    if not links:
+        return
+    is_test = atom["kind"] == "test"
+    print(f"    {'用到' if is_test else '用到它的测试'}：{len(links)} 个")
+    for link in links[:_MAX_LINKS]:
+        doubt = f"，{link['candidates']} 个同名定义之一" if link["candidates"] > 1 else ""
+        print(f"      {link['target' if is_test else 'test']}"
+              f"（第 {link['line']} 行，{_VIA[link['via']]}{doubt}）")
+    if len(links) > _MAX_LINKS:
+        print(f"      另有 {len(links) - _MAX_LINKS} 个")
+
+
+def _print_results(snapshot: Snapshot, atom: dict) -> None:
+    grouped: dict[tuple, list[dict]] = {}
+    for result in snapshot.results(atom["id"]):
+        grouped.setdefault((result["report"], result["runtime"]), []).append(result)
+    for (report, runtime), results in grouped.items():
+        counts = Counter(result["outcome"] for result in results)
+        print(f"    结果：{_outcomes(counts)}（{runtime or '运行时未知'}，{report}）")
+        for result in results:
+            if result["outcome"] in ("failed", "error"):
+                print(f"      {result['name']}：{result['detail'] or _OUTCOMES[result['outcome']]}")
+
+
+def cmd_results(args) -> int:
+    counts = import_results(args.db, args.report, commit=args.commit,
+                            root=args.root, runtime=args.runtime)
+    print(f"已导入：{_outcomes(counts)}，对应 {counts['tests']} 个测试")
+    if counts["unmatched"]:
+        print(f"  {counts['unmatched']} 个用例对不上快照里的测试；"
+              "如果测试不是在仓库根目录运行的，请用 --root 给出目录")
+    return 0
 
 
 def cmd_snapshot(args) -> int:
@@ -347,6 +401,8 @@ def cmd_atoms(args) -> int:
             print(f"    {atom['path']}#L{atom['start_line']}-L{atom['end_line']}  {atom['id']}")
             if atom["implementation"]:
                 print(f"    实现：{atom['implementation']}")
+            _print_links(snapshot, atom)
+            _print_results(snapshot, atom)
             if atom["missing"]:
                 print(f"    未知：{'、'.join(atom['missing'])}")
         if not found:
@@ -404,6 +460,14 @@ def main(argv=None) -> int:
     p_atoms.add_argument("--kind", choices=KINDS, default=None)
     p_atoms.add_argument("--limit", type=int, default=20)
     p_atoms.set_defaults(func=cmd_atoms)
+
+    p_results = sub.add_parser("results", help="import a JUnit XML test report")
+    p_results.add_argument("--db", default=_ATOM_DB)
+    p_results.add_argument("--report", required=True, help="JUnit XML 文件")
+    p_results.add_argument("--commit", required=True, help="运行测试时的提交号")
+    p_results.add_argument("--root", default=".", help="运行测试的目录，相对仓库根目录")
+    p_results.add_argument("--runtime", default=None, help='例如 "Python 3.13"')
+    p_results.set_defaults(func=cmd_results)
 
     for command in (p_build, p_eval, p_snapshot):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],

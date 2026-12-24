@@ -33,6 +33,7 @@ from importlib import metadata
 
 from . import __version__
 from .interfaces import find_interfaces
+from .names import Names
 from .parse import (
     _INVALID_SOURCE_ERRORS,
     _TOO_COMPLEX_ERRORS,
@@ -46,9 +47,10 @@ from .parse import (
     decode_text,
 )
 from .retrieve import split_markdown_sections
+from .testlinks import Command, Module, collect, link_tests
 from .treesitter import MODULE, load_language, parse_code
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
@@ -85,6 +87,18 @@ CREATE TABLE calls (
     caller INTEGER REFERENCES atoms(n), path TEXT NOT NULL REFERENCES files(path),
     line INTEGER NOT NULL, name TEXT, scope TEXT, candidates INTEGER NOT NULL);
 CREATE INDEX calls_by_caller ON calls(caller);
+CREATE TABLE links (
+    test INTEGER NOT NULL REFERENCES atoms(n), target INTEGER NOT NULL REFERENCES atoms(n),
+    line INTEGER NOT NULL, via TEXT NOT NULL, candidates INTEGER NOT NULL,
+    PRIMARY KEY (test, target)) WITHOUT ROWID;
+CREATE INDEX links_by_target ON links(target);
+CREATE TABLE reports (
+    n INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    root TEXT NOT NULL, runtime TEXT, imported_at TEXT NOT NULL);
+CREATE TABLE results (
+    report INTEGER NOT NULL REFERENCES reports(n), test INTEGER REFERENCES atoms(n),
+    name TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT);
+CREATE INDEX results_by_test ON results(test);
 CREATE TABLE imports (
     path TEXT NOT NULL REFERENCES files(path), line INTEGER NOT NULL,
     module TEXT NOT NULL, name TEXT);
@@ -124,6 +138,7 @@ class FileRecord:
     # (index into atoms or None, called name or None, line)
     calls: list[tuple[int | None, str | None, int]] = field(default_factory=list)
     imports: list[tuple[str, str | None, int]] = field(default_factory=list)
+    module: Module | None = None  # for linking tests across files
 
     def mark(self, status: str, reason: str, detail: str | None = None) -> None:
         self.status, self.reason, self.detail = status, reason, detail
@@ -270,6 +285,7 @@ def _python_atoms(record: FileRecord, text: str) -> None:
     except _TOO_COMPLEX_ERRORS:
         record.mark("error", "too-complex")
         return
+    tests = []
     classes = {name: node for name, node, _ in visitor.definitions
                if isinstance(node, ast.ClassDef)}
     for qualname, node, in_class in visitor.definitions:
@@ -279,6 +295,7 @@ def _python_atoms(record: FileRecord, text: str) -> None:
         missing = [] if signature else ["signature"]
         if test:
             missing += ["target", "runtime", "result"]
+            tests.append(len(record.atoms))
         record.atoms.append(Atom(
             TEST if test else IMPLEMENTATION,
             "class" if is_class else "method" if in_class else "function",
@@ -299,15 +316,21 @@ def _python_atoms(record: FileRecord, text: str) -> None:
             (index if owner is None and start <= line <= end else owner, name, line)
             for owner, name, line in record.calls]
         scripts.append((index, start, end))
-    for item in find_interfaces(tree, visitor.definitions):
+    names = Names(tree)
+    commands = []
+    for item in find_interfaces(visitor.definitions, names):
         owner = item.owner
         if owner is None:
             owner = next((index for index, start, end in scripts
                           if start <= item.start_line <= end), None)
+        if item.type in ("command", "group"):
+            commands.append(Command(item.owner, len(record.atoms), item.name,
+                                    item.details["parameters"], item.parent))
         record.atoms.append(Atom(
             INTERFACE, item.type, item.name, item.name, item.start_line, item.end_line,
             item.signature, item.missing + ([] if owner is not None else ["implementation"]),
             item.details, owner))
+    record.module = collect(tree, visitor.definitions, names, tests, commands)
 
 
 def _add_script(record: FileRecord, name: str, start: int, end: int) -> int:
@@ -461,7 +484,7 @@ def _atom_id(kind: str, path: str, qualname: str, occurrence: int) -> str:
 
 
 def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]) -> None:
-    for table in ("calls", "imports", "atoms", "files", "meta"):
+    for table in ("results", "reports", "links", "calls", "imports", "atoms", "files", "meta"):
         connection.execute(f"DROP TABLE IF EXISTS {table}")
     for statement in _SCHEMA.split(";\n"):
         if statement.strip():
@@ -472,6 +495,19 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", [
         (r.path, r.blob, r.size, r.language, r.status, r.reason, r.detail)
         for r in records])
+
+    by_path = {record.path: record for record in records}
+    links = link_tests(
+        {r.path: r.module for r in records if r.module},
+        {r.path: r.detail for r in records
+         if r.reason == "duplicate" and r.language == "python"})
+    for (path, index), found in links.items():
+        if found:
+            by_path[path].atoms[index].missing.remove("target")
+        for link in found:
+            missing = by_path[link.target[0]].atoms[link.target[1]].missing
+            if "tests" in missing:
+                missing.remove("tests")
 
     in_file: dict[tuple[str, str], int] = {}
     in_repo: dict[tuple[str, str], int] = {}
@@ -498,6 +534,10 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
                     table[key] = table.get(key, 0) + 1
     connection.executemany(
         f"INSERT INTO atoms VALUES ({', '.join('?' * 14)})", atom_rows)
+
+    connection.executemany("INSERT INTO links VALUES (?, ?, ?, ?, ?)", [
+        (numbers[test], numbers[link.target], link.line, link.via, link.candidates)
+        for test, found in links.items() for link in found])
 
     def call_rows():
         for record in records:
@@ -645,6 +685,47 @@ class Snapshot:
                      qualname NOT LIKE :pattern ESCAPE '\', path, start_line, n
             LIMIT :limit""", {"pattern": pattern, "kind": kind, "query": query,
                               "limit": limit})]
+
+    def links(self, atom_id: str) -> list[dict]:
+        """Definitions and commands a test uses, or the tests using an
+        atom: ``test`` and ``target`` are ids, ``line`` is in the test.
+
+        ``via`` is ``call``, ``reference``, or ``helper`` for a use
+        inside a helper function of the test's file. With more than one
+        of ``candidates`` it is unknown which of them is meant.
+        """
+        return self._rows("""
+            SELECT test.id AS test, target.id AS target, line, via, candidates
+            FROM links JOIN atoms test ON test.n = links.test
+                       JOIN atoms target ON target.n = links.target
+            WHERE test.id = :id OR target.id = :id
+            ORDER BY test.path, test.start_line, line, target.n""", {"id": atom_id})
+
+    def link_counts(self) -> dict[str, int]:
+        row = self._db.execute("""
+            SELECT (SELECT count(*) FROM atoms WHERE kind = 'test'),
+                   count(DISTINCT test), count(*) FROM links""").fetchone()
+        return dict(zip(("tests", "linked", "links"), row))
+
+    def reports(self) -> list[dict]:
+        """Imported reports, with their cases counted by outcome."""
+        reports = self._rows("SELECT * FROM reports ORDER BY n")
+        for report in reports:
+            number = report.pop("n")
+            report["outcomes"] = dict(self._db.execute(
+                "SELECT outcome, count(*) FROM results WHERE report = ? GROUP BY outcome",
+                (number,)).fetchall())
+            report["unmatched"] = self._db.execute(
+                "SELECT count(*) FROM results WHERE report = ? AND test IS NULL",
+                (number,)).fetchone()[0]
+        return reports
+
+    def results(self, atom_id: str) -> list[dict]:
+        """Observed cases of a test, one per parameter set and report."""
+        return self._rows("""
+            SELECT results.name, outcome, results.detail, runtime, reports.name AS report
+            FROM results JOIN atoms ON atoms.n = test JOIN reports ON reports.n = report
+            WHERE id = ? ORDER BY report, results.rowid""", (atom_id,))
 
     def calls(self, atom_id: str) -> list[dict]:
         """Calls made by an atom: line, name (None when computed at run
