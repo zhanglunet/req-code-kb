@@ -87,7 +87,8 @@ CREATE TABLE atoms (
 CREATE INDEX atoms_by_name ON atoms(name, language, path);
 CREATE TABLE calls (
     caller INTEGER REFERENCES atoms(n), path TEXT NOT NULL REFERENCES files(path),
-    line INTEGER NOT NULL, name TEXT, scope TEXT, candidates INTEGER NOT NULL);
+    line INTEGER NOT NULL, name TEXT, scope TEXT, candidates INTEGER NOT NULL,
+    linked INTEGER NOT NULL);
 CREATE INDEX calls_by_caller ON calls(caller);
 CREATE TABLE links (
     source INTEGER NOT NULL REFERENCES atoms(n), target INTEGER NOT NULL REFERENCES atoms(n),
@@ -511,7 +512,7 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
         for r in records])
 
     by_path = {record.path: record for record in records}
-    links = link_uses(
+    links, explained = link_uses(
         {r.path: r.module for r in records if r.module},
         {r.path: r.detail for r in records
          if r.reason == "duplicate" and r.language == "python"})
@@ -563,10 +564,12 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
                     scope, count = "file", in_file[record.path, name]
                 elif (record.language, name) in in_repo:
                     scope, count = "repo", in_repo[record.language, name]
+                linked = explained[record.path, owner, line, name] > 0
+                explained[record.path, owner, line, name] -= linked
                 yield (numbers.get((record.path, owner)), record.path, line,
-                       name, scope, count)
+                       name, scope, count, linked)
 
-    connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", call_rows())
+    connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?)", call_rows())
     connection.executemany("INSERT INTO imports VALUES (?, ?, ?, ?)", [
         (r.path, line, module, name) for r in records for module, name, line in r.imports])
 
@@ -763,13 +766,6 @@ class Snapshot:
             WHERE {near} IN chosen AND {far} NOT IN chosen
             ORDER BY s.path, s.start_line, line, t.n""", (json.dumps(list(atom_ids)),))
 
-    def used_names(self, atom_id: str) -> dict[str, int]:
-        """Names of the definitions an atom is linked to, each with a
-        line using it."""
-        return {row[0]: row[1] for row in self._db.execute("""
-            SELECT t.name, line FROM links JOIN atoms s ON s.n = source
-            JOIN atoms t ON t.n = target WHERE s.id = ?""", (atom_id,))}
-
     def links(self, atom_id: str) -> list[dict]:
         """Definitions and commands a test uses, or the tests using an
         atom: ``test`` and ``target`` are ids, ``line`` is in the test.
@@ -814,9 +810,10 @@ class Snapshot:
 
     def calls(self, atom_id: str) -> list[dict]:
         """Calls made by an atom: line, name (None when computed at run
-        time), and how many definitions the name may refer to."""
+        time), how many definitions the name may refer to, and whether
+        a link says what it leads to (``linked``)."""
         return self._rows("""
-            SELECT calls.path, line, calls.name, scope, candidates
+            SELECT calls.path, line, calls.name, scope, candidates, linked
             FROM calls JOIN atoms ON caller = n WHERE id = ? ORDER BY line, calls.rowid""",
                           (atom_id,))
 

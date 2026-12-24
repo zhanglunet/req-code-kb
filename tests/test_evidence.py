@@ -190,6 +190,74 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual((result["uses"], result["used_by"], result["unconfirmed"]), ([], [], []))
         self.assertEqual(result["missing"], ["tests", "documents", "users"])
 
+    def enter(self, context):  # enterContext needs Python 3.11
+        value = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        return value
+
+    def build(self, files):
+        """A snapshot of other files, for one test."""
+        root = Path(self.enter(tempfile.TemporaryDirectory()))
+        for name, text in files.items():
+            (root / name).write_text(text, encoding="utf-8")
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c",
+                     "user.email=t@example.com", "commit", "-qm", "x"]):
+            subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+        build_snapshot(str(root), str(root / "atoms.sqlite"))
+        snapshot = self.enter(Snapshot(str(root / "atoms.sqlite")))
+        return lambda name, **options: gather(snapshot, *choose(snapshot, name), **options)
+
+    def test_calls_are_confirmed_one_by_one(self):
+        ask = self.build({"m.py": """\
+from low import read as fetch
+class Store:
+    def load(self): pass
+class Other:
+    def load(self): pass
+    def make(self): pass
+def both(other):
+    Store().load()
+    other.load()
+def one_line(other): Store().load(), other.load()
+def known(): Store().load(); Store().load()
+def alias(): fetch()
+def unknown_member(): Store.make()
+""", "low.py": "def read(): pass\n"})
+        for name, doubtful in (("both", [("load", 9)]), ("one_line", [("load", 10)]),
+                               ("known", []), ("alias", []), ("unknown_member", [("make", 13)])):
+            result = ask(name)
+            self.assertEqual([(c["name"], c["line"]) for c in result["unconfirmed"]],
+                             doubtful, name)
+            self.assertEqual(result["outside_calls"], 0, name)
+
+    def test_class_level_code_belongs_to_the_class(self):
+        ask = self.build({"m.py": """\
+def decorate(cls): return cls
+def default(): pass
+def inner(): pass
+class Meta(type): pass
+class Base: pass
+@decorate
+class Store(Base, metaclass=Meta):
+    value = default()
+    def load(self): inner()
+class Empty:
+    def load(self): inner()
+"""})
+        found = {(i["name"], i["via"], i["source"].rpartition("::")[2]) for i in ask("Store")["uses"]}
+        self.assertEqual(found, {
+            ("decorate", "decorator", "Store"), ("default", "call", "Store"),
+            ("Base", "base", "Store"), ("Meta", "reference", "Store"),
+            ("inner", "call", "Store.load")})
+        self.assertEqual([i["qualname"] for i in ask("inner")["used_by"]],
+                         ["Store.load", "Empty.load"])
+
+    def test_budget_too_small_for_the_subject(self):
+        ask = self.build({"m.py": f"def {'x' * 2200}(): pass\n"})
+        with self.assertRaisesRegex(SnapshotError, "预算"):
+            ask("x" * 2200, budget=500)
+        self.assertLessEqual(tokens(render(ask("x" * 2200, budget=1000))), 1000)
+
     def test_helper_and_script_reach_the_subject(self):
         result = self.gather("pick")
         self.assertEqual(self.names(result, "test"), [("test_pick", "helper", 1)])

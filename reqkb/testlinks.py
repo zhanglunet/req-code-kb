@@ -20,6 +20,7 @@ import ast
 import re
 import shlex
 import sys
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
@@ -36,6 +37,7 @@ class Use:
     via: str  # call, reference or helper; decorator or base in other code
     targets: list[str]
     arguments: list[str | None] | None = None  # command line given along
+    called: str | None = None  # name as written, if this is a call
 
 
 @dataclass
@@ -150,13 +152,16 @@ class _Reader:
         found, helpers = [], []
         inside = self.qualnames.get(function, "")
         work: list[tuple[ast.AST, str, list | None]] = \
-            start or [(function, "reference", None)]
+            [(function, "reference", None)] if start is None else start
+        called = set()  # functions of the calls seen
         while work:
             node, via, arguments = work.pop()
             if isinstance(node, (ast.Name, ast.Attribute)):
                 if isinstance(node.ctx, ast.Load):
                     if targets := self.targets(node):
-                        found.append(Use(node.lineno, via, targets, arguments))
+                        name = node.id if isinstance(node, ast.Name) else node.attr
+                        found.append(Use(node.lineno, via, targets, arguments,
+                                         name if via == "call" or node in called else None))
                     helpers += [(node.lineno, helper)
                                 for helper in self.helpers(targets, inside)]
                 while isinstance(node, ast.Attribute):
@@ -174,8 +179,10 @@ class _Reader:
                 given = self.arguments(node)
                 command = None if given is None else \
                     node.args[0] if node.func.attr == "invoke" and node.args else node.func
+                called.add(node.func)
                 for child in children:
-                    work.append((child, "call" if child is node.func else "reference",
+                    work.append((child, "reference" if child is not node.func else
+                                 "decorator" if via == "decorator" else "call",
                                  given if child is command else None))
                 continue
             skipped = {id(getattr(node, name, None))
@@ -229,17 +236,16 @@ class _Reader:
     def own_uses(self, node: ast.AST) -> list[Use]:
         """What code other than a test uses itself."""
         if isinstance(node, ast.ClassDef):
-            return [Use(base.lineno, "base", targets) for base in node.bases
-                    if (targets := self.targets(base))]
-        if not isinstance(node, _FUNCTIONS):
+            start = [(base, "base", None) for base in node.bases]
+            # Methods and inner classes speak for themselves.
+            parts = [*(k.value for k in node.keywords), *(
+                part for part in node.body if not isinstance(part, (*_FUNCTIONS, ast.ClassDef)))]
+        elif isinstance(node, _FUNCTIONS):
+            start, parts = [], [node.args, *node.body]
+        else:
             return self.uses(node)[0]
-        start = [(part, "reference", None) for part in [node.args, *node.body]]
-        for decorator in node.decorator_list:
-            if isinstance(decorator, ast.Call):
-                start += [(part, "reference", None) for part in
-                          [*decorator.args, *(k.value for k in decorator.keywords)]]
-                decorator = decorator.func
-            start.append((decorator, "decorator", None))
+        start += [(part, "reference", None) for part in parts]
+        start += [(decorator, "decorator", None) for decorator in node.decorator_list]
         return self.uses(node, start)[0]
 
     def test_uses(self, test: ast.AST) -> list[Use]:
@@ -482,8 +488,10 @@ def _subcommand(arguments: list[str | None], command: Command) -> tuple[str, lis
     return None
 
 
-def link_uses(modules: dict[str, Module], duplicates: dict[str, str]) -> dict[Key, list[Link]]:
-    """Links of every atom, in the order it uses the targets.
+def link_uses(modules: dict[str, Module], duplicates: dict[str, str],
+              ) -> tuple[dict[Key, list[Link]], Counter]:
+    """Links of every atom, in the order it uses the targets; then how
+    many calls they explain, by (path, atom, line, name as written).
 
     What is defined among the tests themselves (helpers, fixtures) is
     not a target of a test.
@@ -530,13 +538,23 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str]) -> dict[Ke
             name, arguments = step
             found = children.get(group, {}).get(name, set())
 
+    def is_member_unknown(use: Use, path: str, found: set[Key]) -> bool:
+        """Whether ``Class.name()`` led only as far as the class."""
+        owners = [target.rpartition(".")[0] for target in use.targets
+                  if target.endswith(f".{use.called}")]
+        return any(owner and resolver.find(owner, path) == found for owner in owners)
+
     links: dict[Key, list[Link]] = {}
+    explained: Counter = Counter()
     for path, module in modules.items():
         for source, uses in [*module.uses.items(), *module.others.items()]:
             is_test = source in module.uses
             best: dict[Key, Link] = {}
             for use in sorted(uses, key=lambda use: (use.via == "helper", use.line)):
-                for found in reached(use, path):
+                for step, found in enumerate(reached(use, path)):
+                    if use.called and not step and not is_member_unknown(use, path, found) \
+                            and not (is_test and all(key[0] in test_code for key in found)):
+                        explained[path, source, use.line, use.called] += 1
                     for key in sorted(found):
                         if is_test and key[0] in test_code:
                             continue
@@ -546,4 +564,4 @@ def link_uses(modules: dict[str, Module], duplicates: dict[str, str]) -> dict[Ke
                             if old is None or link.candidates < old.candidates:
                                 best[target] = link
             links[path, source] = list(best.values())
-    return links
+    return links, explained

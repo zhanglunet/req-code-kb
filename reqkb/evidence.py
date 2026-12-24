@@ -73,6 +73,8 @@ def gather(snapshot: Snapshot, atom: dict, *, budget: int = DEFAULT_BUDGET,
         "files": {a["path"]: f for a in subject
                   if (f := snapshot.file(a["path"]))["status"] != "ok"},
     }
+    if (least := tokens(render(result))) > budget:
+        raise SnapshotError(f"预算放不下这个条目的编号和位置，至少要 {least} tokens。")
     _fill(snapshot, result, found, unconfirmed)
     return result
 
@@ -144,14 +146,10 @@ def _unconfirmed(snapshot: Snapshot, functions: list[str]) -> tuple[list[dict], 
     names: dict[str, dict] = {}
     outside, dynamic = set(), 0
     for function in functions:
-        linked, calls = snapshot.used_names(function), snapshot.calls(function)
-        # A link whose name is not called was called by another name there.
-        written = {call["name"] for call in calls}
-        aliased = {line for name, line in linked.items() if name not in written}
-        for call in calls:
+        for call in snapshot.calls(function):
             if call["name"] is None:
                 dynamic += 1
-            elif call["name"] in linked or call["line"] in aliased:
+            elif call["linked"]:
                 continue
             elif call["candidates"] == 0:
                 outside.add(call["name"])
