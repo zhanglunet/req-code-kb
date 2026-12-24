@@ -379,13 +379,14 @@ def cmd_snapshot(args) -> int:
         # A remote URL can carry a login; keep it out of the index.
         name = re.sub(r"(?<=://)[^/@]*@", "", args.repo_url or _github_url(args.repo)) \
             or os.path.basename(os.path.abspath(args.repo))
-        build_snapshot(repo_path, args.db, commit=args.commit,
-                       languages=args.language, repo_name=name)
+        read = build_snapshot(repo_path, args.db, commit=args.commit,
+                              languages=args.language, repo_name=name, reuse=not args.full)
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)
     with Snapshot(args.db) as snapshot:
         _print_coverage(snapshot)
+        print(f"读取：解析 {read['read']} 个文件，沿用上次的结果 {read['reused']} 个")
         calls = snapshot.call_counts()
         print(f"调用：共 {calls['total']}，按名字对应到 1 个定义 {calls['one']}，"
               f"多个待确认 {calls['several']}，仓库内没有 {calls['none']}，"
@@ -512,6 +513,8 @@ def main(argv=None) -> int:
     p_snapshot.add_argument("--commit", default="HEAD")
     p_snapshot.add_argument("--db", default=_ATOM_DB)
     p_snapshot.add_argument("--repo-url", default="")
+    p_snapshot.add_argument("--full", action="store_true",
+                            help="重新解析所有文件，不沿用索引里没有变化的结果")
     p_snapshot.set_defaults(func=cmd_snapshot)
 
     p_atoms = sub.add_parser("atoms", help="look up atoms in a snapshot")

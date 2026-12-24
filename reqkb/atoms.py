@@ -12,6 +12,7 @@ Content comes from the commit itself, not from the working tree, so a
 location is valid for the commit even with uncommitted edits around.
 One database file holds one snapshot; a rebuild replaces it in a single
 transaction, so readers see either the old snapshot or the new one.
+Files that did not change since are not read again (``records``).
 """
 
 from __future__ import annotations
@@ -29,9 +30,7 @@ import zlib
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import closing
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from importlib import metadata
 
 from . import __version__
 from .interfaces import find_interfaces
@@ -48,12 +47,13 @@ from .parse import (
     _Visitor,
     decode_text,
 )
+from .records import Atom, FileRecord, dump, load, parser_versions, readers
 from .retrieve import split_markdown_sections
-from .testlinks import Command, Module, collect, is_overload, link_uses
+from .testlinks import Command, collect, is_overload, link_uses
 from .treesitter import MODULE, load_language, parse_code
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 5
+FORMAT_VERSION = 6
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
@@ -110,6 +110,7 @@ CREATE INDEX results_by_test ON results(test);
 CREATE TABLE imports (
     path TEXT NOT NULL REFERENCES files(path), line INTEGER NOT NULL,
     module TEXT NOT NULL, name TEXT);
+CREATE TABLE kept (path TEXT PRIMARY KEY REFERENCES files(path), result BLOB NOT NULL);
 """
 # Atom types a call can lead to; a script entry point has no callable name.
 _NOT_CALLABLE = ("script", "section", "preamble", "statement")
@@ -117,41 +118,6 @@ _NOT_CALLABLE = ("script", "section", "preamble", "statement")
 
 class SnapshotError(RuntimeError):
     """The snapshot could not be built or read; the message is for the user."""
-
-
-@dataclass
-class Atom:
-    kind: str
-    type: str
-    name: str
-    qualname: str
-    start_line: int
-    end_line: int
-    signature: str | None = None
-    missing: list[str] = field(default_factory=list)
-    details: dict = field(default_factory=dict)
-    implementation: int | None = None  # index of that atom in the same file
-    words: Counter | None = None  # weighed, for finding it by intent
-
-
-@dataclass
-class FileRecord:
-    path: str
-    blob: str
-    size: int | None
-    language: str | None = None
-    status: str = "ok"
-    reason: str | None = None
-    detail: str | None = None
-    atoms: list[Atom] = field(default_factory=list)
-    # (index into atoms or None, called name or None, line)
-    calls: list[tuple[int | None, str | None, int]] = field(default_factory=list)
-    imports: list[tuple[str, str | None, int]] = field(default_factory=list)
-    module: Module | None = None  # for linking uses across files
-    content: bytes | None = None  # compressed text, if the file was read
-
-    def mark(self, status: str, reason: str, detail: str | None = None) -> None:
-        self.status, self.reason, self.detail = status, reason, detail
 
 
 # --- reading a commit -------------------------------------------------
@@ -436,16 +402,24 @@ def _document_atoms(record: FileRecord, text: str) -> None:
             section["start_line"], section["end_line"], missing=missing))
 
 
-def _read_atoms(record: FileRecord, raw: bytes, kept: dict[str, str]) -> None:
+def _is_copy(record: FileRecord, originals: dict[str, str]) -> bool:
+    if record.digest is None:
+        return False
+    original = originals.setdefault(record.digest, record.path)
+    if original == record.path:
+        return False
+    record.mark("ignored", "duplicate", original)
+    return True
+
+
+def _read_atoms(record: FileRecord, raw: bytes, originals: dict[str, str]) -> None:
     if b"\x00" in raw[:8192]:
         record.mark("ignored", "binary")
         return
     text, decoded = decode_text(raw)
     if len(text) >= DEDUP_MIN_CHARS:
-        original = kept.setdefault(
-            hashlib.sha256(text.encode("utf-8")).hexdigest(), record.path)
-        if original != record.path:
-            record.mark("ignored", "duplicate", original)
+        record.digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if _is_copy(record, originals):
             return
     record.content = zlib.compress(text.encode("utf-8", "surrogatepass"))
     if record.language == "markdown":
@@ -456,36 +430,46 @@ def _read_atoms(record: FileRecord, raw: bytes, kept: dict[str, str]) -> None:
         _tree_sitter_atoms(record, text)
     if not decoded and record.status == "ok":
         record.mark("error", "undecodable")
+    if record.reason != "too-complex":  # may fit another time
+        record.kept = dump(record)
 
 
-def scan_commit(repo: str, commit: str, languages: Iterable[str] = ()) -> list[FileRecord]:
-    """Every file of the commit, with its atoms or the reason it has none."""
+def _reuse(record: FileRecord, content: bytes, kept: bytes, originals: dict[str, str]) -> None:
+    load(record, kept)
+    if _is_copy(record, originals):
+        record.atoms, record.calls, record.imports, record.module = [], [], [], None
+        record.kept = None
+    else:
+        record.content = content
+
+
+def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
+                previous: dict[tuple[str, str], tuple[bytes, bytes]] | None = None,
+                ) -> tuple[list[FileRecord], dict[str, int]]:
+    """Every file of the commit, with its atoms or the reason it has none;
+    then how many were ``read``, and ``reused`` from ``_previous``."""
     enabled = {"python", "markdown", *languages}
     records = []
     for mode, record in _list_files(repo, commit):
         _screen(mode, record, enabled)
         records.append(record)
-    kept: dict[str, str] = {}
+    originals: dict[str, str] = {}
+    counts = {"read": 0, "reused": 0}
     with closing(_Blobs(repo)) as blobs:
         # Best path first, so that of identical files that one is kept.
         for record in sorted(records, key=lambda r: _path_rank(r.path)):
-            if record.status == "ok":
-                _read_atoms(record, blobs.read(record.blob), kept)
-    return sorted(records, key=lambda r: r.path)
+            if record.status != "ok":
+                continue
+            if found := (previous or {}).get((record.path, record.blob)):
+                _reuse(record, *found, originals)
+                counts["reused"] += 1
+            else:
+                _read_atoms(record, blobs.read(record.blob), originals)
+                counts["read"] += 1
+    return sorted(records, key=lambda r: r.path), counts
 
 
 # --- storing ----------------------------------------------------------
-
-def _parser_versions(languages: Iterable[str]) -> dict[str, str]:
-    versions = {"reqkb": __version__, "python-ast": platform.python_version()}
-    for package in ["tree-sitter", *(f"tree-sitter-{name}" for name in languages)]:
-        if languages:
-            try:
-                versions[package] = metadata.version(package)
-            except metadata.PackageNotFoundError:
-                versions[package] = "unknown"
-    return versions
-
 
 def _is_locked(exc: sqlite3.Error) -> bool:
     return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc)
@@ -525,8 +509,23 @@ def _atom_id(kind: str, path: str, qualname: str, occurrence: int) -> str:
     return f"{kind}:{path}::{qualname}{suffix}"
 
 
+def _previous(connection: sqlite3.Connection, current: dict[str, str],
+              ) -> dict[tuple[str, str], tuple[bytes, bytes]]:
+    """(path, blob) -> (content, kept result) of the files the index holds
+    that the ``current`` readers would read the same way."""
+    if not connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
+        return {}
+    info = {key: json.loads(value) for key, value in connection.execute("SELECT * FROM meta")}
+    if info.get("format") != FORMAT_VERSION:
+        return {}
+    same = [name for name, reader in info["readers"].items() if current.get(name) == reader]
+    return {(path, blob): (content, result) for path, blob, content, result in connection.execute(
+        "SELECT path, blob, content, result FROM files JOIN kept USING (path) "
+        f"WHERE language IN ({', '.join('?' * len(same))})", same)}
+
+
 def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]) -> None:
-    for table in ("words", "results", "reports", "links", "calls", "imports", "atoms",
+    for table in ("kept", "words", "results", "reports", "links", "calls", "imports", "atoms",
                   "files", "meta"):
         connection.execute(f"DROP TABLE IF EXISTS {table}")
     for statement in _SCHEMA.split(";\n"):
@@ -538,6 +537,8 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
         (r.path, r.blob, r.size, r.language, r.status, r.reason, r.detail, r.content)
         for r in records])
+    connection.executemany("INSERT INTO kept VALUES (?, ?)", [
+        (r.path, r.kept) for r in records if r.kept is not None])
 
     by_path = {record.path: record for record in records}
     links, explained = link_uses(
@@ -608,8 +609,14 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
 
 
 def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
-                   languages: Iterable[str] = (), repo_name: str = "") -> None:
-    """Index one commit into ``db_path``, replacing what it held."""
+                   languages: Iterable[str] = (), repo_name: str = "",
+                   reuse: bool = True) -> dict[str, int]:
+    """Index one commit into ``db_path``, replacing what it held.
+
+    Files the index already holds unchanged are not read again, unless
+    ``reuse`` is off; the outcome is the same. Returns how many files
+    were ``read`` and ``reused``.
+    """
     languages = sorted(set(languages))
     for name in languages:
         load_language(name)
@@ -617,20 +624,25 @@ def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
     root = _git(repo, "rev-parse", "--show-prefix").decode("utf-8", "replace").strip()
     connection = _connect(db_path)
     try:
-        records = scan_commit(repo, sha, languages)
+        current = readers(languages)
+        records, counts = scan_commit(
+            repo, sha, languages, _previous(connection, current) if reuse else None)
         info = {
             "format": FORMAT_VERSION,
             "repo": repo_name,
             "commit": sha,
             "root": root or ".",
             "languages": ["markdown", "python", *languages],
-            "parsers": _parser_versions(languages),
+            "parsers": {"reqkb": __version__, "python-ast": platform.python_version(),
+                        **parser_versions(languages)},
+            "readers": current,
             "partial_kinds": PARTIAL_KINDS,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         connection.execute("BEGIN IMMEDIATE")
         _write(connection, info, records)
         connection.execute("COMMIT")
+        return counts
     except sqlite3.OperationalError as exc:
         if _is_locked(exc):
             raise _locked(db_path) from exc
