@@ -23,6 +23,16 @@ class PickTest(unittest.TestCase):
         self.assertIsNone(e2e_cases.CLOSES.search("Refs #12"))
 
 
+class CompareTest(unittest.TestCase):
+    def test_only_a_real_failure_before_the_fix_counts(self):
+        before = {"bug": "failed", "skip": "skipped", "same": "passed", "env": "failed"}
+        after = {"bug": "passed", "skip": "passed", "uncollected": "passed",
+                 "same": "passed", "env": "failed"}
+        self.assertEqual(e2e_cases.compare(before, after),
+                         {"fail_to_pass": ["bug"], "pass_to_pass": 1,
+                          "still_failing": ["env"]})
+
+
 class StoredCasesTest(unittest.TestCase):
     def test_every_case_can_be_judged(self):
         cases = json.loads(e2e_cases.CASES_PATH.read_text(encoding="utf-8"))["cases"]

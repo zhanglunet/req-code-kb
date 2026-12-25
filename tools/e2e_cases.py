@@ -145,10 +145,14 @@ def check(case: dict, cache: Path) -> dict:
         if not report.exists():
             return {**case, "error": (done.stdout + done.stderr)[-600:]}
         runs[state] = outcomes(report)
-    before, after = runs["before"], runs["after"]
+    return {**case, **compare(runs["before"], runs["after"])}
+
+
+def compare(before: dict[str, str], after: dict[str, str]) -> dict:
+    """What the fix changed. A test that was skipped or never collected
+    before the fix did not show the bug, so it is not `fail_to_pass`."""
     passed = {t for t, s in after.items() if s == "passed"}
-    return {**case,
-            "fail_to_pass": sorted(t for t in passed if before.get(t) != "passed"),
+    return {"fail_to_pass": sorted(t for t in passed if before.get(t) == "failed"),
             "pass_to_pass": sum(before.get(t) == "passed" for t in passed),
             "still_failing": sorted(t for t, s in after.items() if s == "failed")}
 
@@ -176,6 +180,9 @@ def main() -> int:
     else:
         cases = json.loads(args.cases.read_text(encoding="utf-8"))["cases"]
         cases = [c for c in cases if not args.issue or c["issue"] in args.issue]
+        # Cases share a clone per repository, so make the clones before the workers start.
+        for name in sorted({c["repo"] for c in cases}):
+            clone(name, args.cache)
         with ThreadPoolExecutor(args.jobs) as pool:
             for case in pool.map(lambda c: check(c, args.cache), cases):
                 result.append(case)
