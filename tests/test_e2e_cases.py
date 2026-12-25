@@ -1,0 +1,40 @@
+"""The end-to-end cases: the selection rule and the stored list agree."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import e2e_cases  # noqa: E402
+
+
+class PickTest(unittest.TestCase):
+    def test_takes_the_middle_of_each_part(self):
+        self.assertEqual(e2e_cases.pick(list(range(9)), 3), [1, 4, 7])
+        self.assertEqual(e2e_cases.pick(list(range(11)), 3), [1, 4, 8])
+        self.assertEqual(e2e_cases.pick(["only"], 1), [0])
+
+    def test_reads_the_closed_issue_not_a_reference(self):
+        self.assertEqual(e2e_cases.CLOSES.search("Closes #12")[1], "12")
+        self.assertEqual(e2e_cases.CLOSES.search("fixes: a/b#3")[1], "3")
+        self.assertIsNone(e2e_cases.CLOSES.search("Refs #12"))
+
+
+class StoredCasesTest(unittest.TestCase):
+    def test_every_case_can_be_judged(self):
+        cases = json.loads(e2e_cases.CASES_PATH.read_text(encoding="utf-8"))["cases"]
+        counts = {name: sum(c["repo"] == name for c in cases) for name in e2e_cases.REPOS}
+        self.assertEqual(counts, e2e_cases.REPOS)
+        for case in cases:
+            with self.subTest(case["issue"]):
+                self.assertTrue(case["fail_to_pass"])
+                self.assertTrue(case["pass_to_pass"])
+                self.assertFalse(set(case["fail_to_pass"]) & set(case["still_failing"]))
+                self.assertGreaterEqual(case["date"], e2e_cases.SINCE)
+
+
+if __name__ == "__main__":
+    unittest.main()
