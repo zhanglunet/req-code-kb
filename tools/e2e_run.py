@@ -191,10 +191,14 @@ def judge_run(run: dict, case: dict, work: Path, cache: Path) -> dict:
                                           check=True, capture_output=True).stdout)
     report = work / "private" / f"{run['run']}.xml"
     report.unlink(missing_ok=True)
-    subprocess.run([str(repo / ".venv/bin/python"), "-m", "pytest", "-q",
-                    *(["-n", "2"] if case["repo"] == "pydata/xarray" else []),
-                    "-p", "no:cacheprovider", f"--junitxml={report}", *test_targets(case)],
-                   cwd=repo, env=environment(repo), capture_output=True, timeout=900)
+    timed_out = False
+    try:
+        subprocess.run([str(repo / ".venv/bin/python"), "-m", "pytest", "-q",
+                        *(["-n", "2"] if case["repo"] == "pydata/xarray" else []),
+                        "-p", "no:cacheprovider", f"--junitxml={report}", *test_targets(case)],
+                       cwd=repo, env=environment(repo), capture_output=True, timeout=900)
+    except subprocess.TimeoutExpired:  # a change that hangs the tests did not solve the case
+        timed_out = True
     result = outcomes(report) if report.exists() else {}
     tree = cache / "trees" / f"{case['repo'].split('/')[1]}-{case['issue']}" / ".venv"
     before, after = outcomes(tree / "before.xml"), outcomes(tree / "after.xml")
@@ -202,7 +206,8 @@ def judge_run(run: dict, case: dict, work: Path, cache: Path) -> dict:
     failed = [t for t in case["fail_to_pass"] if result.get(t) != "passed"]
     broken = [t for t in kept if result.get(t) != "passed"]
     return {**run, "solved": not failed and not broken, "failed": failed, "broken": broken,
-            "changed": changed, "right_file": bool(set(changed) & set(case["source"]))}
+            "changed": changed, "timed_out": timed_out,
+            "right_file": bool(set(changed) & set(case["source"]))}
 
 
 def main() -> int:
