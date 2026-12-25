@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e2e_cases import CASES_PATH, INSTALL, TEST, clone, git, outcomes, test_targets  # noqa: E402
+from e2e_cases import CASES_PATH, TEST, clone, git, install, outcomes, test_targets  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = Path(__file__).with_name("e2e_requirements")
@@ -101,11 +101,7 @@ def prepare_run(run: dict, case: dict, work: Path, cache: Path) -> None:
         (home / "knowledge.md").write_bytes(page(case, work, cache).read_bytes())
     extra = PAGE_LINE.format(home=home) if run["group"] == "page" else ""
     (home / "task.md").write_text(TASK.format(home=home, page=extra), encoding="utf-8")
-    env = environment(repo)
-    subprocess.run(["uv", "venv", "-q", "--python", "3.13", str(repo / ".venv")],
-                   check=True, env=env)
-    subprocess.run(["uv", "pip", "install", "-q", *INSTALL[case["repo"]]],
-                   check=True, cwd=repo, env=env)
+    install(repo, case["repo"], environment(repo))
     with open(repo / ".gitignore", "a", encoding="utf-8") as ignore:
         ignore.write("\n/.venv/\n*.egg-info/\n")
     for command in (["init", "-q"], ["add", "-A"],

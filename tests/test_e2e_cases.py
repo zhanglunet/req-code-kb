@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -45,6 +46,25 @@ class RunTest(unittest.TestCase):
             patch.write_text("", encoding="utf-8")
             e2e_run.restore(repo, patch)
             self.assertEqual((repo / "a.py").read_text(encoding="utf-8"), "old\n")
+
+
+class InstallTest(unittest.TestCase):
+    def test_a_failed_installation_is_tried_again(self):
+        with tempfile.TemporaryDirectory() as home:
+            tree, calls = Path(home), []
+
+            def run(command, **_):
+                calls.append(command[1])
+                (tree / ".venv").mkdir(exist_ok=True)
+                if calls == ["venv", "pip"]:
+                    raise OSError("network")
+
+            with mock.patch.object(e2e_cases.subprocess, "run", run):
+                with self.assertRaises(OSError):
+                    e2e_cases.install(tree, "pytest-dev/pytest", {})
+                for _ in range(2):  # the second call finds it ready
+                    e2e_cases.install(tree, "pytest-dev/pytest", {})
+            self.assertEqual(calls, ["venv", "pip", "venv", "pip"])
 
 
 class CompareTest(unittest.TestCase):

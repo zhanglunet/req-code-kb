@@ -112,6 +112,17 @@ def test_targets(case: dict) -> list[str]:
     return targets
 
 
+def install(tree: Path, name: str, env: dict[str, str]) -> None:
+    """Make the environment, or make it again if the last attempt stopped halfway."""
+    ready = tree / ".venv" / "ready"
+    if ready.exists():
+        return
+    subprocess.run(["uv", "venv", "-q", "--clear", "--python", "3.13", str(tree / ".venv")],
+                   check=True, env=env)
+    subprocess.run(["uv", "pip", "install", "-q", *INSTALL[name]], check=True, cwd=tree, env=env)
+    ready.touch()
+
+
 def check(case: dict, cache: Path) -> dict:
     repo = clone(case["repo"], cache)
     tree = cache / "trees" / f"{case['repo'].split('/')[1]}-{case['issue']}"
@@ -121,11 +132,7 @@ def check(case: dict, cache: Path) -> dict:
            "SETUPTOOLS_SCM_PRETEND_VERSION": case.get("version", "9999.0")}
     for name in ("PYTHONPATH", "PYTEST_ADDOPTS"):
         env.pop(name, None)
-    if not (tree / ".venv").exists():
-        subprocess.run(["uv", "venv", "-q", "--python", "3.13", str(tree / ".venv")],
-                       check=True, env=env)
-        subprocess.run(["uv", "pip", "install", "-q", *INSTALL[case["repo"]]],
-                       check=True, cwd=tree, env=env)
+    install(tree, case["repo"], env)
     changed = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=AM",
                   case["base"], case["fix"]).split()
     removed = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=D",
