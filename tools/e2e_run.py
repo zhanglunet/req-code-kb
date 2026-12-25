@@ -205,7 +205,7 @@ def judge_run(run: dict, case: dict, work: Path, cache: Path) -> dict:
     kept = [t for t, s in after.items() if s == "passed" and before.get(t) == "passed"]
     failed = [t for t in case["fail_to_pass"] if result.get(t) != "passed"]
     broken = [t for t in kept if result.get(t) != "passed"]
-    return {**run, "solved": not failed and not broken, "failed": failed, "broken": broken,
+    return {**run, "solved": not (failed or broken or timed_out), "failed": failed, "broken": broken,
             "changed": changed, "timed_out": timed_out,
             "right_file": bool(set(changed) & set(case["source"]))}
 
