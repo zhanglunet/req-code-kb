@@ -16,7 +16,8 @@ fix's test files over the result and calls a run solved when every
 the real fix fails. Run ids starting with `null` (nothing changed) and
 `gold` (the real fix) check the judge itself.
 
-Run `e2e_cases.py check` first, with the same --cache.
+Run `e2e_cases.py check` first, with the same --cache. The second round uses
+--cases tools/e2e_cases_hard.json --requirements tools/e2e_requirements_hard.
 """
 
 from __future__ import annotations

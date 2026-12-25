@@ -93,6 +93,17 @@ class StoredCasesTest(unittest.TestCase):
                 self.assertFalse(set(case["fail_to_pass"]) & set(case["still_failing"]))
                 self.assertGreaterEqual(case["date"], e2e_cases.SINCE)
 
+    def test_the_second_round_is_complete(self):
+        cases = json.loads((ROOT / "tools/e2e_cases_hard.json").read_text(encoding="utf-8"))["cases"]
+        results = json.loads((ROOT / "tools/e2e_results_hard.json").read_text(encoding="utf-8"))
+        for case in cases:
+            self.assertGreaterEqual(len(case["source"]), 3)
+            self.assertFalse(set(case["fail_to_pass"]) & set(case.get("left_out", [])))
+            text = ROOT / f"tools/e2e_requirements_hard/{case['issue']}.md"
+            self.assertTrue(text.read_text(encoding="utf-8").startswith("# "))
+        self.assertEqual(sorted((r["issue"], r["group"]) for r in results),
+                         sorted((c["issue"], g) for c in cases for g in e2e_run.GROUPS))
+
 
 if __name__ == "__main__":
     unittest.main()
