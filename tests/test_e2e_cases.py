@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import e2e_cases  # noqa: E402
+import e2e_run  # noqa: E402
 
 
 class PickTest(unittest.TestCase):
@@ -21,6 +23,28 @@ class PickTest(unittest.TestCase):
         self.assertEqual(e2e_cases.CLOSES.search("Closes #12")[1], "12")
         self.assertEqual(e2e_cases.CLOSES.search("fixes: a/b#3")[1], "3")
         self.assertIsNone(e2e_cases.CLOSES.search("Refs #12"))
+
+
+class RunTest(unittest.TestCase):
+    def test_a_run_can_be_judged_again(self):
+        with tempfile.TemporaryDirectory() as home:
+            repo, patch = Path(home) / "repo", Path(home) / "run.patch"
+            repo.mkdir()
+            (repo / "a.py").write_text("old\n", encoding="utf-8")
+            for command in (["init", "-q"], ["add", "-A"],
+                            ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                             "commit", "-q", "-m", "base"]):
+                e2e_cases.git(repo, *command)
+            (repo / "a.py").write_text("fixed\n", encoding="utf-8")
+            patch.write_text(e2e_cases.git(repo, "diff"), encoding="utf-8")
+            for _ in range(2):  # judging adds the fix's tests; that must not stay
+                (repo / "test_a.py").write_text("", encoding="utf-8")
+                e2e_run.restore(repo, patch)
+                self.assertEqual((repo / "a.py").read_text(encoding="utf-8"), "fixed\n")
+                self.assertFalse((repo / "test_a.py").exists())
+            patch.write_text("", encoding="utf-8")
+            e2e_run.restore(repo, patch)
+            self.assertEqual((repo / "a.py").read_text(encoding="utf-8"), "old\n")
 
 
 class CompareTest(unittest.TestCase):

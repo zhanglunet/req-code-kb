@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -64,6 +65,8 @@ def environment(repo: Path) -> dict[str, str]:
 
 
 def export(source: Path, commit: str, dest: Path) -> None:
+    if dest.exists():  # left by an earlier attempt that did not finish
+        shutil.rmtree(dest)
     dest.mkdir(parents=True)
     archive = subprocess.Popen(["git", "-C", str(source), "archive", commit],
                                stdout=subprocess.PIPE)
@@ -138,17 +141,28 @@ def prepare(cases: list[dict], work: Path, cache: Path, repeats: int, jobs: int)
         list(pool.map(lambda r: prepare_run(r, by_issue[r["issue"]], work, cache), runs))
 
 
+def restore(repo: Path, patch: Path) -> None:
+    """Put back the change a run made, without what judging it did to the tests."""
+    git(repo, "reset", "-q", "--hard", "HEAD")
+    git(repo, "clean", "-fdq")
+    if patch.stat().st_size:
+        git(repo, "apply", "--index", "--whitespace=nowarn", str(patch))
+
+
 def judge_run(run: dict, case: dict, work: Path, cache: Path) -> dict:
     repo, source = work / run["run"] / "repo", clone(case["repo"], cache)
     base, fix = case["base"], case["fix"]
-    if run["group"] == "gold":
+    saved = work / "private" / f"{run['run']}.patch"
+    if saved.exists():
+        restore(repo, saved)
+    elif run["group"] == "gold":
         patch = git(source, "diff", "--binary", base, fix)
         subprocess.run(["git", "-C", str(repo), "apply", "--whitespace=nowarn"],
                        input=patch, text=True, check=True)
     git(repo, "add", "-A")
     changed = git(repo, "diff", "--cached", "--name-only", "HEAD").split()
-    (work / "private" / f"{run['run']}.patch").write_text(
-        git(repo, "diff", "--cached", "--binary", "HEAD"), encoding="utf-8")
+    if not saved.exists():
+        saved.write_text(git(repo, "diff", "--cached", "--binary", "HEAD"), encoding="utf-8")
     # The fix's tests replace whatever the run did to existing test files.
     tracked = [p for p in git(repo, "ls-tree", "-r", "--name-only", "HEAD").split("\n")
                if TEST.search(p) and p in changed]
