@@ -75,7 +75,7 @@ def export(source: Path, commit: str, dest: Path) -> None:
         raise SystemExit(f"git archive {commit} failed")
 
 
-def page(case: dict, work: Path, cache: Path) -> Path:
+def page(case: dict, work: Path, cache: Path, requirements: Path) -> Path:
     """The knowledge page of a case, built from the source before the fix."""
     private = work / "private"
     kb = private / "kb" / str(case["issue"])
@@ -84,21 +84,21 @@ def page(case: dict, work: Path, cache: Path) -> Path:
         source = private / "source" / str(case["issue"])
         export(clone(case["repo"], cache), case["base"], source)
         subprocess.run([sys.executable, "-W", "ignore", "-m", "reqkb", "build", "--repo", str(source),
-                        "--req", str(REQUIREMENTS / f"{case['issue']}.md"),
+                        "--req", str(requirements / f"{case['issue']}.md"),
                         "--kb", str(kb), "--yes"], cwd=ROOT, check=True, capture_output=True)
     return result
 
 
-def prepare_run(run: dict, case: dict, work: Path, cache: Path) -> None:
+def prepare_run(run: dict, case: dict, work: Path, cache: Path, requirements: Path) -> None:
     home = work / run["run"]
     repo = home / "repo"
     if (home / "ready").exists():
         return
     export(clone(case["repo"], cache), case["base"], repo)
-    requirement = (REQUIREMENTS / f"{case['issue']}.md").read_text(encoding="utf-8")
+    requirement = (requirements / f"{case['issue']}.md").read_text(encoding="utf-8")
     (home / "requirement.md").write_text(requirement, encoding="utf-8")
     if run["group"] == "page":
-        (home / "knowledge.md").write_bytes(page(case, work, cache).read_bytes())
+        (home / "knowledge.md").write_bytes(page(case, work, cache, requirements).read_bytes())
     extra = PAGE_LINE.format(home=home) if run["group"] == "page" else ""
     (home / "task.md").write_text(TASK.format(home=home, page=extra), encoding="utf-8")
     install(repo, case["repo"], environment(repo))
@@ -108,33 +108,46 @@ def prepare_run(run: dict, case: dict, work: Path, cache: Path) -> None:
                     ["-c", "user.name=base", "-c", "user.email=base@example.invalid",
                      "commit", "-q", "-m", "base"]):
         git(repo, *command)
+    if case["repo"] == "sympy/sympy":  # it takes its version from the last tag
+        tag = git(clone(case["repo"], cache), "describe", "--tags", "--abbrev=0",
+                  "--match", "sympy-*", case["base"]).strip()
+        git(repo, "tag", tag)
+    # Black keeps its parser tables in the user's cache directory, one set per version. All
+    # runs have the same version, so without this one run would read the tables of another.
+    site = next((repo / ".venv" / "lib").glob("python*/site-packages"))
+    (site / "e2e_cache.pth").write_text(
+        f"import os; os.environ.setdefault('BLACK_CACHE_DIR', {str(home / 'cache')!r})\n",
+        encoding="utf-8")
     (home / "ready").touch()
 
 
-def prepare(cases: list[dict], work: Path, cache: Path, repeats: int, jobs: int) -> None:
+def prepare(cases: list[dict], work: Path, cache: Path, requirements: Path,
+            groups: tuple[str, ...], repeats: int, jobs: int) -> None:
     listing = work / "private" / "runs.json"
     listing.parent.mkdir(parents=True, exist_ok=True)
     if listing.exists():
         runs = json.loads(listing.read_text(encoding="utf-8"))
     else:
         plan = [(c["issue"], group, n) for n in range(1, repeats + 1)
-                for c in cases for group in GROUPS]
+                for c in cases for group in groups]
         random.Random(20261225).shuffle(plan)
         runs = [{"run": f"r{i:02}", "issue": issue, "group": group, "repeat": n}
                 for i, (issue, group, n) in enumerate(plan, 1)]
         # Pilot runs do not count towards the result.
         runs += [{"run": f"p{i}", "issue": issue, "group": group, "repeat": 0}
                  for i, (issue, group) in enumerate(
-                     ((c["issue"], g) for c in (cases[0], cases[-1]) for g in GROUPS), 1)]
+                     ((c["issue"], g) for c in (cases[0], cases[-1]) for g in groups), 1)]
         runs += [{"run": f"{kind}-{c['issue']}", "issue": c["issue"], "group": kind, "repeat": 0}
                  for c in cases for kind in ("null", "gold")]
         listing.write_text(json.dumps(runs, indent=1) + "\n", encoding="utf-8")
     by_issue = {c["issue"]: c for c in cases}
     for case in cases:
         clone(case["repo"], cache)
-        page(case, work, cache)
+        if "page" in groups:
+            page(case, work, cache, requirements)
     with ThreadPoolExecutor(jobs) as pool:
-        list(pool.map(lambda r: prepare_run(r, by_issue[r["issue"]], work, cache), runs))
+        list(pool.map(lambda r: prepare_run(r, by_issue[r["issue"]], work, cache,
+                                             requirements), runs))
 
 
 def restore(repo: Path, patch: Path) -> None:
@@ -197,14 +210,19 @@ def main() -> int:
     parser.add_argument("action", choices=["prepare", "judge"])
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "reqkb-e2e")
+    parser.add_argument("--cases", type=Path, default=CASES_PATH)
+    parser.add_argument("--requirements", type=Path, default=REQUIREMENTS)
+    parser.add_argument("--group", action="append", choices=GROUPS,
+                        help="prepare only these groups")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--run", action="append", default=[], help="judge only these")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
     work, cache = args.work.resolve(), args.cache.resolve()
-    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    cases = json.loads(args.cases.read_text(encoding="utf-8"))["cases"]
     if args.action == "prepare":
-        prepare(cases, work, cache, args.repeats, args.jobs)
+        prepare(cases, work, cache, args.requirements.resolve(), tuple(args.group or GROUPS),
+                args.repeats, args.jobs)
         return 0
     by_issue = {c["issue"]: c for c in cases}
     runs = json.loads((work / "private/runs.json").read_text(encoding="utf-8"))

@@ -48,6 +48,16 @@ INSTALL = {
     "pytest-dev/pytest": ["-e", ".[dev]", "pytest-xdist"],
     "sphinx-doc/sphinx": ["-e", ".", "pytest", "pytest-xdist", "defusedxml",
                           "cython", "setuptools", "typing_extensions"],
+    # The second round takes its cases from more repositories.
+    "sympy/sympy": ["-e", ".", "pytest", "pytest-xdist", "hypothesis", "numpy"],
+    "psf/black": ["-e", ".[d,jupyter,colorama]", "pytest", "pytest-xdist"],
+    "scrapy/scrapy": ["-e", ".", "pytest", "pytest-xdist", "pytest-twisted", "pyftpdlib", "pytest-timeout", "pytest-rerunfailures", "psutil",
+                      "sybil", "pexpect", "attrs", "botocore", "uvloop"],
+    "sqlalchemy/sqlalchemy": ["-e", ".[asyncio]", "pytest", "pytest-xdist"],
+    "conan-io/conan": ["-e", ".", "-r", "conans/requirements_dev.txt",
+                       "-r", "conans/requirements_server.txt"],
+    "tox-dev/tox": ["-e", ".", "--group", "test", "pytest-xdist"],
+    "pylint-dev/astroid": ["-e", ".", "--group", "test", "pytest-xdist"],
 }
 CLOSES = re.compile(r"(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?):?\s+[\w./-]*#(\d+)", re.I)
 TEST = re.compile(r"(^|/)tests?(/|_)|(^|/)testing/|(^|/)test_|(^|/)conftest\.py$")
@@ -109,6 +119,8 @@ def test_targets(case: dict) -> list[str]:
                if Path(p).name.startswith("test_") or p.startswith("testing/python/")]
     if any(p.startswith("tests/functional/") for p in case["tests"]):
         targets.append("tests/test_functional.py")
+    if any(p.startswith("tests/data/cases/") for p in case["tests"]):  # black
+        targets.append("tests/test_format.py")
     return targets
 
 
