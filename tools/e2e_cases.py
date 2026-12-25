@@ -167,6 +167,8 @@ def main() -> int:
     parser.add_argument("--json", type=Path, help="write the result here")
     parser.add_argument("--jobs", type=int, default=3)
     args = parser.parse_args()
+    # Subprocesses run in other directories, so a relative path would move.
+    args.cache = args.cache.resolve()
     args.cache.mkdir(parents=True, exist_ok=True)
     result = []
     if args.action == "pick":
