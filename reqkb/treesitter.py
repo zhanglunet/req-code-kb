@@ -45,6 +45,10 @@ class SqlTable:
     constraints: str  # table constraints as written
     complete: bool  # whether the columns could all be read
 
+    def signature(self, qualname: str) -> str | None:
+        columns = ", ".join(column["name"] for column in self.columns)
+        return f"{qualname}({columns})" if self.complete else None
+
 
 @dataclass
 class ParsedCode:

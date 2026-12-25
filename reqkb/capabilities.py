@@ -33,12 +33,27 @@ def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT,
     words = list(dict.fromkeys(tokenize(question)))
     if not words:
         raise SnapshotError("问题里没有可以用来查找的词。")
-    count, mean = snapshot.word_stats()
+    ranked, matched, unknown = rank(snapshot, question)
+    verifier = Verifier(snapshot, reviews)
+    return {
+        "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
+        "question": question, "words": words, "unknown": unknown, "total": len(ranked),
+        "found": [_describe(snapshot, verifier, numbers[:_MEMBERS], matched[numbers[0]])
+                  for _, numbers in ranked[:limit]],
+    }
+
+
+def rank(index, question: str) -> tuple[
+        list[tuple[tuple[str, str], list[int]]], dict[int, list[str]], list[str]]:
+    """Capabilities, best first: (path, name) and the numbers of their
+    fitting parts, best first; the words each number matched; and the
+    words found nowhere. ``index`` is a Snapshot, or ``topic.Words``."""
+    count, mean = index.word_stats()
     scores: dict[int, float] = {}
     matched: dict[int, list[str]] = {}
     unknown = []
-    for word in words:
-        entries = snapshot.word_entries(word)
+    for word in dict.fromkeys(tokenize(question)):
+        entries = index.word_entries(word)
         if not entries:
             unknown.append(word)
             continue
@@ -48,7 +63,7 @@ def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT,
             scores[number] = scores.get(number, 0.0) \
                 + rarity * weight * (_K1 + 1) / (weight + penalty)
             matched.setdefault(number, []).append(word)
-    places = snapshot.places(scores)
+    places = index.places(scores)
     named = _identifiers(question)
     groups: dict[tuple[str, str], list[tuple[float, int]]] = {}
     for number, (path, qualname, kind) in places.items():
@@ -58,14 +73,9 @@ def search(snapshot: Snapshot, question: str, *, limit: int = DEFAULT_LIMIT,
         # What precedes the dot is a schema for a table, not its whole.
         whole = qualname if kind == INTERFACE else qualname.partition(".")[0]
         groups.setdefault((path, whole), []).append((-score, number))
-    verifier = Verifier(snapshot, reviews)
     ranked = sorted((sorted(members), key) for key, members in groups.items())
-    return {
-        "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
-        "question": question, "words": words, "unknown": unknown, "total": len(ranked),
-        "found": [_describe(snapshot, verifier, [number for _, number in members[:_MEMBERS]],
-                            matched[members[0][1]]) for members, _ in ranked[:limit]],
-    }
+    return ([(key, [number for _, number in members]) for members, key in ranked],
+            matched, unknown)
 
 
 def _identifiers(question: str) -> set[str]:

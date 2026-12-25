@@ -51,6 +51,10 @@ _FILE_NAME_SCORE = 5.0
 # text is about drops out. Seeds named in inline code are deliberate
 # and stay uncapped (docs/blind-benchmark.md).
 _FENCED_SEED_CAP = 10.0
+# Files found by the title alone, and the places they are given: the two
+# best by score stay, then the two kinds alternate.
+_TITLE_FILES = 3
+_TITLE_PLACES = (2, 4, 6)
 
 
 def split_markdown_sections(lines: list[str]) -> list[dict]:
@@ -406,6 +410,8 @@ class Context:
         # Neighbour file -> qualname of the symbol whose edge first
         # reached it (provenance for the JSONL manifest, issue #27).
         self.via: dict[str, str] = {}
+        # Files that only the title led to.
+        self.by_title: set[str] = set()
         self.level = "full"
         # Impact analysis: seed file -> top callers of its seed symbols
         # ("caller_path:caller_symbol"), i.e. what breaks if you touch it.
@@ -471,6 +477,8 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     level picks the depth: full goes 2 hops, lite 1 hop, vibe seeds only.
     budget_tokens overrides the level's budget when given explicitly.
     """
+    from .topic import nearest, title_of  # needs this module itself
+
     if level not in LEVELS:
         raise ValueError(f"unknown level {level!r} (full/lite/vibe)")
     cfg = LEVELS[level]
@@ -565,6 +573,13 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         ctx.hops.update(two_hop)
         ctx.via.update({p: two_via[p] for p in two_hop if p in two_via})
 
+    # Like the TF-IDF hits, "probably relevant" files are not for vibe.
+    title_symbols: dict[str, list[str]] = {}
+    if level != "vibe" and (title := title_of(req_id, req_text)):
+        title_symbols = nearest(files, title, _TITLE_FILES)
+        ctx.by_title = title_symbols.keys() - ctx.hops.keys()
+        ctx.hops.update(dict.fromkeys(ctx.by_title, 0))
+
     # Rank every candidate file by retrieval score, then cut by budget.
     # Fragments are the file's seed / neighbour symbols, not whole files:
     # a whole testing.py alone would eat the budget. Per file we keep
@@ -656,6 +671,12 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     candidates.sort(
         key=lambda p: (-(scores.get(p, 0.0) + _walk_bonus(p)), p),
     )
+    # Scores of the two rankings do not compare, so go by place. Only
+    # upwards: a file that ranks higher anyway stays there.
+    for path, place in zip([p for p in title_symbols if p in candidates], _TITLE_PLACES):
+        if candidates.index(path) > place:
+            candidates.remove(path)
+            candidates.insert(place, path)
     # Translated copies of the same document (README.md / README_CN.md /
     # README_DE.md / ...) say the same thing in different languages and
     # each scores as high as the original; without dedup they crowd the
@@ -689,7 +710,8 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         if ctx.total_tokens >= budget:
             break
         info = files[path]
-        wanted = {q for q in info.symbols if (path, q) in near_seeds}
+        titled = title_symbols.get(path, ())
+        wanted = {q for q in info.symbols if (path, q) in near_seeds or q in titled}
         statement_scores: dict[str, int] = {}
         if info.language == "sql":
             # Statements such as SELECT have synthetic names. Include
@@ -716,7 +738,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         ranked_syms = sorted(
             wanted,
             key=lambda q: (
-                0 if (path, q) in seed_nodes else 1,
+                0 if (path, q) in seed_nodes or q in titled else 1,
                 -statement_scores.get(q, 0),
                 -round(rank.get((path, q), 0.0), 9),
                 q,

@@ -181,7 +181,8 @@ def cmd_build(args) -> int:
         print(f"仓库共 {len(files)} 个文件；最小上下文 {len(ctx.files)} 个文件，"
               f"约 {ctx.total_tokens} tokens（预算 {budget}）")
         for entry in ctx.files:
-            print(f"  [{entry['hop']}跳] {entry['path']} "
+            how = "标题" if entry["path"] in ctx.by_title else f"{entry['hop']}跳"
+            print(f"  [{how}] {entry['path']} "
                   f"score={entry['score']} tokens={entry['tokens']}")
         if not args.yes and sys.stdin.isatty():
             answer = input("确认把这份上下文入库沉淀？[y/N] ").strip().lower()

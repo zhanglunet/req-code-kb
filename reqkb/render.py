@@ -46,7 +46,8 @@ def render_page(ctx: Context, repo_url: str, ref: str,
     for entry in ctx.files:
         path = entry["path"]
         link = github_link(repo_url, ref, path)
-        hop = {0: "种子", 1: "1 跳邻居", 2: "2 跳邻居"}.get(entry["hop"], "?")
+        hop = "标题相近" if path in ctx.by_title else {
+            0: "种子", 1: "1 跳邻居", 2: "2 跳邻居"}.get(entry["hop"], "?")
         syms = ", ".join(
             f"`{s['name']}` (L{s['line']})" for s in entry["symbols"][:6]
         ) or "—"
@@ -166,8 +167,8 @@ def render_manifest(ctx: Context, source_sha: str,
     file in the same order as the knowledge page's table (walk
     score descending). `reason` states how the file actually
     entered the context: "doc" when a Markdown h2 section is what
-    made it score (issue #12), otherwise its hop distance from a
-    seed. Neighbours also carry `via`, the symbol whose edge first
+    made it score (issue #12), "title" when only the requirement's
+    title led to it, otherwise its hop distance from a seed. Neighbours also carry `via`, the symbol whose edge first
     reached them. Field order is fixed; the only field that varies
     between identical builds is `generated_at`.
     """
@@ -187,6 +188,8 @@ def render_manifest(ctx: Context, source_sha: str,
         sec = entry.get("section")
         if sec is not None:
             reason = "doc"
+        elif path in ctx.by_title:
+            reason = "title"
         else:
             reason = {0: "seed", 1: "neighbor-1hop",
                       2: "neighbor-2hop"}.get(entry["hop"], "seed")

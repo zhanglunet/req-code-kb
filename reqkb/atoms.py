@@ -43,6 +43,7 @@ from .parse import (
     MAX_MD_BYTES,
     SKIP_DIRS,
     _path_rank,
+    _signature,
     _source_language,
     _Visitor,
     decode_text,
@@ -205,18 +206,6 @@ def _screen(mode: str, record: FileRecord, languages: set[str]) -> None:
         record.mark("ignored", "oversized")
 
 
-def _signature(node) -> str | None:
-    try:
-        if isinstance(node, ast.ClassDef):
-            bases = ", ".join(map(ast.unparse, [*node.bases, *node.keywords]))
-            return f"class {node.name}({bases})" if bases else f"class {node.name}"
-        prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
-        returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
-        return f"{prefix} {node.name}({ast.unparse(node.args)}){returns}"
-    except _TOO_COMPLEX_ERRORS:
-        return None
-
-
 def _is_main_guard(node: ast.AST) -> bool:
     if not (isinstance(node, ast.If) and isinstance(node.test, ast.Compare)
             and len(node.test.ops) == 1 and isinstance(node.test.ops[0], ast.Eq)):
@@ -351,10 +340,9 @@ def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
     for index, (qualname, node_type, start, end) in enumerate(parsed.definitions):
         name = qualname.split(".")[-1]
         if table := parsed.tables.get(index):
-            columns = ", ".join(column["name"] for column in table.columns)
             record.atoms.append(Atom(
                 INTERFACE, table.type, name, qualname, start, end,
-                f"{qualname}({columns})" if table.complete else None,
+                table.signature(qualname),
                 ["tests", "implementation"] + ([] if table.complete else ["columns"]),
                 {"columns": table.columns, "constraints": table.constraints}))
             continue
