@@ -123,8 +123,8 @@ def tfidf_baselines(files: dict, issue: str) -> dict[str, list[str]]:
     return {"top": top, "budget": budgeted}
 
 
-def run_case(job: tuple[dict, str, str, bool]) -> dict:
-    case, issue, cache, baseline = job
+def run_case(job: tuple[dict, str, str, bool, str]) -> dict:
+    case, issue, cache, baseline, level = job
     # Old sources are full of invalid escapes; ast.parse warns on each.
     warnings.simplefilter("ignore", SyntaxWarning)
     root = checkout(case, Path(cache))
@@ -132,7 +132,7 @@ def run_case(job: tuple[dict, str, str, bool]) -> dict:
     tests = [p for p in case["tests"] if (root / p).is_file()]
     start = time.perf_counter()
     files = parse_repo(str(root))
-    ctx = build_context(files, case["id"], issue)
+    ctx = build_context(files, case["id"], issue, level=level)
     result = {
         "id": case["id"], "repo": case["repo"], "indexed": len(files),
         "seconds": round(time.perf_counter() - start, 1),
@@ -172,6 +172,9 @@ def main() -> int:
     parser.add_argument("--holdout", action="store_true",
                         help="run the second set, kept for checking a finished "
                              "change; do not tune against it")
+    parser.add_argument("--holdout2", action="store_true",
+                        help="run the third set, first used for title matches")
+    parser.add_argument("--level", choices=LEVELS, default="full")
     parser.add_argument("--cache", type=Path,
                         default=Path.home() / ".cache" / "reqkb-blind")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
@@ -181,14 +184,15 @@ def main() -> int:
     args = parser.parse_args()
 
     data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-    cases = data["holdout" if args.holdout else "cases"]
+    cases = data["holdout2" if args.holdout2 else "holdout" if args.holdout else "cases"]
     if args.repo:
         cases = [case for case in cases if case["repo"] in args.repo]
     if not cases:
         parser.error("no case matches --repo")
     args.cache.mkdir(parents=True, exist_ok=True)
     issues = load_issues(cases, args.cache)
-    jobs = [(case, issues[case["id"]], str(args.cache), args.baseline) for case in cases]
+    jobs = [(case, issues[case["id"]], str(args.cache), args.baseline,
+             args.level) for case in cases]
     results = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         # The largest repositories sort last; start them first.

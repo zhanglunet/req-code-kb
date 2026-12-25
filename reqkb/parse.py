@@ -16,6 +16,7 @@ import hashlib
 import os
 import stat
 from collections.abc import Iterable
+from typing import NamedTuple
 
 from .treesitter import EXTENSIONS, load_language, parse_code
 
@@ -197,6 +198,28 @@ class _Visitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+def _signature(node) -> str | None:
+    try:
+        if isinstance(node, ast.ClassDef):
+            bases = ", ".join(map(ast.unparse, [*node.bases, *node.keywords]))
+            return f"class {node.name}({bases})" if bases else f"class {node.name}"
+        prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+        returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+        return f"{prefix} {node.name}({ast.unparse(node.args)}){returns}"
+    except _TOO_COMPLEX_ERRORS:
+        return None
+
+
+class Definition(NamedTuple):
+    """What the words of a definition are taken from (``topic``)."""
+    qualname: str
+    start_line: int
+    end_line: int
+    signature: str | None = None
+    docstring: str | None = None
+    is_class: bool = False
+
+
 class FileInfo:
     """One indexed file: its symbols, its calls, its raw text."""
 
@@ -207,6 +230,7 @@ class FileInfo:
         self.symbols: dict[str, int] = {}
         self.calls: dict[str, list[tuple[str, int]]] = {}
         self.imports: list[str] = []
+        self.definitions: list[Definition] = []  # every occurrence
         self.language = _source_language(rel_path)
         self.is_code = self.language is not None
         self._source_ranges: dict[str, tuple[int, int]] = {}
@@ -304,6 +328,11 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
         info.symbols = {name: start for name, (start, _) in parsed.ranges.items()}
         info.calls = parsed.calls
         info.imports = parsed.imports
+        info.definitions = [
+            Definition(name, start, end, table.signature(name)
+                       if (table := parsed.tables.get(index)) else None,
+                       is_class=node_type in ("class", "class_declaration"))
+            for index, (name, node_type, start, end) in enumerate(parsed.definitions)]
         return info
     try:
         visitor = _Visitor()
@@ -316,6 +345,10 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
     info.symbols = visitor.symbols
     info.calls = visitor.calls
     info.imports = visitor.imports
+    info.definitions = [Definition(
+        qualname, min([node.lineno, *(d.lineno for d in node.decorator_list)]),
+        node.end_lineno, _signature(node), ast.get_docstring(node, clean=False),
+        isinstance(node, ast.ClassDef)) for qualname, node, _ in visitor.definitions]
     return info
 
 
