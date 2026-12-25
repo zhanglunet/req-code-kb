@@ -11,8 +11,9 @@ model's training cutoff, so the model cannot have memorised it.
 first-parent commits in [SINCE, UNTIL) that close an issue, change 1 to 6
 Python source files and at least one Python test file. Each repository's
 candidates are sorted by date and cut into equal parts; the middle one of
-each part is taken. A pick that fails `check` is replaced by hand with the
-next candidate of its part, and the reason is noted in e2e_cases.json.
+each part is taken. A pick that fails `check`, or whose tests pin an internal
+name nobody could guess from the requirement, is replaced by hand; the
+reason is noted in e2e_cases.json.
 
 `check` keeps a case only if some test fails with the fix's tests on the
 old source (`fail_to_pass`) and passes on the fixed source.
@@ -101,6 +102,16 @@ def outcomes(report: Path) -> dict[str, str]:
     return result
 
 
+def test_targets(case: dict) -> list[str]:
+    """The test files to run. Some are not named test_*: pytest keeps one
+    module per subject, pylint runs its functional tests from one file."""
+    targets = [p for p in case["tests"]
+               if Path(p).name.startswith("test_") or p.startswith("testing/python/")]
+    if any(p.startswith("tests/functional/") for p in case["tests"]):
+        targets.append("tests/test_functional.py")
+    return targets
+
+
 def check(case: dict, cache: Path) -> dict:
     repo = clone(case["repo"], cache)
     tree = cache / "trees" / f"{case['repo'].split('/')[1]}-{case['issue']}"
@@ -132,10 +143,7 @@ def check(case: dict, cache: Path) -> dict:
             (tree / path).unlink(missing_ok=True)
         report = tree / ".venv" / f"{state}.xml"
         report.unlink(missing_ok=True)
-        targets = case.get("run") or [p for p in case["tests"]
-                                      if Path(p).name.startswith("test_") and (tree / p).exists()]
-        if any(p.startswith("tests/functional/") for p in case["tests"]):
-            targets.append("tests/test_functional.py")  # pylint's data-driven tests
+        targets = [p for p in test_targets(case) if (tree / p).exists()]
         done = subprocess.run(
             [str(tree / ".venv/bin/python"), "-m", "pytest", "-q",
              # In a worker, a crashing interpreter is one failed test, not a lost run.

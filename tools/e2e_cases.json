@@ -1,25 +1,38 @@
 {
- "selection": "tools/e2e_cases.py pick, 2026-12-25; no pick was replaced",
+ "selection": "tools/e2e_cases.py pick, 2026-12-25",
+ "replaced": [
+  {
+   "repo": "pydata/xarray",
+   "issue": 11259,
+   "by": 4378,
+   "why": "its test pins a private attribute name; the next candidate of the same part was taken"
+  },
+  {
+   "repo": "sphinx-doc/sphinx",
+   "issue": 3705,
+   "by": 5480,
+   "why": "its test pins the name of a new internal LaTeX macro and sphinx has no other candidate; pylint has the most candidates, so the first unused one after the middle of its whole list was taken"
+  }
+ ],
  "python": "3.13",
  "cases": [
   {
    "repo": "pydata/xarray",
-   "issue": 11259,
-   "fix": "6f4a21cfc73c0a95a5e77c1d1b61a0ed495ef65a",
-   "base": "90a8730930454023d79a260732d0647022782828",
-   "date": "2026-11-15T19:14:21+01:00",
-   "title": "Use zarr.Array.async_array with fallback to _async_array (#11684)",
+   "issue": 4378,
+   "fix": "d0597e9a5d11be43594bac6b689f7de1f6eaad35",
+   "base": "35902d99f24676b325a3a0f9efc9796efb681a60",
+   "date": "2026-11-18T20:09:25+01:00",
+   "title": "Clarify the plotting error for unsupported coordinate types and intervals (#11891)",
    "source": [
-    "xarray/backends/zarr.py"
+    "xarray/plot/utils.py"
    ],
    "tests": [
-    "xarray/tests/backends/test_zarr.py"
+    "xarray/tests/test_plot.py"
    ],
    "fail_to_pass": [
-    "xarray.tests.backends.test_zarr::test_zarr_array_wrapper_async_array[_async_array]",
-    "xarray.tests.backends.test_zarr::test_zarr_array_wrapper_async_array[async_array]"
+    "xarray.tests.test_plot.TestPlot::test_coord_with_unplottable_interval_raises"
    ],
-   "pass_to_pass": 1559,
+   "pass_to_pass": 593,
    "still_failing": []
   },
   {
@@ -134,6 +147,37 @@
   },
   {
    "repo": "pylint-dev/pylint",
+   "issue": 5480,
+   "fix": "d067af073284edf261da10c0480ec4eeae044584",
+   "base": "71746bb77788082e5ca088d1e20f6e2fb8f7aa0b",
+   "date": "2026-12-06T07:34:04+01:00",
+   "title": "Fix `undefined-loop-variable` false positive for names in a function signature (#11867)",
+   "source": [
+    "pylint/checkers/variables.py"
+   ],
+   "tests": [
+    "tests/functional/u/undefined/undefined_loop_variable_in_signature.py"
+   ],
+   "fail_to_pass": [
+    "tests.test_functional::test_functional[undefined_loop_variable_in_signature]"
+   ],
+   "pass_to_pass": 983,
+   "still_failing": [
+    "tests.test_functional::test_functional[missing_timeout]",
+    "tests.test_functional::test_functional[recursion_error_3152]",
+    "tests.test_functional::test_functional[recursion_error_3159]",
+    "tests.test_functional::test_functional[regression_3976]",
+    "tests.test_functional::test_functional[super_init_not_called_extensions_py310]",
+    "tests.test_functional::test_functional[typevar_naming_style_default]",
+    "tests.test_functional::test_functional[typevar_naming_style_rgx]",
+    "tests.test_functional::test_functional[typing_broken_noreturn]",
+    "tests.test_functional::test_functional[typing_broken_noreturn_future_import]",
+    "tests.test_functional::test_functional[typing_broken_noreturn_py372]",
+    "tests.test_functional::test_functional[wrong_import_order]"
+   ]
+  },
+  {
+   "repo": "pylint-dev/pylint",
    "issue": 11939,
    "fix": "7570699518242ee4db4084fc1c3deeb2c2fdb22f",
    "base": "f387929aad43ea627c3ea7f149b9f3a3460a63ae",
@@ -191,11 +235,8 @@
     "testing.python.approx.TestApprox::test_nonnumeric_okay_if_equal[rel-nested-str]",
     "testing.python.approx.TestApprox::test_nonnumeric_okay_if_equal[rel-string]"
    ],
-   "pass_to_pass": 4780,
-   "still_failing": [
-    "testing.test_config.TestParseIni::test_tox_ini_wrong_version",
-    "testing.test_legacypath::test_cache_makedir"
-   ]
+   "pass_to_pass": 187,
+   "still_failing": []
   },
   {
    "repo": "pytest-dev/pytest",
@@ -243,25 +284,6 @@
     "testing.test_capture.TestPerTestCapturing::test_parametrized_fixture_finalizer_with_indirect_param_and_setup_error"
    ],
    "pass_to_pass": 171,
-   "still_failing": []
-  },
-  {
-   "repo": "sphinx-doc/sphinx",
-   "issue": 3705,
-   "fix": "5aff16e012d07a738c4590c9da01d9118dc27eaa",
-   "base": "793bb7e01c2196250d2ac644d6cc85af3efb53b9",
-   "date": "2026-12-03T14:33:29+00:00",
-   "title": "Fix LaTeX figure anchors inside topics (#14875)",
-   "source": [
-    "sphinx/writers/latex.py"
-   ],
-   "tests": [
-    "tests/test_builders/test_build_latex.py"
-   ],
-   "fail_to_pass": [
-    "tests.test_builders.test_build_latex::test_writer"
-   ],
-   "pass_to_pass": 80,
    "still_failing": []
   }
  ]

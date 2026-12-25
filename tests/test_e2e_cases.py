@@ -36,10 +36,14 @@ class CompareTest(unittest.TestCase):
 class StoredCasesTest(unittest.TestCase):
     def test_every_case_can_be_judged(self):
         cases = json.loads(e2e_cases.CASES_PATH.read_text(encoding="utf-8"))["cases"]
-        counts = {name: sum(c["repo"] == name for c in cases) for name in e2e_cases.REPOS}
-        self.assertEqual(counts, e2e_cases.REPOS)
+        self.assertEqual(len(cases), sum(e2e_cases.REPOS.values()))
         for case in cases:
             with self.subTest(case["issue"]):
+                requirement = ROOT / "tools/e2e_requirements" / f"{case['issue']}.md"
+                text = requirement.read_text(encoding="utf-8")
+                self.assertTrue(text.startswith("# "))
+                for path in case["source"]:  # must not say where the fix goes
+                    self.assertNotIn(Path(path).name, text)
                 self.assertTrue(case["fail_to_pass"])
                 self.assertTrue(case["pass_to_pass"])
                 self.assertFalse(set(case["fail_to_pass"]) & set(case["still_failing"]))
