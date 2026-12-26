@@ -172,6 +172,7 @@ class Affected(unittest.TestCase):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 main(["chain", "/posts", "--repo", tmp + "/c"])
+                main(["impact", "post", "--repo", tmp + "/c"])
         self.assertNotIn("PRD-", out.getvalue())
         self.assertIn("浅克隆", err.getvalue())
 
@@ -180,14 +181,15 @@ class Loaded(unittest.TestCase):
     def test_files_a_framework_loads_are_reached(self):
         with tempfile.TemporaryDirectory() as tmp:
             Repo(Path(tmp)).commit("PRD-1 site", {
-                "manage.py": "import os\nos.environ['DJANGO_SETTINGS_MODULE'] = 'site1.settings'\n",
+                "manage.py": "import os\nif __name__ == '__main__':\n"
+                             "    os.environ['DJANGO_SETTINGS_MODULE'] = 'site1.settings'\n",
                 "site1/settings.py": "ROOT_URLCONF = 'site1.urls'\nMIDDLEWARE = ['site1.mid.Login']\n",
                 "site1/urls.py": "from django.urls import path\nfrom site1 import views\n"
                                  "urlpatterns = [path('a/', views.a)]\n",
                 "site1/views.py": "def a(request): pass\n", "site1/mid.py": "class Login: pass\n",
                 "site1/migrations/0001_first.py": "X = 1\n",
                 "site1/management/commands/tidy.py": "class Command: pass\n",
-                "site1/unused.py": "def nobody(): pass\n",
+                "site1/unused.py": "NAME = 'site1.dead.run'\n", "site1/dead.py": "def run(): pass\n",
                 "reqkb.json": json.dumps({"entries": {"site1/management/commands/tidy.py": "Tidy"},
                                           "capabilities": [], "requirements": {}})})
             with contextlib.redirect_stdout(io.StringIO()):
@@ -199,7 +201,7 @@ class Loaded(unittest.TestCase):
                           if p.startswith("site1/")}, {
             "settings.py": "按名字加载", "urls.py": "网站接口", "views.py": "网站接口",
             "mid.py": "按名字加载", "migrations/0001_first.py": "数据库迁移",
-            "management/commands/tidy.py": "Tidy", "unused.py": None})
+            "management/commands/tidy.py": "Tidy", "unused.py": None, "dead.py": None})
 
 
 class NoWeb(unittest.TestCase):

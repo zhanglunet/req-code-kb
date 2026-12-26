@@ -261,11 +261,13 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         files[path]["about"] = about(snapshot, path, compiled)
     chains = build_chains(snapshot)
     if outline is not None:
-        served = _served(snapshot, chains, files)
+        served = _served(snapshot, chains, files, list(outline.get("entries") or ()))
         outline = apply_outline(outline, snapshot, files, set(requirements), compiled, served)
     if chains["routes"]:
-        rest = _all_authors(repo, commit, affected.lines_needed(chains) - authors.keys())
-        affected.mark(chains, _wrote(authors | rest, owner), requirements)
+        # The oldest commit of a shallow clone would pass for the author of all before it.
+        wrote = {} if is_shallow(repo) else _wrote(authors | _all_authors(
+            repo, commit, affected.lines_needed(chains) - authors.keys()), owner)
+        affected.mark(chains, wrote, requirements)
         _add_goals(chains, outline)
     return {
         "repo": snapshot.info["repo"], "commit": commit,
@@ -324,19 +326,14 @@ def mark_chains(repo: str, chains: dict, pattern: str) -> dict:
     return chains
 
 
-def _served(snapshot: Snapshot, chains: dict, files: dict[str, dict]) -> dict[str, str]:
+def _served(snapshot: Snapshot, chains: dict, files: dict[str, dict],
+            entries: list[str]) -> dict[str, str]:
     """Files of a website that no import leads to, with what loads them."""
     if not chains["routes"]:
         return {}
     found = {route["path"]: "网站接口" for route in chains["routes"] if route["path"] in files}
     modules = {path.removesuffix(".py").replace("/", "."): path for path, file in files.items()
                if file["now"] and file["kind"] == "code" and path.endswith(".py")}
-    # Settings name middleware and the like: "app.middleware.Login".
-    for path in modules.values():
-        for name in re.findall(r"""["']((?:\w+\.)+\w+)["']""", "\n".join(snapshot.lines(path))):
-            for module in (name, name.rpartition(".")[0]):
-                if modules.get(module, path) != path:
-                    found.setdefault(modules[module], "按名字加载")
     if any(route["framework"] == "Django" for route in chains["routes"]):
         for path, file in files.items():
             if file["now"] and file["kind"] == "code":
@@ -346,6 +343,19 @@ def _served(snapshot: Snapshot, chains: dict, files: dict[str, dict]) -> dict[st
                     found[path] = "数据库迁移"
                 elif re.search(r"(?:^|/)(?:(?:admin|apps|models)|templatetags/(?!_)\w+)\.py$", path):
                     found.setdefault(path, "框架自动加载")
+    # Settings name middleware and the like, "app.middleware.Login"; a
+    # name only counts in a file that runs itself.
+    starts = [*entries, *found, *(p for p in modules.values() if _has_main(snapshot, p))]
+    seen: set[str] = set()
+    while waiting := [p for p in _reach(files, starts) if p in modules.values() and p not in seen]:
+        seen.update(waiting)
+        for path in waiting:
+            text = "\n".join(snapshot.lines(path))
+            for name in re.findall(r"""["']((?:\w+\.)+\w+)["']""", text):
+                for module in (name, name.rpartition(".")[0]):
+                    if modules.get(module, path) != path:
+                        starts.append(modules[module])
+                        found.setdefault(modules[module], "按名字加载")
     return found
 
 
