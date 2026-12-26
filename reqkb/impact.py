@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from .affected import Affected, in_words
 from .atoms import SnapshotError
+from .entries import HTTP
 from .trace import key_of
 
 STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好了，但程序没用到",
           "apart": "代码在程序包外面，不知道怎么运行", "nil": "不含程序代码"}
 LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。"
-WEB_LIMIT = "接口和表按源码推出，中间件、信号和模板里的查询没有算进来。"
+WEB_LIMIT = "接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。"
 _MOST = 20  # shown per list
 
 
@@ -184,6 +185,10 @@ def _users(used_by: dict) -> list[str]:
     return out
 
 
+def _noun(found: list[dict]) -> str:
+    return "接口" if all(e["kind"] == HTTP for e in found) else "起点"
+
+
 def _endpoints(found: list[dict]) -> list[str]:
     return _capped([f"  {e['method']} {e['url']}"
                     + (f"（经过 {'、'.join(e['via'][:4])}{' 等' if len(e['via']) > 4 else ''}）"
@@ -195,14 +200,16 @@ def _endpoints(found: list[dict]) -> list[str]:
 def _of_requirement(answer: dict) -> list[str]:
     """Its endpoints and tables: what it changed, then what it is only
     on the way to."""
+    noun = _noun(answer["endpoints"])
     out = []
     for found, shown, changed, passed in (
-            (answer["endpoints"], _endpoints, "改过的接口", "没改过接口本身，但改过的函数会被这些接口走到"),
+            (answer["endpoints"], _endpoints, f"改过的{noun}",
+             f"没改过{noun}本身，但改过的函数会被这些{noun}走到"),
             (answer["tables"], _tables, "改过读写代码或模型的表", "没改过读写代码，只是改过的函数会走到的表")):
         for title, wanted in ((changed, True), (passed, False)):
             if own := [e for e in found if e["changed"] == wanted]:
                 out += [f"{title}：{len(own)} 个", *shown(own)]
-    return out or ["没有查到它涉及的接口和表。"]
+    return out or ["没有查到它涉及的接口、任务、命令和表。"]
 
 
 def _tables(found: list[dict]) -> list[str]:
@@ -213,7 +220,7 @@ def _tables(found: list[dict]) -> list[str]:
 def _table(answer: dict) -> list[str]:
     out = [f"表 {answer['name']}" + (f"（模型 {answer['model']}，{answer['path']}:{answer['line']}）"
                                     if answer["path"] else ""),
-           f"读写它的接口：{len(answer['routes'])} 个",
+           f"读写它的{_noun(answer['routes'])}：{len(answer['routes'])} 个",
            *_capped([f"  {r['method']} {r['url']}  [{in_words(r)}]" for r in answer["routes"]])]
     for title, wanted in (("改过读写它的代码或模型的需求", True),
                           ("没改过这些代码，只是改过的函数会走到它的需求", False)):
@@ -271,7 +278,7 @@ def render(answer: dict) -> str:
             out.append("同一文件里用到它的：" + "、".join(answer["same_file"][:_MOST]))
     out += _users(answer["used_by"])
     if answer["endpoints"] is not None and kind != "requirement":
-        out += [f"会受影响的接口：{len(answer['endpoints'])} 个", *_endpoints(answer["endpoints"])]
+        out += [f"会受影响的{_noun(answer['endpoints'])}：{len(answer['endpoints'])} 个", *_endpoints(answer["endpoints"])]
     return "\n".join([*out, LIMIT, *([WEB_LIMIT] if answer["endpoints"] is not None else []),
                       _seen(answer)]) + "\n"
 

@@ -103,7 +103,7 @@ class SourceFile:
         tree = _parse(text)
         visitor = _Visitor()
         visitor.visit(tree)
-        self.path, self.tree, self.names = path, tree, Names(tree)
+        self.path, self.text, self.tree, self.names = path, text, tree, Names(tree)
         self.definitions = visitor.definitions
         self.index = {node: i for i, (_, node, _) in enumerate(self.definitions)}
         self.top = {}

@@ -130,6 +130,15 @@ class Flask(unittest.TestCase):
         self.assertEqual(data["unclear"], [["app.py", 3]])
         self.assertIn("app.py:3", chain.summary(data))
 
+    def test_a_function_its_module_makes_at_run_time_is_told(self):
+        data = chain.chains_of({
+            "app.py": ("from flask import Flask\nfrom lazy import work\napp = Flask(__name__)\n"
+                       "@app.get('/x')\ndef x(): work()\n"),
+            "lazy/__init__.py": "def __getattr__(name): return load(name)\n",
+            "lazy/jobs.py": "def work(): pass\n"})
+        self.assertEqual(data["steps"][data["routes"][0]["handler"]]["unknown"],
+                         [{"line": 5, "what": "work()", "common": False}])
+
     def test_models_and_relations(self):
         models = (
             "from flask_sqlalchemy import SQLAlchemy\n"

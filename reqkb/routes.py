@@ -42,6 +42,9 @@ class Route:
     around: list[tuple[Key, int, str]] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
     site: Site | None = None  # what it is declared on, until its path is whole
+    kind: str = "http"  # or one of those in entries.py
+    trigger: str = ""  # when it runs, or its queue
+    before: list[tuple[Key, int, str]] = field(default_factory=list)  # groups of a command
 
 
 @dataclass

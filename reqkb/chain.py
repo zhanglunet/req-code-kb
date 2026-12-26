@@ -1,4 +1,4 @@
-"""From an endpoint to the functions it runs, their SQL and the tables.
+"""From an endpoint, a task or a command to the functions it runs, their SQL and the tables.
 
 Every step carries a file and line of the commit. What the source does
 not settle is said, not guessed: a call that may lead to several
@@ -13,11 +13,13 @@ import io
 import json
 import os
 import re
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .atoms import Snapshot, SnapshotError
+from .entries import ASYNC, HTTP, KINDS, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
+    find_entries, task_of
 from .interfaces import DYNAMIC
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
@@ -29,9 +31,11 @@ MENTION = "mention"  # a model used without saying how, as in a condition
 OPERATIONS = {WRITE: "写", READ: "读", SCHEMA: "改结构", MENTION: "提到"}
 # How one function leads to another.
 CALL, DEPENDS, DECORATOR, REFERENCE, OVERRIDE = "call", "depends", "decorator", "reference", "override"
+GROUP = "group"  # of commands
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
-        OVERRIDE: "可能是这个子类的实现"}
-_SURE = {CALL, DEPENDS, DECORATOR}
+        OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
+        PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行"}
+_SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
               "read_sql_query", "exec_driver_sql", "mogrify", "iterate", "query", "sql", "SQL"}
@@ -160,8 +164,8 @@ def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
 # --- what one function does -------------------------------------------------
 
 class _Reader:
-    def __init__(self, project: Project) -> None:
-        self.project = project
+    def __init__(self, project: Project, entries: Found | None = None) -> None:
+        self.project, self.entries = project, entries or Found()
         self.models = _find_models(project)
         self.uses = 0  # of tables, however often the same
 
@@ -204,7 +208,7 @@ class _Reader:
     def read(self, key: Key) -> Step:
         """What a definition does itself: functions inside it speak for
         themselves, and so do the methods of a class."""
-        path, node = key[0], self.project.node(key)
+        project, path, node = self.project, key[0], self.project.node(key)
         file, step = self.project.files[path], Step()
         self.seen: dict[tuple[str, str], Access] = {}
         if isinstance(node, ast.ClassDef):
@@ -217,6 +221,11 @@ class _Reader:
             self._decorator(decorator, path, step)
         work = deque(start)
         called = set()
+        # (a.s() | b.s()).delay(), or the same by way of a variable
+        self.submits = any(
+            isinstance(part, ast.Attribute) and part.attr in ("delay", "apply_async") and not any(
+                task_of(project, self.entries.tasks, v) for v in project.eval(part.value, path))
+            for one in start for part in ast.walk(one)) if self.entries.tasks else False
         self.written: set[ast.Call] = set()  # queries that are part of a write
         while work:
             part = work.popleft()
@@ -304,6 +313,8 @@ class _Reader:
     def _call(self, node: ast.Call, path: str, step: Step) -> None:
         project = self.project
         name, line = tail(node.func), node.func.end_lineno
+        for key, way in self.entries.posted.get(node, ()):
+            self._lead(step, key, line, way)
         values = project.eval(node.func, path)
         for value in values:
             for key in self._runs(value):
@@ -315,6 +326,10 @@ class _Reader:
         self._orm(node, name, values, path, step)
         if name in _SQL_CALLS and not any(project.is_function(v) for v in values):
             self._sql(node, name, line, path, step)
+        elif not method and not values and name in project.callable_names and any(
+                isinstance(b, str) for b in project.files[path].names.bindings(node.func)):
+            # Imported from a module that makes its names at run time.
+            step.unknown.append((line, f"{name}()", False))
         elif method and name in project.callable_names and all(
                 # Something another package made, which may hand back
                 # what the project gave it: auth.current_user().revoke()
@@ -466,6 +481,10 @@ class _Reader:
         project = self.project
         if isinstance(node, ast.Attribute):
             for value in project.eval(node.value, path):
+                if node.attr in SENDING | PREPARING and (
+                        task := task_of(project, self.entries.tasks, value)):
+                    self._lead(step, task, node.end_lineno, ASYNC if node.attr in SENDING
+                               or self.submits else PREPARED)
                 if value.kind != "instance" or value.path not in project.files:
                     continue
                 key = project.method(value.key, node.attr)
@@ -540,12 +559,15 @@ def build_chains(snapshot: Snapshot) -> dict:
 def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> dict:
     project = Project(texts, copies)
     routes, unclear = find_routes(project, is_test_path)
-    reader = _Reader(project)
+    entries = find_entries(project, is_test_path)
+    routes += entries.routes
+    unclear = sorted({*unclear, *entries.unclear})
+    reader = _Reader(project, entries)
     steps: dict[Key, Step] = {}
     waiting = deque()
     for route in routes:
         waiting += [route.handler] if route.handler else []
-        waiting += [key for key, _, _ in route.around]
+        waiting += [key for key, _, _ in (*route.before, *route.around)]
     while waiting:
         key = waiting.popleft()
         if key in steps:
@@ -581,10 +603,12 @@ def _table(name: str, tables: dict[str, Table]) -> dict:
 
 def _route(route: Route, number: dict[Key, int]) -> dict:
     return {"method": route.method, "url": route.url, "framework": route.framework,
+            "kind": route.kind, "trigger": route.trigger,
             "path": route.path, "line": route.line,
             "handler": number.get(route.handler),
-            "around": [{"to": number[key], "line": line, "path": path}
-                       for key, line, path in route.around],
+            "around": [{"to": number[key], "line": line, "path": path, "way": way}
+                       for places, way in ((route.before, GROUP), (route.around, DEPENDS))
+                       for key, line, path in places],
             "unknown": [*route.unknown, *([] if route.handler else ["没有找到处理它的函数"])]}
 
 
@@ -655,20 +679,27 @@ def _how(entry: dict) -> str:
     return text if entry["sure"] else text + "，不一定走到"
 
 
+def noun(data: dict) -> str:
+    """What the starting points of a project are together."""
+    return KINDS[HTTP] if all(route["kind"] == HTTP for route in data["routes"]) else "起点"
+
+
 def summary(data: dict) -> str:
     routes = data["routes"]
+    kinds = Counter(route["kind"] for route in routes)
     with_tables = sum(1 for route in routes if tables_of(data, route))
-    lines = [f"{len(routes)} 个接口，其中 {with_tables} 个查到了数据表；"
+    counts = "、".join(f"{kinds[kind]} 个{word}" for kind, word in KINDS.items() if kinds[kind])
+    lines = [f"{counts or '0 个接口'}，其中 {with_tables} 个查到了数据表；"
              f"经过 {len(data['steps'])} 个函数，涉及 {len(data['tables'])} 张表。"]
     if data["unclear"]:
-        lines.append(f"有 {len(data['unclear'])} 处接口声明看不懂，没有收录："
+        lines.append(f"有 {len(data['unclear'])} 处声明看不懂，没有收录："
                      + "、".join(f"{path}:{line}" for path, line in data["unclear"][:5])
                      + (" 等" if len(data["unclear"]) > 5 else ""))
     if data["unread"]:
         lines.append(f"有 {len(data['unread'])} 个 Python 文件读不了：" + "、".join(data["unread"][:5])
                      + (" 等" if len(data["unread"]) > 5 else ""))
     if not routes:
-        lines.append("目前只认 Flask、FastAPI 和 Django 的接口。")
+        lines.append("目前只认 Flask、FastAPI 和 Django 的接口，以及常见库的定时任务、后台任务、消息消费和命令。")
     return "\n".join(lines) + "\n"
 
 
@@ -682,13 +713,17 @@ def look_up(data: dict, query: str) -> dict:
     def fits(route: dict) -> bool:
         return asked in (None, route["method"]) or route["method"] == ANY
 
-    routes = [r for r in data["routes"] if r["url"] == url and fits(r)]
+    named = [r for r in data["routes"] if r["kind"] != HTTP
+             and query in (r["url"], f"{r['method']} {r['url']}")]
+    routes = [r for r in data["routes"] if r["url"] == url and fits(r) and r["kind"] == HTTP] \
+        or [r for r in named if query != r["url"] or "/" in url]
     if not routes and url.startswith("/"):
-        matched = [(literal, r) for r in data["routes"] if fits(r)
+        web = [r for r in data["routes"] if r["kind"] == HTTP]
+        matched = [(literal, r) for r in web if fits(r)
                    and (literal := _matches(r["url"], url)) is not None]
         closest = max((literal for literal, _ in matched), default=0)
         routes = [r for literal, r in matched if literal == closest] \
-            or [r for r in data["routes"] if url.rstrip("/") in r["url"] and fits(r)]
+            or [r for r in web if url.rstrip("/") in r["url"] and fits(r)]
     if routes:
         return {"kind": "routes", "routes": routes}
     names = {name for name, table in data["tables"].items()
@@ -696,6 +731,10 @@ def look_up(data: dict, query: str) -> dict:
                                   name.lower().rpartition(".")[2])}
     if names:
         return {"kind": "table", "tables": sorted(names)}
+    # "sendalerts" is enough for "manage.py sendalerts".
+    if named := named or [r for r in data["routes"] if r["kind"] != HTTP
+                          and r["url"].endswith(" " + query)]:
+        return {"kind": "routes", "routes": named}
     path, _, name = query.rpartition(":")
     steps = [i for i, s in enumerate(data["steps"]) if name in (
         s["name"], s["name"].rpartition(".")[2]) and s["path"].endswith(path)]
@@ -736,7 +775,7 @@ def details(data: dict, answer: dict) -> dict:
         for route in data["routes"]:
             found = tables_of(data, route) if is_table else reach(data, route)
             if one in found:
-                users.append({key: route[key] for key in ("method", "url", "path", "line")} | (
+                users.append({key: route[key] for key in ("method", "url", "kind", "path", "line")} | (
                     {"how": sorted(found[one]["how"]), "sure": found[one]["sure"]} if is_table
                     else {"sure": found[one][1]}))
         results.append(({"name": one} | data["tables"][one] if is_table else data["steps"][one])
@@ -748,7 +787,7 @@ def render(data: dict, answer: dict, most: int = 20) -> str:
     out: list[str] = []
     if answer["kind"] == "routes":
         if len(answer["routes"]) > 5:
-            out.append(f"有 {len(answer['routes'])} 个接口符合：")
+            out.append(f"有 {len(answer['routes'])} 个{noun(data)}符合：")
             out += [_line(data, route) for route in answer["routes"][:most]]
             if len(answer["routes"]) > most:
                 out.append(f"  …… 还有 {len(answer['routes']) - most} 个")
@@ -774,11 +813,11 @@ def render(data: dict, answer: dict, most: int = 20) -> str:
                                      "没改过这些代码，只是改过的函数会走到它")
             elif step.get("reqs"):
                 out += ["写过这个函数的需求：", *(f"  {_named(data, key)}" for key in step["reqs"])]
-            out.append(f"用到它的接口：{len(users)} 个")
+            out.append(f"用到它的{noun(data)}：{len(users)} 个")
             out += [f"  {r['method']} {r['url']}" + (f"  [{how}]" if how else "") for r, how in users]
             out.append("")
     else:
-        out.append("没有找到这个接口、表或函数。只收录接口会走到的函数。需求编号用 reqkb impact 查。")
+        out.append("没有找到这个接口、任务、命令、表或函数。只收录从它们会走到的函数。需求编号用 reqkb impact 查。")
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -788,7 +827,7 @@ def _named(data: dict, key: str) -> str:
 
 
 def _requirements(data: dict, place: dict, changed: str, passed: str, most: int = 20) -> list[str]:
-    """Those of an endpoint or table, the ones that changed it first."""
+    """Those of a starting point or table, the ones that changed it first."""
     out = []
     for title, wanted in ((changed, True), (passed, False)):
         found = [r for r in place.get("requirements", ()) if r["changed"] == wanted]
@@ -804,6 +843,7 @@ def _requirements(data: dict, place: dict, changed: str, passed: str, most: int 
 def _line(data: dict, route: dict) -> str:
     tables = tables_of(data, route)
     return f"  {route['method']} {route['url']}" + (
+        f"  [{route['trigger']}]" if route["trigger"] else "") + (
         "  → " + "，".join(f"{name}（{_how(t)}）" for name, t in sorted(tables.items()))
         if tables else "")
 
@@ -812,6 +852,8 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     """The way from an endpoint down, without the functions that lead
     to no table: their number is told."""
     yield f"{route['method']} {route['url']}  （{route['framework']}，{route['path']}:{route['line']}）"
+    if route["trigger"]:
+        yield f"  {'运行时间' if route['kind'] == SCHEDULE else '来自'}：{route['trigger']}"
     for text in route["unknown"]:
         yield f"  ? {text}"
     leads = _leading(data)
@@ -846,12 +888,13 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     if route["handler"] is not None:
         yield from walk(route["handler"], "", CALL, 1)
     for item in route["around"]:
-        yield from walk(item["to"], f"（{item['path']}:{item['line']} 声明）", DEPENDS, 1)
+        yield from walk(item["to"], f"（{item['path']}:{item['line']} 声明）", item["way"], 1)
     tables = tables_of(data, route)
     yield "  涉及的表：" + ("，".join(f"{name}（{_how(t)}）" for name, t in sorted(tables.items()))
                        or "没有查到")
     yield from ("  " + line for line in _requirements(
-        data, route, "改过这个接口", "没改过接口本身，只改过它会走到的函数"))
+        data, route, f"改过这个{KINDS[route['kind']]}",
+        f"没改过{KINDS[route['kind']]}本身，只改过它会走到的函数"))
 
 
 def _leading(data: dict) -> set[int]:
