@@ -423,15 +423,15 @@ class Pages:
         """Files a script imports, if they do something when loaded."""
         found = [script]
         for path in found:
-            for module, _, _, types in self.project.modules[path].imports:
+            for module, _, _, types, _ in self.project.modules[path].imports:
                 target = None if types else self.project.file(module, path)
                 if target and target not in found and len(found) < 500 and (
                         not target.endswith((".vue", ".tsx", ".jsx")) or self._mounts(target)):
                     found.append(target)
         return [p for p in found[1:] if any(
             via == "call" and self.finder.functions(p, self.project.node(p, number)[1])
-            or (p, number) in self.mentions or self._mounts(p)
-            for number, _, via, _ in self._uses(p) if self.project.node(p, number)[0] == "c")]
+            or (p, number) in self.mentions or called == "fetch" or self._mounts(p)
+            for number, _, via, called in self._uses(p) if self.project.node(p, number)[0] == "c")]
 
     def _uses(self, path: str) -> Iterator[list]:
         """What runs when a file is loaded, or on events it listens to."""

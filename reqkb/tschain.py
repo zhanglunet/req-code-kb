@@ -26,6 +26,8 @@ from .tstables import Tables
 _RUNS = EACH | {"reduce", "sort", "then", "catch", "finally", "transaction", "$transaction", "batch",
                 "waitUntil", "setTimeout", "setInterval", "setImmediate", "nextTick", "run", "Promise",
                 "from", "call", "apply", "replace", "queueMicrotask", "after"}
+# What only keeps it.
+_KEEPS = {"push", "unshift", "splice", "add", "set"}
 _RENDERS = {"createApp", "createSSRApp", "createElement", "h"}
 # Methods that JavaScript's own types have as well.
 _COMMON = {name for kind in (
@@ -68,6 +70,8 @@ class _Reader:
     def _runs_given(self) -> dict[tuple[str, int], set[int]]:
         """Functions that call what they are given: at which places."""
         found: dict[tuple[str, int], set[int]] = {}
+        # What passes it on to functions here, that may only keep it.
+        passed: list[tuple[tuple[str, int], int, list[tuple[str, int]], int]] = []
         for path in self.finder.files:
             module = self.project.modules[path]
             places = {v: (i, at) for i, unit in enumerate(module.units)
@@ -75,11 +79,23 @@ class _Reader:
             for unit in module.units:
                 for number, _, _, _ in unit["uses"]:
                     node = module.nodes[number]
-                    for part in ([node[1], *node[2]] if node[0] == "c" else ()):
+                    for place, part in enumerate([node[1], *node[2]] if node[0] == "c" else (), -1):
                         inner = module.nodes[part]
-                        if inner[0] == "v" and inner[1] in places:
-                            i, at = places[inner[1]]
+                        if inner[0] != "v" or inner[1] not in places:
+                            continue
+                        i, at = places[inner[1]]
+                        callee = module.nodes[node[1]]
+                        if place >= 0 and (to := self._units(self.project.eval(path, node[1]))):
+                            passed.append(((path, i), at, to, place))
+                        elif place < 0 or callee[0] != "." or callee[2] not in _KEEPS:
                             found.setdefault((path, i), set()).add(at)
+        more = True
+        while more:
+            more = False
+            for unit, at, to, place in passed:
+                if at not in found.get(unit, ()) and any(place in found.get(u, ()) for u in to):
+                    found.setdefault(unit, set()).add(at)
+                    more = True
         return found
 
     def units(self, path: str, unit: int) -> list[int]:

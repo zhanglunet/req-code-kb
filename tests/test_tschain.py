@@ -331,6 +331,26 @@ class Chains(unittest.TestCase):
             "GET /api/items/{id}": {"items": "r"}, "POST /api/items/{id}": {"items": "w"},
             "POST /api/old/{rest:path}": {"old": "w"}, "GET /api/old/{rest:path}": {"old": "r"}})
 
+    def test_a_function_only_kept_and_parts_from_elsewhere(self):
+        found = self.chains({
+            "parts.ts": "const a = 1, b = 2, c = 3, d = 4, e = [a, b, c, d], f = [e, e, e, e, e, e, e];\n"
+                        "export const parts = ['SELECT *', 'FROM kept'];\n",
+            "w.ts":
+                "import { parts } from './parts';\n"
+                "const waiting: any[] = [];\n"
+                "function keep(f: any) { waiting.push(f); }\n"
+                "function through(f: any) { keep(f); }\n"
+                "function start(f: any) { return f(); }\n"
+                "function begin(f: any) { return start(f); }\n"
+                "export default { async fetch(req: Request, env: any) {\n"
+                "  const path = new URL(req.url).pathname;\n"
+                "  function drop() { return env.DB.prepare('DELETE FROM dropped').run(); }\n"
+                "  if (path === '/keep') { keep(drop); through(drop); return new Response(''); }\n"
+                "  if (path === '/run') { return begin(drop); }\n"
+                "  if (path === '/parts') { return env.DB.prepare(parts.join(' ')).all(); }\n"
+                "  return new Response('');\n} };\n"})
+        self.assertEqual(found, {"ANY /keep": {"dropped": "w?"}, "ANY /run": {"dropped": "w"}, "ANY /parts": {"kept": "r"}})
+
     def test_one_of_several(self):
         found = self.chains({"w.ts":
             "interface Store { get(): unknown }\n"

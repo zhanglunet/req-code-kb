@@ -175,11 +175,11 @@ class Tables:
                 return of(node[2][0])  # sql`...`
             called = self.project.node(path, node[1])
             if called[0] == "." and called[2] == "join":
-                parts = [p for at, n in self.project.origins(path, called[1])
+                parts = [None if p is None else (at, p) for at, n in self.project.origins(path, called[1])
                          for p in (self.project.node(at, n)[1] if self.project.node(at, n)[0] == "a" else [None])]
                 if parts and None not in parts:
                     between = self.texts(path, node[2][0], given)[0] if node[2] else ","
-                    return [between.join(self.texts(path, p, given)[0] for p in parts)]
+                    return [between.join(self.texts(*p, given)[0] for p in parts)]
                 return [HOLE]
             if called[0] == "." and called[2] in _SAME_TEXT:
                 return of(called[1])

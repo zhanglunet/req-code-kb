@@ -62,6 +62,10 @@ class Endpoints(unittest.TestCase):
             with self.subTest(url, methods=methods):
                 self.assertEqual(self.find(methods, url, *routes), expected)
         self.assertEqual(self.find(["GET"], "/users", ("ANY", "")), requests.NO_ENDPOINT)
+        # The root is an address too, unless something unknown is before it.
+        for url, expected in (("/", ["GET /"]), ("/?a=1", ["GET /"]), ("*/", requests.NO_ADDRESS)):
+            self.assertEqual(self.find(["GET"], url, *routes, ("GET", "/")), expected)
+        self.assertEqual(self.find(["GET"], "/", *routes), requests.NO_ENDPOINT)
         self.assertEqual(requests.Endpoints([]).find(["GET"], "/users")[1], requests.NO_SERVER)
 
     def test_unknown_part(self):
@@ -256,11 +260,13 @@ export async function POST() { return sql`INSERT INTO items (id) VALUES (1)`; }
         found = self.pages({
             "web/index.html": """<h1>x</h1>
 <button onclick="load(3)">看</button>
-<script src="/app.js"></script>
+<script type="module" src="/app.js"></script>
 """,
             "web/plain.html": "<p>no script</p>\n",
-            "web/app.js": """async function load(id) { await fetch("/api/posts/" + id + "/read", { method: "POST" }); }
-document.getElementById("all").addEventListener("click", () => fetch("/api/posts"));
+            "web/more.js": """document.getElementById("all").addEventListener("click", () => fetch("/api/posts"));
+""",
+            "web/app.js": """import "./more.js";
+async function load(id) { await fetch("/api/posts/" + id + "/read", { method: "POST" }); }
 """,
             "server.py": """from fastapi import FastAPI
 app = FastAPI()

@@ -87,7 +87,8 @@ class Endpoints:
         path, host = place(url)
         if host:
             return [], OTHER_SITE
-        if not path.strip("/" + HOLE):
+        root = path == "/" and not url.startswith(HOLE)
+        if not path.strip("/" + HOLE) and not root:
             return [], NO_ADDRESS
         if not self.routes:
             return [], NO_SERVER
@@ -103,7 +104,7 @@ class Endpoints:
         if not best:
             if _FILE_RE.search(asked[-1]):
                 return [], A_FILE
-            return [], NO_ENDPOINT if any(part.strip(HOLE) for part in asked) else NO_ADDRESS
+            return [], NO_ENDPOINT if root or any(part.strip(HOLE) for part in asked) else NO_ADDRESS
         wrong = False
         for fit in sorted(best):
             found = [index for index, method in best[fit] if method in methods or method == ANY

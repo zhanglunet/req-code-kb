@@ -37,7 +37,8 @@ class Configs(unittest.TestCase):
     def test_where_modules_are(self):
         paths = {"web/src/a.ts", "web/src/lib/b.tsx", "web/src/lib/index.ts", "web/src/c.js",
                  "packages/core/src/index.ts", "packages/core/src/deep/x.ts", "packages/ui/main.ts",
-                 "plain/src/d.js"}
+                 "plain/src/d.js", "packages/typed/types/index.d.ts", "packages/typed/types/only.d.ts",
+                 "packages/typed/code/index.ts"}
         places = Places(paths, {
             "web/package.json": {"name": "web", "imports": {"#own/*": "./src/*.ts"}},
             "web/tsconfig.json": {"extends": "./tsconfig.base.json"},
@@ -45,6 +46,8 @@ class Configs(unittest.TestCase):
             "packages/core/package.json": {"name": "@x/core", "main": "./dist/index.js", "exports": {
                 ".": {"import": "./dist/index.js"}, "./*": "./dist/*.js"}},
             "packages/ui/package.json": {"name": "ui", "main": "main.ts"},
+            "packages/typed/package.json": {"name": "typed", "exports": {
+                ".": {"types": "./types/index.d.ts", "import": "./code/index.ts"}, "./only": "./types/only.d.ts"}},
             "plain/package.json": {}})
         self.assertEqual(places.settings.keys(), {"web"})
         for module, path, expected in (
@@ -58,6 +61,8 @@ class Configs(unittest.TestCase):
                 ("@x/core", "web/src/a.ts", "packages/core/src/index.ts"),
                 ("@x/core/deep/x", "web/src/a.ts", "packages/core/src/deep/x.ts"),
                 ("ui", "web/src/a.ts", "packages/ui/main.ts"),
+                ("typed", "web/src/a.ts", "packages/typed/code/index.ts"),
+                ("typed/only", "web/src/a.ts", "packages/typed/types/only.d.ts"),
                 ("@/d", "plain/src/e.js", "plain/src/d.js"),
                 ("react", "web/src/a.ts", None), ("../../../x", "web/src/a.ts", None)):
             with self.subTest(module):

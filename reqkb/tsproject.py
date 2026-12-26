@@ -230,7 +230,8 @@ class Places:
         if not inner:
             targets += [config[k] for k in ("source", "types", "typings", "module", "main")
                         if isinstance(config.get(k), str)]
-        for target in targets:
+        # A declaration only says what is there; the code itself comes first.
+        for target in sorted(targets, key=lambda t: bool(re.search(r"\.d\.[cm]?ts$", t))):
             for place in _sources(target):
                 if found := self.at(_joined(home, place)):
                     return found
