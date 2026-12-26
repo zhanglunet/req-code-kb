@@ -29,7 +29,7 @@ import warnings
 import zlib
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 
 from . import __version__
@@ -56,6 +56,7 @@ from .words import FileWords, is_test_path, pack, unpack
 
 FORMAT_VERSION = 6
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
+TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
 
 IMPLEMENTATION, INTERFACE = "implementation", "interface"
@@ -465,6 +466,25 @@ def _is_locked(exc: sqlite3.Error) -> bool:
 
 def _locked(db_path: str) -> SnapshotError:
     return SnapshotError(f"{db_path} 正被另一个 reqkb 读取或重建，请稍后重试。")
+
+
+@contextmanager
+def one_at_a_time(db_path: str) -> Iterator[None]:
+    """Waits for whoever else is rebuilding and reading the index in one
+    go: SQLite alone would give up on a long read. The lock is on a file
+    of its own beside it, and ends with the process holding it."""
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    lock = sqlite3.connect(db_path + ".lock", timeout=TURN_TIMEOUT, isolation_level=None)
+    try:
+        try:
+            lock.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as exc:
+            if _is_locked(exc):
+                raise _locked(db_path) from exc
+            raise SnapshotError(f"写不了 {db_path}.lock：{exc}") from exc
+        yield
+    finally:
+        lock.close()
 
 
 def _connect(db_path: str) -> sqlite3.Connection:

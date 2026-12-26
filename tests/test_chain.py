@@ -60,6 +60,93 @@ class SqlTables(unittest.TestCase):
         self.assertFalse(looks_like_sql("Selected from the list"))
 
 
+class Branches(unittest.TestCase):
+    """What the arguments of a call keep from running is not certain."""
+
+    LOG = ("def log():\n    db.execute('INSERT INTO log VALUES (1)')\n")
+
+    def sure(self, function: str, *calls: str) -> list[bool]:
+        """Whether each call, alone in an endpoint, certainly writes the log."""
+        routes = "".join(f"@app.get('/{n}')\ndef view{n}(x):\n    {call}\n"
+                         for n, call in enumerate(calls))
+        data = chain.chains_of({"app.py": (
+            "from flask import Flask\napp = Flask(__name__)\n" + self.LOG + function + routes)})
+        return [chain.tables_of(data, r)["log"]["sure"] for r in data["routes"]]
+
+    def test_flags(self):
+        self.assertEqual(self.sure(
+            "def save(x, notify=False):\n    if notify:\n        log()\n",
+            "save(x)", "save(x, True)", "save(x, notify=True)", "save(x, notify=x)", "save(*x)",
+            "save(x, **x)"), [False, True, True, True, True, True])
+
+    def test_both_sides_and_what_comes_after(self):
+        self.assertEqual(self.sure(
+            "def save(kind):\n    if kind == 'a':\n        return 1\n    elif kind in ('b', 'c'):\n"
+            "        pass\n    else:\n        raise ValueError\n    log()\n",
+            "save('a')", "save('b')", "save('d')", "save(x)"), [False, True, False, True])
+
+    def test_a_use_in_the_function_itself(self):
+        self.assertEqual(self.sure(
+            "def save(mode='fast'):\n    if mode != 'fast' and mode is not None:\n"
+            "        db.execute('INSERT INTO log VALUES (2)')\n",
+            "save()", "save(None)", "save('safe')", "save(x)"), [False, False, True, True])
+
+    def test_members_of_a_class(self):
+        mode = "class Mode(Enum):\n    FAST = 1\n    SAFE = 2\n    USUAL = 1\n    NEW = make()\n"
+        save = "def save(mode=Mode.FAST):\n    if mode == Mode.FAST:\n        log()\n"
+        calls = ("save()", "save(Mode.SAFE)", "save(Mode.USUAL)", "save(Mode.NEW)")
+        self.assertEqual(self.sure(mode + save, *calls), [True, False, True, True])
+        # Two classes of one name may give two values.
+        self.assertEqual(self.sure(mode + mode + save.replace("==", "!="), "save()"), [True])
+        # Nothing is known of a class from elsewhere.
+        self.assertEqual(self.sure(save, *calls), [True] * 4)
+
+    def test_a_dataclass_hands_on_only_some_arguments(self):
+        box = ("from dataclasses import InitVar, dataclass\n@dataclass\nclass Box:\n"
+               "    name: str\n    notify: InitVar[bool] = False\n"
+               "    def __post_init__(self, notify):\n        if notify:\n            log()\n")
+        self.assertEqual(self.sure(box, "Box('', True)"), [True])
+
+    def test_being_the_same_object_is_more_than_being_equal(self):
+        self.assertEqual(self.sure(
+            "def save(flag):\n    if flag is True:\n        return\n    log()\n",
+            "save(1)", "save(True)", "save(None)"), [True, False, True])
+
+    def test_a_parameter_given_another_value(self):
+        self.assertEqual(self.sure(
+            "def save(notify=False):\n    notify = notify or ask()\n    if notify:\n        log()\n",
+            "save()"), [True])
+
+    def test_one_way_that_runs_it_is_enough(self):
+        save = "def save(notify=False):\n    if notify:\n        log()\n"
+        self.assertEqual(self.sure(save, "save(); other()", "save()\n    save(True)",
+                                   "save(True)\n    save()"), [False, True, True])
+        # Two places in one function lead to the same one.
+        self.assertEqual(self.sure(
+            "def save(kind):\n    if kind == 'a':\n        log()\n    if kind == 'b':\n        log()\n",
+            "save('b')", "save('c')"), [True, False])
+
+    def test_methods(self):
+        box = ("class Box:\n    def __init__(self, notify=False):\n        if notify:\n            log()\n"
+               "    def save(self, notify):\n        if notify:\n            log()\n"
+               "    @staticmethod\n    def put(notify):\n        if notify:\n            log()\n")
+        self.assertEqual(self.sure(box, "Box()", "Box(True)", "Box().save(False)", "Box().save(True)",
+                                   "Box.save(x, False)", "Box.put(False)", "Box.put(True)"),
+                         [False, True, False, True, False, False, True])
+        self.assertEqual(self.sure(box, "put = Box.put\n    put(True)", "put = Box.put\n    put(False)",
+                                   "save = Box().save\n    save(True)", "save = Box.save\n    save(x, True)"),
+                         [True, False, True, True])
+
+    def test_it_is_said_where_it_is_shown(self):
+        data = chain.chains_of({"app.py": (
+            "from flask import Flask\napp = Flask(__name__)\n" + self.LOG
+            + "def save(notify=False):\n    if notify:\n        log()\n"
+            "@app.get('/')\ndef view():\n    save()\n")})
+        text = chain.render(data, {"kind": "routes", "routes": data["routes"]})
+        self.assertIn("→ log  app.py:3（第 7 行调用）  [按传入的参数走不到这里，不一定执行]", text)
+        self.assertIn("涉及的表：log（写，不一定走到）", text)
+
+
 class Flask(unittest.TestCase):
     APP = {
         "app/__init__.py": (

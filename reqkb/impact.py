@@ -3,6 +3,8 @@ function was changed for and who uses it, or what a requirement wrote."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from .affected import Affected, in_words
 from .atoms import SnapshotError
 from .entries import HTTP
@@ -21,8 +23,10 @@ def look_up(data: dict, query: str) -> dict:
     """The answer, or under ``candidates`` what else was meant."""
     view = _View(data)
     query = query.strip().removeprefix("./")
-    if (key := _key(query)) in view.requirements:
+    if (key := _key(query, data["exact"])) in view.requirements:
         return view.requirement(key)
+    # PRD-4 where PRD-04 and PRD-004 are two.
+    alike = [r["name"] for k, r in view.requirements.items() if key and _key(k) == _key(query)]
     if query in data["files"]:
         return view.file(query)
     tables = view.table_names(query.removeprefix("table:"))
@@ -43,13 +47,13 @@ def look_up(data: dict, query: str) -> dict:
         return view.table(tables[0]) if tables else \
             view.file(ends[0]) if ends else view.definition(*called[0])
     return {"kind": "unclear", "query": query,
-            "candidates": [*ends, *(f"{p}:{n}" for p, n in called),
+            "candidates": [*alike, *ends, *(f"{p}:{n}" for p, n in called),
                            *(f"table:{t}" for t in tables)]}
 
 
-def _key(query: str) -> str | None:
+def _key(query: str, exact: Collection[str] = ()) -> str | None:
     try:
-        return key_of(query)
+        return key_of(query, exact)
     except SnapshotError:
         return None
 

@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from reqkb.atoms import Snapshot, SnapshotError, build_snapshot
 from reqkb.cli import main
-from reqkb.trace import DEFAULT_PATTERN, key_of, read_commits, render_html, requirement_of, title_of, trace
+from reqkb.trace import DEFAULT_PATTERN, exact_prefixes, key_of, read_commits, render_html, \
+    requirement_of, title_of, trace
 
 PATTERN = re.compile(DEFAULT_PATTERN, re.I)
 
@@ -67,10 +68,36 @@ class Subjects(unittest.TestCase):
             ("feat(prd-1): T2 build", "docs(prd-1): T1 导出报表设计——按月汇总"): "导出报表",
             ("feat: PRD-2/T2 批量导入（3 例）", "docs: PRD-2/T1 设计（#5）"): "批量导入",
             ("docs: PRD-3/T1 设计——权限管理（x）",): "权限管理",
+            ("[PRD-6] export: write CSV",): "export: write CSV",
+            ("PRD-7 导出：加上表头（#9）",): "导出：加上表头",
+            ("[PRD-8] api(auth): refuse old tokens (#9)",): "api(auth): refuse old tokens",
+            ("[PRD-9] feat(api): add a limit",): "add a limit",
             ("PRD-4",): "PRD-4", ("Sort by name. Fixes PRD-5",): "Sort by name.",
         }.items():
             with self.subTest(expected):
                 self.assertEqual(title_of([{"subject": s} for s in subjects], PATTERN), expected)
+
+
+class Zeros(unittest.TestCase):
+    """PRD-04 and PRD-004 are two; PRD-4 is a short way to write one."""
+
+    def keys(self, *subjects: str, outline: dict | None = None) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for subject in subjects:
+                repo.commit(subject, {"a.txt": subject})
+            exact = exact_prefixes(tmp, "HEAD", PATTERN, outline)
+            return [c["req"] for c in reversed(read_commits(tmp, "HEAD", PATTERN, exact))]
+
+    def test_two_series(self):
+        self.assertEqual(self.keys("PRD-04 a", "PRD-004 b", "PRD-12 c", "PRD-012 d", "REQ-03 e", "REQ-3 f"),
+                         ["PRD-04", "PRD-004", "PRD-12", "PRD-012", "REQ-3", "REQ-3"])
+
+    def test_one_series_written_short_at_times(self):
+        self.assertEqual(self.keys("PRD-079 a", "prd79 b", "PRD-5 c"), ["PRD-79", "PRD-79", "PRD-5"])
+
+    def test_the_other_series_is_only_in_the_map(self):
+        self.assertEqual(self.keys("PRD-04 a", outline={"requirements": {"PRD-004": {}}}), ["PRD-04"])
 
 
 class MixedIds(unittest.TestCase):
