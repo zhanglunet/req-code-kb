@@ -15,6 +15,7 @@ sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(_
 
 from test_trace import Repo
 
+from reqkb import cli
 from reqkb.cli import main
 
 
@@ -99,6 +100,21 @@ class Impact(unittest.TestCase):
         for process in running:
             self.assertEqual((process.communicate()[1], process.returncode), (b"", 0))
         self.assertEqual(list((self.root / ".reqkb").glob("*.tmp")), [])
+
+    def test_an_index_of_another_commit_is_not_taken(self):
+        first = self.repo.git("rev-parse", "HEAD~1")
+        build, calls = cli.build_snapshot, []
+
+        def overtaken(repo, db, **options):
+            build(repo, db, **options)
+            calls.append(options["commit"])
+            if len(calls) == 1:
+                build(repo, db, **options | {"commit": first})
+
+        with mock.patch("reqkb.cli.build_snapshot", overtaken):
+            answer = self.ask("app/plan.py")
+        self.assertEqual((answer["exists"], len(calls)), (True, 2))
+        self.assertNotEqual(answer["commit"], first)
 
     def test_an_unclear_question(self):
         self.repo.commit("again", {"app/other.py": "def save():\n    return 2\n"})

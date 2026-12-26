@@ -482,9 +482,18 @@ def _trace(args, *, cached: bool = False) -> dict:
                     return found["trace"]
             except (OSError, ValueError, KeyError, TypeError):
                 pass
-        build_snapshot(repo_path, db, commit=args.commit, languages=args.language, repo_name=name)
-        with Snapshot(db) as snapshot:
-            data = trace(repo_path, snapshot, pattern=pattern, kb_dir=args.kb, outline=outline)
+        data = None
+        for _ in range(5):
+            build_snapshot(repo_path, db, commit=commit or args.commit, languages=args.language,
+                           repo_name=name)
+            with Snapshot(db) as snapshot:
+                # Another question may have put its own commit there since.
+                if not commit or snapshot.info["commit"] == commit:
+                    data = trace(repo_path, snapshot, pattern=pattern, kb_dir=args.kb,
+                                 outline=outline)
+                    break
+        if data is None:
+            raise SnapshotError(f"{db} 一直被别的查询改写，请稍后再试，或用 --db 另存一份。")
         if is_shallow(repo_path):
             print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
                   file=sys.stderr)
