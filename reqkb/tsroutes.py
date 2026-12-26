@@ -358,18 +358,26 @@ class Finder:
                 if whole[0] == "path" and called[2] in ("slice", "substring", "substr") and len(node[2]) == 1:
                     by = self.project.node(path, node[2][0])
                     if by[0] == "n":
-                        cuts = self._starts(path, by[1])
+                        cuts = self._starts(path, by[1], called[1])
                         return ("path", whole[1] + cuts.pop()) if len(cuts) == 1 else None
                     if by[0] == "." and by[2] == "length":
                         cut = self.tables.text(path, by[1])
                         return ("path", whole[1] + cut) if cut != DYNAMIC else None
         return None
 
-    def _starts(self, path: str, size: int) -> set[str]:
-        """What a path is compared with in a file, of a certain length."""
-        return {t for node in self.project.modules[path].nodes if node[0] == "c" and node[2]
-                and self.project.node(path, node[1])[0::2] == [".", "startsWith"]
-                for t in self.tables.texts(path, node[2][0]) if len(t) == size and t[:1] == "/"}
+    def _starts(self, path: str, size: int, subject: int) -> set[str]:
+        """What an expression is compared with in a file, of a certain length."""
+        def same(a: int, b: int) -> bool:
+            a, b = self.project.node(path, a), self.project.node(path, b)
+            return a == b or a[0] == b[0] == "." and a[2] == b[2] and same(a[1], b[1])
+
+        found: dict[bool, set[str]] = {True: set(), False: set()}
+        for node in self.project.modules[path].nodes:
+            if node[0] == "c" and node[2] and (called := self.project.node(path, node[1]))[0::2] == [
+                    ".", "startsWith"]:
+                found[same(called[1], subject)] |= {
+                    t for t in self.tables.texts(path, node[2][0]) if len(t) == size and t[:1] == "/"}
+        return found[True] or found[False]
 
     def _plain_server(self, path: str) -> bool:
         return any(source in ("http", "node:http", "https", "node:https", "http2", "node:http2")
