@@ -54,6 +54,8 @@ python3 tests/test_multilang.py
 [按意图查找](docs/evidence.md#按意图查找)。哪些有测试或人工审核作依据、哪些还要人核对，见
 [验证状态与待核队列](docs/verification.md)。
 
+想查一条做完的需求改了哪些代码、改一个文件会波及哪里，见[需求和代码互查](docs/trace.md)。
+
 ## 它怎么做
 
 1. **解析**：Python 用标准库 `ast` 抽取符号和调用。启用其他语言时使用

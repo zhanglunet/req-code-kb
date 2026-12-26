@@ -898,6 +898,11 @@ class Snapshot:
             FROM calls JOIN atoms ON caller = n WHERE id = ? ORDER BY line, calls.rowid""",
                           (atom_id,))
 
+    def imports(self) -> list[tuple[str, str, str | None]]:
+        """(importing file, module as written, imported name or None)."""
+        return [tuple(row) for row in self._db.execute(
+            "SELECT DISTINCT path, module, name FROM imports ORDER BY path, module, name")]
+
     def candidates(self, call: dict) -> list[dict]:
         """Definitions a call may refer to, matched by name alone.
 

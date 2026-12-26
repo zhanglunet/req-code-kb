@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求和代码互查</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: #f8fafc; --card: #fff; --ink: #0f172a; --muted: #5b6b80; --line: #e2e8f0;
+  --accent: #1d4ed8; --soft: #e8eefc; --warn: #92400e; --warn-soft: #fef3c7;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0b1120; --card: #111827; --ink: #f1f5f9; --muted: #94a3b8; --line: #263348;
+  --accent: #8ab4ff; --soft: #1b2a4a; --warn: #fcd34d; --warn-soft: #3a2c0a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 -apple-system,
+  BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+header { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); }
+.wrap { max-width: 960px; margin: 0 auto; padding: 12px 20px; }
+header .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+#q { flex: 1 1 260px; min-width: 0; font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+nav { display: flex; gap: 16px; }
+a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+nav a[aria-current] { color: var(--ink); font-weight: 600; }
+a:focus-visible, #q:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1 { font-size: 24px; line-height: 1.35; margin: 16px 0 4px; overflow-wrap: anywhere; }
+h2 { font-size: 18px; margin: 32px 0 4px; } h3 { font-size: 14px; margin: 16px 0 6px; color: var(--muted); }
+p { margin: 4px 0 10px; } .muted, small { color: var(--muted); } small { font-size: 13px; }
+ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+li { padding: 9px 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; } li:first-child { border-top: 0; }
+li.at { background: var(--soft); }
+.row { display: flex; gap: 4px 14px; justify-content: space-between; flex-wrap: wrap; }
+.row > :first-child { flex: 1 1 320px; min-width: 0; } .row > small { white-space: nowrap; }
+h1.path { font-family: var(--mono); font-size: 20px; }
+code, a.path, span.path { font-family: var(--mono); font-size: 13px; }
+.tag { display: inline-block; font-size: 12px; padding: 0 7px; border-radius: 9px; background: var(--soft); margin-right: 4px; white-space: nowrap; }
+.warn { background: var(--warn-soft); color: var(--warn); }
+.note { background: var(--warn-soft); color: var(--warn); padding: 8px 14px; border-radius: 8px; }
+details { margin-top: 12px; } summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <input id="q" type="search" placeholder="搜需求编号、标题、文件名或函数名" aria-label="搜索">
+  <nav id="nav"></nav>
+</div></header>
+<main class="wrap" id="main"></main>
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const main = document.getElementById("main"), box = document.getElementById("q");
+const KINDS = {code: "代码和配置", test: "测试", doc: "文档"};
+
+// Text goes in as text: subjects and paths are written by others.
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) if (v != null) k === "class" ? node.className = v : node.setAttribute(k, v);
+  node.append(...kids.flat().filter(k => k != null && k !== ""));
+  return node;
+}
+const link = (href, ...kids) => el("a", {href}, ...kids);
+const out = (href, text) => /^https:\/\//.test(D.repo) ? el("a", {href: D.repo + href, target: "_blank", rel: "noopener"}, text) : text;
+const small = (...kids) => el("small", null, ...kids.flat());
+const list = items => el("ul", null, items);
+const li = (...kids) => el("li", null, ...kids);
+const row = (left, right) => el("div", {class: "row"}, el("span", null, left), small(right));
+const push = (map, key, value) => (map.get(key) || map.set(key, []).get(key)).push(value);
+const group = (items, key) => { const m = new Map(); items.forEach(i => push(m, key(i), i)); return m; };
+const some = (names, most = 6) => names.slice(0, most).join("、") + (names.length > most ? ` 等 ${names.length} 个` : "");
+const reqHref = key => "#/r/" + encodeURIComponent(key);
+const fileHref = (path, line) => "#/f/" + encodeURIComponent(path) + (line ? "/" + line : "");
+const fileLink = path => el("a", {href: fileHref(path), class: "path"}, path);
+const source = (path, line) => out(`/blob/${D.commit}/${path.split("/").map(encodeURIComponent).join("/")}#L${line}`, `第 ${line} 行`);
+
+const reqs = new Map(D.requirements.map(r => [r.key, {...r, commits: [], files: new Set()}]));
+const byFile = new Map();          // path -> commits, newest first
+for (const c of D.commits) {
+  for (const p of c.paths) { push(byFile, p, c); if (c.req) reqs.get(c.req).files.add(p); }
+  if (c.req) reqs.get(c.req).commits.push(c);
+}
+const fileReqs = path => [...new Set((byFile.get(path) || []).map(c => c.req).filter(Boolean))];
+const tag = key => el("a", {href: reqHref(key), class: "tag", title: reqs.get(key).title}, reqs.get(key).name);
+const latest = r => r.commits.map(c => c.date).sort().at(-1), first = r => r.commits.map(c => c.date).sort()[0];
+
+function commitRow(c) {
+  return li(row([c.subject, c.merge ? small(`　编号来自合并记录：${c.merge}`) : ""], [c.date, " · ", `${c.paths.length} 个文件 · `, out("/commit/" + c.sha, c.sha.slice(0, 7))]));
+}
+function reqRow(r, extra) {
+  return li(row([link(reqHref(r.key), `${r.name}　${r.title}`)], extra || `${latest(r)} · ${r.files.size} 个文件`));
+}
+// What one file takes: definitions, else what it imports.
+function uses(us) {
+  const calls = us.filter(u => u.of), names = [...new Set(us.flatMap(u => u.names || []))];
+  if (calls.length) return small(some([...new Set(calls.map(u => u.name))]), " 用到 ", some([...new Set(calls.map(u => u.of))]));
+  return small(names.some(Boolean) ? "导入了 " + some(names.filter(Boolean)) : "导入了整个文件");
+}
+// Users of some definitions, one row for each file they are in.
+function userRows(all) {
+  return [...group(all, u => u.path)].map(([path, us]) => li(
+    row([fileLink(path)], fileReqs(path).slice(0, 4).map(tag)),
+    uses(us)));
+}
+function users(all, none) {
+  const [code, test] = [all.filter(u => !u.test), all.filter(u => u.test)];
+  const parts = [];
+  for (const [title, us] of [["代码", code], ["测试", test]]) {
+    parts.push(el("h3", null, `${title}：${new Set(us.map(u => u.path)).size} 个文件`),
+      us.length ? list(userRows(us)) : el("p", {class: "muted"}, none));
+  }
+  return parts;
+}
+const LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。";
+
+function requirementPage(key) {
+  const r = reqs.get(key);
+  if (!r) return [el("h1", null, "没有这条需求"), el("p", null, link("#/", "回到需求列表"))];
+  const used = [], blocks = [], files = [...r.files].sort();
+  for (const [kind, title] of Object.entries(KINDS)) {
+    const own = files.filter(p => D.files[p].kind === kind);
+    if (!own.length) continue;
+    blocks.push(el("h3", null, `${title}：${own.length} 个`), list(own.map(p => {
+      const f = D.files[p], defs = f.defs.filter(d => d.reqs.includes(key)), others = fileReqs(p).filter(k => k !== key);
+      for (const d of defs) for (const u of d.users) if (!r.files.has(u.path)) used.push({...u, of: d.name});
+      const own = new Set(defs.map(d => d.name));
+      for (const u of f.importers) if (!r.files.has(u.path) && (!others.length || u.names.some(n => own.has(n)))) used.push(u);
+      return li(row([fileLink(p), " ", f.now ? "" : el("span", {class: "tag warn"}, "现在已没有")],
+          others.length ? ["也为 ", others.slice(0, 4).map(tag), others.length > 4 ? `等 ${others.length} 条` : "", " 改过"] : []),
+        defs.length ? small(kind === "test" ? `写了 ${defs.filter(d => d.test).length} 个测试` : ["写了 ", some(defs.map(d => d.name))]) : "");
+    })));
+  }
+  const mentions = D.commits.filter(c => c.mentions.includes(key));
+  return [el("h1", null, `${r.name}　${r.title}`),
+    el("p", {class: "muted"}, `${first(r)} 到 ${latest(r)} · ${r.commits.length} 个提交 · ${files.length} 个文件`),
+    el("h2", null, "改了哪些代码"),
+    el("p", {class: "muted"}, "来自写了这个编号的提交或合并记录，是真实改动。函数名是现在的代码里还留着它写的行的那些。"), blocks,
+    el("h2", null, "再改它会波及哪里"),
+    el("p", {class: "muted"}, "它写的代码，在它没改过的文件里还被谁用到。" + LIMIT),
+    users(used, "没找到。"),
+    el("h2", null, "依据的提交"), list(r.commits.map(commitRow)),
+    mentions.length ? el("details", null, el("summary", null, `另有 ${mentions.length} 个提交只是提到它，没有算进来`), list(mentions.map(commitRow))) : ""];
+}
+
+function filePage(path, line) {
+  const f = D.files[path];
+  if (!f) return [el("h1", null, "没有这个文件的记录"), el("p", null, link("#/files", "回到文件列表"))];
+  const commits = byFile.get(path) || [], none = commits.filter(c => !c.req);
+  const used = [...f.defs.flatMap(d => d.users.map(u => ({...u, of: d.name}))), ...f.importers];
+  return [el("h1", {class: "path"}, path),
+    el("p", {class: "muted"}, `${KINDS[f.kind]} · ${commits.length} 个提交`, f.now ? "" : " · 现在已没有这个文件"),
+    el("h2", null, "为哪些需求改过"),
+    fileReqs(path).length ? list(fileReqs(path).map(k => {
+      const own = commits.filter(c => c.req === k);
+      return reqRow(reqs.get(k), `${own[0].date} · ${own.length} 个提交`);
+    })) : el("p", {class: "muted"}, "没有写了需求编号的提交改过它。"),
+    none.length ? el("details", null, el("summary", null, `另有 ${none.length} 个提交没写需求编号`), list(none.map(commitRow))) : "",
+    el("h2", null, "现在被谁用到"),
+    f.read ? [el("p", {class: "muted"}, LIMIT), users(used, "没找到。")]
+      : el("p", {class: "note"}, "没有分析这个文件的调用关系，不知道谁在用它。"),
+    f.defs.length ? [el("h2", null, "里面的函数和类"), list(f.defs.map(d => {
+      const n = new Set(d.users.map(u => u.path)).size;
+      const node = li(row([el("code", null, d.name), " ", d.reqs.map(tag)], [n ? `${n} 个文件用到 · ` : "", source(path, d.line)]));
+      if (d.line === line) node.className = "at";
+      return node;
+    }))] : ""];
+}
+
+function homePage() {
+  const all = [...reqs.values()].sort((a, b) => latest(b).localeCompare(latest(a)) || b.key.localeCompare(a.key, "en", {numeric: true}));
+  const named = D.commits.filter(c => c.req).length;
+  return [el("h1", null, "需求改了哪些代码"),
+    el("p", {class: "muted"}, `${D.repo.replace("https://github.com/", "")}，截至 ${D.date} 的 `, out("/commit/" + D.commit, D.commit.slice(0, 7)),
+      `。${all.length} 条需求，来自 ${named} 个能对上编号的提交。另有 `, link("#/none", `${D.commits.length - named} 个提交没写编号`), "，对不上需求。"),
+    all.length ? list(all.map(r => reqRow(r))) : el("p", {class: "note"}, "提交里没有找到需求编号。可以用 --id 指定编号的写法。"),
+    D.predicted.length ? [el("h2", null, "还没有提交的需求"), el("p", {class: "note"}, "下面的文件是预测，多数可能不用改。"),
+      list(D.predicted.map(p => li(row([p.name], `预测 ${p.files.length} 个文件`),
+        el("div", null, p.files.map((f, i) => [i ? "、" : "", D.files[f] ? fileLink(f) : el("span", {class: "path"}, f)]).flat()))))] : ""];
+}
+function filesPage() {
+  const paths = Object.keys(D.files).filter(p => D.files[p].now);
+  return [el("h1", null, "文件为哪些需求改过"), el("p", {class: "muted"}, `现有的 ${paths.length} 个文件。为越多需求改过的排越前。`),
+    list(paths.map(p => [p, fileReqs(p)]).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+      .map(([p, ks]) => li(row([fileLink(p)], ks.length ? ks.slice(0, 5).map(tag) : "没有对应需求"))))];
+}
+function nonePage() {
+  const cs = D.commits.filter(c => !c.req);
+  return [el("h1", null, "没写需求编号的提交"), el("p", {class: "muted"}, `${cs.length} 个。它们改的代码对应不到需求。`), list(cs.map(commitRow))];
+}
+function searchPage(text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean), bare = s => s.toLowerCase().replace(/[-_\s]/g, "");
+  const has = s => words.every(w => s.toLowerCase().includes(w) || (bare(w) && bare(s).includes(bare(w))));
+  const rs = [...reqs.values()], named = rs.filter(r => has(r.name + " " + r.title));
+  const told = rs.filter(r => !named.includes(r) && r.commits.some(c => has(c.subject)));
+  const fs = Object.keys(D.files).filter(has);
+  const defs = Object.entries(D.files).flatMap(([p, f]) => f.defs.filter(d => has(d.name)).map(d => [p, d]))
+    .sort((a, b) => a[1].test - b[1].test);
+  const show = (title, items, make, most = 30) => items.length ? [el("h2", null, `${title}：${items.length} 个`),
+    list(items.slice(0, most).map(make)), items.length > most ? el("p", {class: "muted"}, `只列前 ${most} 个，可以再输几个字。`) : ""] : [];
+  const found = [...show("需求", [...named, ...told], r => reqRow(r)),
+    ...show("文件", fs, p => li(row([fileLink(p)], fileReqs(p).slice(0, 5).map(tag)))),
+    ...show("函数和类", defs, ([p, d]) => li(row([el("a", {href: fileHref(p, d.line)}, el("code", null, d.name))], p)))];
+  return [el("h1", null, `“${text}”`), found.length ? found : el("p", null, "没找到。换个词，或者只输编号里的数字。")];
+}
+
+function show() {
+  const [, page, ...rest] = location.hash.split("/"), text = box.value.trim();
+  const arg = rest[0] ? decodeURIComponent(rest[0]) : "";
+  const kids = text ? searchPage(text) : page === "r" ? requirementPage(arg) : page === "f" ? filePage(arg, Number(rest[1]))
+    : page === "files" ? filesPage() : page === "none" ? nonePage() : homePage();
+  main.replaceChildren(...kids.flat(3).filter(k => k !== ""));
+  document.title = main.querySelector("h1").textContent + " · 需求和代码互查";
+  document.getElementById("nav").replaceChildren(...[["#/", "需求", !page], ["#/files", "文件", page === "files"]].map(
+    ([href, name, on]) => el("a", {href, "aria-current": on && !text ? "page" : null}, name)));
+  const at = main.querySelector(".at");
+  at ? at.scrollIntoView({block: "center"}) : scrollTo(0, 0);
+}
+box.addEventListener("input", show);
+document.addEventListener("click", e => { const a = e.target.closest("a[href^='#']"); if (a) { box.value = ""; if (a.hash === location.hash) show(); } });
+addEventListener("hashchange", () => { box.value = ""; show(); });
+show();
+</script>
+</body>
+</html>
