@@ -555,6 +555,14 @@ blockquote p { margin: 0; }
   margin: 0;
 }
 
+/* ------------------------------------------- Home: use it yourself */
+.use-panel { margin-bottom: 28px; }
+.use-panel h2 { margin: 0 0 8px; font-size: 20px; }
+.use-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.use-panel p:last-child { margin-bottom: 0; }
+
+.doc-cards h2 { margin: 0; font-size: 16px; }
+
 /* ------------------------------------------- Home & L2: Catalog & Search */
 .catalog-head {
   display: flex;
@@ -1092,6 +1100,14 @@ blockquote p { margin: 0; }
   margin: 22px 0 8px;
 }
 
+.doc-main img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
 .doc-aside {
   position: sticky;
   top: calc(var(--header-h) + 20px);
@@ -1306,7 +1322,12 @@ pre.mermaid svg {
   .main-content { padding-top: 20px; padding-bottom: 44px; }
 
   .brand-tag { display: none; }
-  .site-nav a { padding: 6px 8px; font-size: 13.5px; }
+  .site-nav { gap: 2px; }
+  .site-nav a { padding: 6px 6px; font-size: 13.5px; white-space: nowrap; }
+  .site-nav a:first-child { display: none; }  /* the brand links home too */
+  .brand { font-size: 15px; white-space: nowrap; }
+  .header-inner { gap: 8px; }
+  .icon-btn { flex-shrink: 0; }
 
   .hero { padding: 24px 20px 22px; }
   .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -1326,4 +1347,9 @@ pre.mermaid svg {
 
   table { font-size: 13px; }
   th, td { padding: 8px 10px; }
+}
+
+@media (max-width: 480px) {
+  /* The footer links to GitHub too. */
+  .site-nav .nav-external { display: none; }
 }

@@ -20,6 +20,7 @@ itself is never copied into dist/.
 import argparse
 import html
 import json
+import posixpath
 import re
 import shutil
 import sys
@@ -51,7 +52,7 @@ def _join_lines(lines: list[str]) -> str:
 
 
 def inline(text: str) -> str:
-    """Inline markup: `code`, [text](url), **bold**, *italic*."""
+    """Inline markup: `code`, ![alt](src), [text](url), **bold**, *italic*."""
     parts = re.split(r"(`[^`]+`)", text)
     out: list[str] = []
     for part in parts:
@@ -59,6 +60,11 @@ def inline(text: str) -> str:
             out.append("<code>" + html.escape(part[1:-1]) + "</code>")
             continue
         s = html.escape(part)
+        s = re.sub(
+            r"!\[([^\]]*)\]\(([^)\s]+)\)",
+            r'<img src="\2" alt="\1" loading="lazy">',
+            s,
+        )
         s = re.sub(
             r"\[([^\]]+)\]\(([^)\s]+)\)",
             lambda m: '<a href="' + html.escape(m.group(2), quote=True)
@@ -457,6 +463,90 @@ def _render_card(page: dict, href: str, shared_links: list[str], heading_tag: st
     )
 
 
+# ------------------------------------------------------------ usage docs
+REPO_URL = "https://github.com/zhanglunet/req-code-kb"
+RAW_URL = "https://raw.githubusercontent.com/zhanglunet/req-code-kb/main"
+DOCS_DIR = ROOT.parent / "docs"
+# Pages of docs/ shown on the site, in reading order: file and summary.
+DOCS = (
+    ("use-in-your-project", "安装、改代码前先查、写图谱文件、合并后自动更新网页，一共四步。"),
+    ("for-ai", "让 Claude Code 等 AI 工具读这一页，自己完成接入，并在改代码前先查。"),
+    ("example-open-free-router", "一个公开项目接入后，网页和命令行里看到了什么。"),
+    ("trace", "图谱文件的规则，以及怎么判断一个提交、一个函数属于哪条需求。"),
+)
+_MD_LINK = re.compile(r"(\]\()([^)\s]+)(\))")
+
+
+def doc_links(md: str) -> str:
+    """Point links between docs at their pages here, and links to other
+    files of the repository at GitHub."""
+    shown = {name + ".md" for name, _ in DOCS}
+
+    def target(match: re.Match) -> str:
+        path, mark, anchor = match[2].partition("#")
+        if not path or "://" in path or path.startswith("images/"):
+            return match[0]
+        if path in shown:
+            path = path.removesuffix(".md") + ".html"
+        else:
+            path = f"{REPO_URL}/blob/main/" + posixpath.normpath("docs/" + path)
+        return match[1] + path + mark + anchor + match[3]
+
+    return _MD_LINK.sub(target, md)
+
+
+def ai_prompt() -> str:
+    """The text to hand to an AI tool: the first text block of the guide."""
+    guide = (DOCS_DIR / "use-in-your-project.md").read_text(encoding="utf-8")
+    return re.search(r"^```text\n(.*?)\n```", guide, re.S | re.M)[1]
+
+
+def build_docs(out_dir: Path, generated: str) -> list[str]:
+    """docs/: one page for each of DOCS and a list of them."""
+    out = out_dir / "docs"
+    shutil.copytree(DOCS_DIR / "images", out / "images")
+    crumb = ('<nav class="crumb" aria-label="面包屑导航"><a href="../index.html">首页</a>'
+             '<span class="crumb-sep">/</span>')
+    cards = []
+    for name, summary in DOCS:
+        md = (DOCS_DIR / f"{name}.md").read_text(encoding="utf-8")
+        title = extract_title(md)
+        body, _, headings = md_to_html(doc_links(md), strip_first_h1=True)
+        header = (
+            f'<div class="page-header">{crumb}<a href="index.html">使用文档</a>'
+            f'<span class="crumb-sep">/</span><span>{html.escape(title)}</span></nav>'
+            f'<h1>{html.escape(title)}</h1><div class="page-meta-row">'
+            f'<a class="pill" href="{REPO_URL}/blob/main/docs/{name}.md" target="_blank" '
+            'rel="noopener noreferrer">在 GitHub 上看</a>'
+            f'<a class="pill" href="{RAW_URL}/docs/{name}.md" target="_blank" '
+            'rel="noopener noreferrer">Markdown 原文</a></div></div>'
+        )
+        (out / f"{name}.html").write_text(render_template(
+            "base.html", title=title, description=html.escape(summary, quote=True),
+            body_class="page-doc", root="../",
+            content=header + f'<div class="doc-layout"><article class="doc-main">{body}</article>'
+            + toc_html(headings) + "</div>",
+            generated=generated, mermaid=""), encoding="utf-8")
+        cards.append(
+            f'<article class="card"><div class="card-top"><h2><a href="{name}.html">'
+            f'{html.escape(title)}</a></h2></div>'
+            f'<p class="card-summary">{html.escape(summary)}</p></article>')
+    lead = "查一条需求改了哪些代码、改一个文件会波及哪里，并在每次合并后得到新的图谱网页。"
+    (out / "index.html").write_text(render_template(
+        "base.html", title="使用文档", description=lead, body_class="page-source", root="../",
+        content=f'<div class="l2-hero">{crumb}<span>使用文档</span></nav><h1>使用文档</h1>'
+        f'<p class="lead">{lead}</p></div><div class="cards doc-cards">{"".join(cards)}</div>',
+        generated=generated, mermaid=""), encoding="utf-8")
+    # What AI tools look for at the root of a site (llmstxt.org).
+    (out_dir / "llms.txt").write_text(
+        "# req-code-kb\n\n> 查一条需求改了哪些代码、改一个文件会波及哪里的命令行工具 reqkb。"
+        "要给项目接入，先读“给 AI 的接入说明”。\n\n## 文档\n\n"
+        + "".join(f"- [{extract_title((DOCS_DIR / f'{name}.md').read_text(encoding='utf-8'))}]"
+                  f"({RAW_URL}/docs/{name}.md): {summary}\n" for name, summary in DOCS),
+        encoding="utf-8")
+    return ["docs/", *(f"docs/{name}.html" for name, _ in DOCS)]
+
+
 def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     config = json.loads(config_path.read_text(encoding="utf-8"))
     generated = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M CST")
@@ -466,6 +556,8 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     shutil.copy(ROOT / "assets" / "mermaid.min.js", out_dir / "assets" / "mermaid.min.js")
     shutil.copy(ROOT / "templates" / "style.css", out_dir / "assets" / "style.css")
     shutil.copy(ROOT / "templates" / "app.js", out_dir / "assets" / "app.js")
+
+    doc_urls = build_docs(out_dir, generated)
 
     mermaid_js = '<script src="{{root}}assets/mermaid.min.js"></script>'
     all_pages: list[dict] = []
@@ -630,6 +722,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '按需求构建“最小完备上下文”——做一道菜只备齐这道菜要用的料，不把整个仓库倒给读者或大模型。</p>'
         '<div class="hero-actions">'
         '<a class="btn btn-primary" href="#catalog">浏览全部知识页 ↓</a>'
+        '<a class="btn btn-secondary" href="docs/index.html">使用文档</a>'
         '<a class="btn btn-secondary" href="https://github.com/zhanglunet/req-code-kb" target="_blank" rel="noopener noreferrer">查看工具仓库</a>'
         '</div>'
         '<div class="stats-strip">'
@@ -651,6 +744,16 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<div class="pillar"><span class="pillar-num">03 · 一页里有什么</span>'
         '<h2>从需求原文到回流记录</h2>'
         '<p>包含需求原文、精确到提交的相关文件表、Mermaid 调用链图、影响面、群消息佐证与验收清单；做完后真实改动记回页末。</p></div>'
+        '</section>'
+    )
+
+    use = (
+        '<section class="panel use-panel" id="use">'
+        '<h2>在你的项目里用</h2>'
+        '<p>查一条需求改了哪些代码、改一个文件会波及哪里。把这段话发给 Claude Code 等 AI 编程工具，让它帮你接入：</p>'
+        f'<pre><code>{html.escape(ai_prompt())}</code></pre>'
+        '<p>想自己动手，看<a href="docs/use-in-your-project.html">四步教程</a>；'
+        '想先看效果，看<a href="docs/example-open-free-router.html">真实项目的例子</a>。</p>'
         '</section>'
     )
 
@@ -695,7 +798,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         description="req-code-kb 需求代码知识库：按需求构建最小完备上下文，结合调用图与 PageRank 沉淀结构化代码知识页。",
         body_class="page-home",
         root="",
-        content=hero + pillars + catalog + methodology,
+        content=hero + use + pillars + catalog + methodology,
         generated=generated,
         mermaid="",
     )
@@ -705,7 +808,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in l2_urls
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages

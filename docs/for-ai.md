@@ -1,0 +1,161 @@
+# 给 AI 的接入说明
+
+这份说明写给 Claude Code 这类能运行命令的 AI 编程工具。用户让你给一个项目接入“需求和代码图谱”时，按“接入”做；
+项目已经接入、你要改代码时，按“改代码之前先查”做。人看的教程在[在你的项目里用](use-in-your-project.md)。
+
+`reqkb` 从 Git 提交里的需求编号找出每条需求改了哪些代码，再从 Python 的导入和调用找出谁在用它们。不调用大模型，不上传代码。
+
+## 改代码之前先查
+
+```bash
+reqkb impact src/app/export.py --json          # 文件
+reqkb impact src/app/export.py:save --json     # 函数
+reqkb impact PRD-31 --json                     # 需求
+```
+
+| 字段 | 意思 |
+| --- | --- |
+| `kind` | `file`、`definition`（函数或类）、`requirement`；`unclear` 表示没找到或有多个符合，看 `candidates`，换成完整写法再查 |
+| `requirements` | 查文件或函数时，为哪些需求改过，`goal` 是要解决什么。你的改动不要破坏它们 |
+| `files`、`related` | 查需求时，它改了哪些文件，和哪些需求有关 |
+| `used_by.code` | 用到它的代码。改了参数、返回值或行为，要逐个检查 |
+| `used_by.tests` | 用到它的测试，改完至少跑这些 |
+| `state` | `on` 接进了程序，`alone` 只能单独运行，`off` 写好了但程序没用到，`apart` 不知道怎么运行，`nil` 不含程序代码，空值表示不知道 |
+| `analysed` | 查文件时才有。`false` 表示没分析过它的调用关系，这时 `used_by` 为空不说明任何事 |
+
+- 退出码 2 就是 `unclear`。
+- 查的是最近一次提交，你还没提交的改动不在里面。
+- `used_by` 为空不等于没人用。按名字动态加载的、通过命令行或网络调用的都看不到，删代码前要另外用文本搜索确认。
+- 只有 Python 有 `used_by` 和 `state`。别的语言只能查到为哪些需求改过。
+
+## 接入
+
+在新分支上做，做完交给用户看，不要自己合并。先看仓库里有没有 `reqkb.json` 和用到
+`zhanglunet/req-code-kb` 的工作流，已经有的就在上面改，不要另建一份。
+
+### 第 1 步：安装，确认历史完整
+
+```bash
+command -v reqkb || pipx install git+https://github.com/zhanglunet/req-code-kb
+git rev-parse --is-shallow-repository
+```
+
+需要 Python 3.10 以上。没有 `pipx` 就建一个虚拟环境，在里面用 `pip install`，不要改系统自带的 Python。
+第二条输出 `true` 时，先运行 `git fetch --unshallow`。
+
+### 第 2 步：找出需求编号的写法
+
+```bash
+git log --format=%s | grep -oE '[A-Za-z]+-[0-9]+|#[0-9]+' | sed -E 's/[0-9]+$//' | sort | uniq -c | sort -rn | head
+```
+
+- 多数是 `PRD-` 或 `REQ-`：默认就能认，不用设置。
+- 是别的前缀，例如 `JOB-`：在 `reqkb.json` 里写 `"id": "JOB-\\d+"`。
+- 只有 `#12` 这样的 PR 号：写 `"id": "#\\d+"`，把每个 PR 当一条需求。
+- 都没有：停下来告诉用户，提交里没有编号就对不上需求，请用户决定以后怎么写。不要改写历史提交。
+
+然后生成一次网页，看对上了多少：
+
+```bash
+reqkb trace --id 'JOB-\d+' --out "$(mktemp -d)/map.html"
+```
+
+默认写法不用加 `--id`。它会输出“46 条需求，来自 422 个提交里能对上编号的 274 个”这样一行，记下来，最后告诉用户。
+
+### 第 3 步：起草 reqkb.json
+
+放在仓库根目录：
+
+```json
+{
+  "entries": {"src/app/cli.py": "app 命令"},
+  "capabilities": [
+    {"id": "reports", "name": "报表", "about": "生成和发送报表"}
+  ],
+  "requirements": {
+    "PRD-31": {
+      "capability": "reports",
+      "goal": "把报表导出成文件",
+      "source": "docs/plans/prd-31.md"
+    },
+    "PRD-32": {
+      "capability": "reports",
+      "goal": "按时把报表发给订阅的人",
+      "source": "docs/plans/prd-32.md",
+      "relations": [{"to": "PRD-31", "why": "发送前用它导出", "lines": [12]}]
+    }
+  }
+}
+```
+
+- `entries`：程序真正的启动文件，从 `pyproject.toml` 的 `[project.scripts]`、`Dockerfile`、启动脚本里找，写仓库里的路径。
+  漏写会让用到的代码显示成“程序没用到”。不是 Python 项目就不写。
+- `capabilities`：从用户的角度归成几项业务能力，一般 3 到 10 项，不要照抄目录名。`id`、`name`、`about` 都要写。
+- `requirements`：只写提交里出现过、又有文档可依据的需求。`capability`、`goal`、`source` 都要写。
+- `goal`：读完 `source` 再写，用没参与的人也能懂的一句话说明要解决什么，不写怎么实现。
+  文档里没有依据的不要猜，这条需求先不写进去，并告诉用户。
+- `source`：已经提交进仓库的文档路径，不能是网址。
+- `relations`：文档里明确写了和另一条需求有关才加。用 `grep -n 'PRD-31' docs/plans/prd-32.md` 找行号；
+  `lines` 指的那几行必须写出对方的完整编号。只是说明各管各的，`why` 以“分工”开头。
+
+需求很多时，先写最近的 20 条左右，请用户确认写法合适再补其余的。
+仓库是公开的，就不要把别处私有文档的内容写进来。
+
+### 第 4 步：检查
+
+```bash
+reqkb trace --out "$(mktemp -d)/map.html"
+reqkb impact PRD-32
+```
+
+第一条提示“图谱文件里有几处对不上现在的仓库”时，按列出的逐条改，直到没有。报“错误”就是格式或入口路径不对。
+第二条换成真实的编号，抽查 3 条：文件和 `git log --stat` 里那几个提交的改动一致，`goal` 和文档一致。
+
+### 第 5 步：加工作流
+
+新建 `.github/workflows/requirements-map.yml`，`main` 换成项目的主干分支名：
+
+```yaml
+name: 需求和代码图谱
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # 要有完整历史
+      - uses: zhanglunet/req-code-kb@main
+```
+
+网页放在每次运行的 Artifacts 里，不会发布成网站。公开仓库的，任何登录了 GitHub 的人都能打开。
+不要另外把网页发布到公开的地方，也不要把生成的 HTML 提交进仓库。项目不在 GitHub 上就跳过这一步。
+
+### 第 6 步：写进项目说明
+
+项目有 `AGENTS.md` 或 `CLAUDE.md` 就加在里面，两个都有而且内容各自独立就都加。
+都没有就新建你自己会读的那一份，Claude Code 读的是 `CLAUDE.md`：
+
+```markdown
+## 改代码之前
+
+改一个文件之前，先运行 `reqkb impact <文件路径> --json`，看它为哪些需求改过、被谁用到，改完跑列出的测试。
+没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
+结果为空不等于没人用：按名字动态调用的看不出来。
+提交标题要写需求编号，例如 `[PRD-31] 导出报表`。
+```
+
+最后一行的编号换成项目自己的写法。
+
+### 第 7 步：告诉用户
+
+- 多少个提交对上了编号，有几条需求；
+- 哪些需求因为没有文档而没写 `goal`；
+- `goal` 是你归纳的，请用户看一遍再合并；
+- 合并后在仓库的 Actions 里打开“需求和代码图谱”最近一次运行，点摘要里的链接就能看到网页。

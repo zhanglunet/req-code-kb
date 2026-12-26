@@ -122,7 +122,7 @@
   });
 
   /* 5. Copy button on code blocks */
-  document.querySelectorAll('.doc-main pre:not(.mermaid)').forEach(function (pre) {
+  document.querySelectorAll('.doc-main pre:not(.mermaid), .use-panel pre').forEach(function (pre) {
     var code = pre.querySelector('code');
     if (!code || !navigator.clipboard) return;
     var btn = document.createElement('button');
