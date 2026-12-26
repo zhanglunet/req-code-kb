@@ -8,6 +8,27 @@ groups. No whole-repo dumping.
 进来，只给它建最小完备上下文，沉淀成一页“需求知识页”；需求越多，
 库越完善；死需求、死代码不用管。
 
+## 三张图看懂需求和代码图谱
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/figure-problem-dark.png">
+  <img src="docs/images/figure-problem-light.png" alt="改 failover_audit.py 之前：它为 3 条需求改过，被 3 个代码文件和 8 个测试文件用到">
+</picture>
+
+真实例子，来自公开项目 open-free-router，见[完整例子](docs/example-open-free-router.md)。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/figure-usage-dark.png">
+  <img src="docs/images/figure-usage-light.png" alt="接入做一次：安装命令、起草 reqkb.json、加 GitHub 工作流、写进项目说明；以后每次改代码：先查、改代码、提交时写需求编号、合并后网页自动更新">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/figure-inside-dark.png">
+  <img src="docs/images/figure-inside-light.png" alt="从 Git 提交、Python 代码和 reqkb.json 算出图谱，再用 reqkb impact 和 reqkb trace 查看">
+</picture>
+
+“谁在用谁”目前只支持 Python，按名字动态调用的看不出来，见[判断规则](docs/trace.md)。
+
 ## 让 AI 帮你接入
 
 在你自己的项目里打开 Claude Code 或别的 AI 编程工具，把这段话发给它，就能查每条需求改了哪些代码、改一个文件会波及哪里：

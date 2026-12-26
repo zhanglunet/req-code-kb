@@ -9,6 +9,8 @@
 只做前两步就能查。后两步补上“需求是为了什么”和自动更新。
 真实项目接入后是什么样，见[例子：open-free-router](example-open-free-router.md)。
 
+![接入做一次：安装命令、起草 reqkb.json、加 GitHub 工作流、写进项目说明；以后每次改代码：先查、改代码、提交时写需求编号、合并后网页自动更新](images/figure-usage-light.png)
+
 ## 让 AI 帮你接入
 
 在你的项目里打开 Claude Code 或别的 AI 编程工具，把这段话发给它：

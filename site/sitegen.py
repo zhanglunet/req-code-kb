@@ -28,6 +28,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from figures import figures_html
+
 ROOT = Path(__file__).resolve().parent
 CJK = r"\u4e00-\u9fff"
 _CJK_END = re.compile("[" + CJK + "]$")
@@ -721,7 +723,8 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<p class="lead"><strong>req-code-kb</strong>（requirement · code · knowledge base）：'
         '按需求构建“最小完备上下文”——做一道菜只备齐这道菜要用的料，不把整个仓库倒给读者或大模型。</p>'
         '<div class="hero-actions">'
-        '<a class="btn btn-primary" href="#catalog">浏览全部知识页 ↓</a>'
+        '<a class="btn btn-primary" href="#overview">三张图看懂 ↓</a>'
+        '<a class="btn btn-secondary" href="#catalog">浏览全部知识页</a>'
         '<a class="btn btn-secondary" href="docs/index.html">使用文档</a>'
         '<a class="btn btn-secondary" href="https://github.com/zhanglunet/req-code-kb" target="_blank" rel="noopener noreferrer">查看工具仓库</a>'
         '</div>'
@@ -798,7 +801,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         description="req-code-kb 需求代码知识库：按需求构建最小完备上下文，结合调用图与 PageRank 沉淀结构化代码知识页。",
         body_class="page-home",
         root="",
-        content=hero + use + pillars + catalog + methodology,
+        content=hero + figures_html() + use + pillars + catalog + methodology,
         generated=generated,
         mermaid="",
     )
