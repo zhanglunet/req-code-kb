@@ -235,6 +235,22 @@ class Commands(unittest.TestCase):
         self.assertEqual([(data["steps"][a["to"]]["name"], a["way"]) for a in route["around"]],
                          [("cli", "group"), ("users", "group")])
 
+    def test_groups_from_another_file(self):
+        """The files of the commands name neither click nor Typer."""
+        files = {
+            "a_deep.py": "from sub import jobs\n@jobs.command()\ndef purge(): pass\n",
+            "root.py": "import click\n@click.group()\ndef cli(): pass\ndef plain(): pass\n",
+            "sub.py": "from root import cli\n@cli.group()\ndef jobs():\n" + SAVE,
+            "other.py": "from root import plain\n@plain.command()\ndef nothing(): pass\n",
+            "app.py": "import typer\napp = typer.Typer()\n",
+            "start.py": "from app import app\n@app.callback()\ndef init():\n" + SAVE,
+            "work.py": "from app import app\n@app.command()\ndef work(): pass\n"}
+        self.assertEqual({k: v[1] for k, v in entries(files).items()},
+                         {"命令 jobs purge": "purge", "命令 work": "work"})
+        data = chain.chains_of(files)
+        self.assertEqual({r["url"]: list(chain.tables_of(data, r)) for r in data["routes"]},
+                         {"jobs purge": ["log"], "work": ["log"]})
+
     def test_flask_and_typer(self):
         self.assertEqual({k: v[1] for k, v in entries({
             "app.py": (
