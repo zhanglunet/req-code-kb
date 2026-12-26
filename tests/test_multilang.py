@@ -1,6 +1,9 @@
 """Optional JavaScript, Bash and SQL indexing through the usual CLI."""
 
+import contextlib
 from importlib.util import find_spec
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,8 +12,11 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
+from test_trace import Repo
+
+from reqkb.cli import main as cli_main
 from reqkb.graph import CallGraph
 from reqkb.parse import parse_repo
 from reqkb.retrieve import TfIdfIndex, build_context
@@ -236,6 +242,26 @@ class MultilangTest(unittest.TestCase):
                 self.assertEqual(ctx.file_paths(), expected)
 
     @unittest.skipUnless(HAS_PARSERS, "install requirements-treesitter.txt")
+    def test_users_of_a_script_are_not_said_to_be_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("PRD-1 format", {
+                "format.mjs": "export function format(x) { return x; }\n",
+                **{f"job{n}.mjs": "import { format } from './format.mjs';\nformat(1);\n"
+                   for n in range(5)}})
+            for query in ("format.mjs", "format.mjs:format", "PRD-1"):
+                with self.subTest(query):
+                    ask = ("impact", query, "--repo", tmp, "--language", "javascript")
+                    with contextlib.redirect_stdout(io.StringIO()) as out:
+                        cli_main([*ask, "--json"])
+                    answer = json.loads(out.getvalue())
+                    self.assertFalse(answer.get("analysed"))
+                    with contextlib.redirect_stdout(io.StringIO()) as out:
+                        cli_main(ask)
+                    self.assertIn("没有分析", out.getvalue())
+                    self.assertNotIn("0 个文件", out.getvalue())
+            self.assertEqual(answer["files"][0]["wrote"], ["format"])
+
     def test_both_pipeline_entry_points_accept_optional_languages(self):
         languages = ("--language", "javascript", "--language", "bash", "--language", "sql")
         common = ("--repo", str(self.repo), "--req", str(self.req), *languages)

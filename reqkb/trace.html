@@ -42,7 +42,7 @@ li details { margin: 0; font-size: 13px; } li summary { margin: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .card h2 { margin: 0; } .card > p { margin: 2px 0 10px; } .card > p.links { margin: 12px 0 0; }
 .goals { border: 0; border-radius: 0; background: none; } .goals li { padding: 6px 0 6px 12px; border: 0; border-left: 4px solid var(--s); margin-top: 6px; }
-.on { --s: #16875a; } .alone { --s: #2f6fde; } .off { --s: #d97706; } .nil, .apart { --s: #94a3b8; }
+.on { --s: #16875a; } .alone { --s: #2f6fde; } .off { --s: #d97706; } .nil, .apart { --s: #94a3b8; } .unread { --s: #8b5cf6; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 18px; font-size: 14px; }
 .key span::before, .state::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--s); margin-right: 6px; }
 .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
@@ -132,16 +132,18 @@ function users(all, none) {
 }
 // --- the map: capability, requirement, file, how the program gets there ---
 const O = D.outline;
-const STATES = {on: "接进了程序", alone: "只能单独运行", off: "写好了，但程序没用到", apart: "代码在程序包外面，不知道怎么运行", nil: "不含程序代码"};
+const STATES = {on: "接进了程序", alone: "只能单独运行", off: "写好了，但程序没用到", apart: "代码在程序包外面，不知道怎么运行", unread: "代码没有分析，不知道有没有接进程序", nil: "不含程序代码"};
 const base = path => path.endsWith("/__init__.py") ? path.split("/").slice(-2).join("/") : path.split("/").at(-1);
 const about = key => O.requirements[key] || {goal: "", relations: []};
 const goal = r => about(r.key).goal || r.title;
 const program = r => [...r.files].filter(p => D.files[p].program && D.files[p].kind === "code").sort();
+const unread = r => [...r.files].filter(p => D.files[p].unread);
+const UNREAD = "只分析能解析的 Python 文件，别的文件请用文本搜索确认谁在用。";
 const fileState = f => f.way.length ? "on" : f.alone.length ? "alone" : "off";
 function state(r) {
   const found = program(r).map(p => fileState(D.files[p]));
   return ["on", "alone", "off"].find(s => found.includes(s))
-    || ([...r.files].some(p => D.files[p].now && D.files[p].read && D.files[p].kind === "code") ? "apart" : "nil");
+    || ([...r.files].some(p => D.files[p].now && D.files[p].read && D.files[p].kind === "code") ? "apart" : unread(r).length ? "unread" : "nil");
 }
 const count = (rs, s) => rs.filter(r => state(r) === s).length;
 const inCapability = id => [...reqs.values()].filter(r => about(r.key).capability === id);
@@ -217,13 +219,14 @@ function relationList(all, key) {
 }
 
 function mapPage() {
-  const all = [...reqs.values()], off = count(all, "off");
+  const all = [...reqs.values()], off = count(all, "off"), missed = count(all, "unread");
   const rest = all.filter(r => !about(r.key).capability);
   const goals = rs => el("ul", {class: "goals"}, rs.map(r => el("li", {class: state(r)}, link(reqHref(r.key), goal(r)), " ", el("small", {style: "white-space:nowrap"}, r.name))));
   const order = Object.keys(STATES), sorted = rs => rs.sort((a, b) => order.indexOf(state(a)) - order.indexOf(state(b)));
   return [el("h1", null, "需求和代码图谱"),
     el("p", {class: "muted"}, `${D.repo.replace("https://github.com/", "")}，截至 ${D.date}。${all.length} 条需求${rest.length ? `，其中 ${all.length - rest.length} 条` : ""}归成 ${O.capabilities.length} 项业务能力。点能力看它的图，点需求看它落在哪些代码${W ? "、接口和表" : ""}上。`),
     off ? el("p", {class: "note"}, `${all.length} 条需求里，${off} 条的代码写好了，但按导入关系看，运行程序时走不到。`) : "",
+    missed ? el("p", {class: "note"}, `${all.length} 条需求里，${missed} 条的代码没有分析，不知道有没有接进程序。${UNREAD}`) : "",
     legend(all),
     tableOverview(),
     W ? el("h2", null, "每项能力的需求") : "",
@@ -275,10 +278,10 @@ function requirementMap(r) {
       el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "归纳自 ", !a.source ? "提交标题" : D.files[a.source] ? fileLink(a.source) : a.source)] : "",
     el("h2", null, "落在哪些代码上"), el("p", null, el("span", {class: "state " + state(r)}, STATES[state(r)])),
     paths.length ? [graph(columns, [...paths.map(p => [r.key, p]), ...edges], widths(columns)), el("p", {class: "muted"}, STATIC)]
-      : el("p", {class: "muted"}, state(r) === "apart" ? "它的代码不在程序包里，也没有自己的入口，见下面的文件。" : "它改的是文档、网站、配置或插件清单，见下面的文件。"),
+      : el("p", {class: "muted"}, state(r) === "apart" ? "它的代码不在程序包里，也没有自己的入口，见下面的文件。" : state(r) === "unread" ? "它改了代码，但没有分析这些代码怎么运行，见下面的文件。" : "它改的是文档、网站、配置或插件清单，见下面的文件。"),
     el("h2", null, "和哪些需求有关"), relationList(relations(r.key), r.key)];
 }
-const LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。";
+const LIMIT = "只列 Python 里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。";
 
 // --- endpoints and tables, for projects that have them ---
 const W = D.web, NOUN = W ? W.noun : "接口", HOW = {read: "读", write: "写", schema: "改结构", mention: "提到"};
@@ -378,7 +381,7 @@ function requirementPage(key) {
         defs.length ? small(kind === "test" ? `写了 ${defs.filter(d => d.test).length} 个测试` : ["写了 ", some(defs.map(d => d.name))]) : "");
     })));
   }
-  const mentions = D.commits.filter(c => c.mentions.includes(key));
+  const mentions = D.commits.filter(c => c.mentions.includes(key)), missed = unread(r);
   return [el("h1", null, `${r.name}　${r.title}`),
     el("p", {class: "muted"}, `${first(r)} 到 ${latest(r)} · ${r.commits.length} 个提交 · ${files.length} 个文件`),
     O ? requirementMap(r) : "",
@@ -387,7 +390,8 @@ function requirementPage(key) {
     el("p", {class: "muted"}, "来自写了这个编号的提交或合并记录，是真实改动。函数名是现在的代码里还留着它写的行的那些。"), blocks,
     el("h2", null, "再改它会波及哪里"),
     el("p", {class: "muted"}, "它写的代码，在它没改过的文件里还被谁用到。" + LIMIT),
-    users(used, "没找到。"),
+    missed.length ? el("p", {class: "note"}, `它改的代码里，有 ${missed.length} 个文件没有分析调用关系，不知道谁在用它们。${UNREAD}`) : "",
+    missed.length && !files.some(p => D.files[p].read) ? "" : users(used, "没找到。"),
     el("h2", null, "依据的提交"), list(r.commits.map(commitRow)),
     mentions.length ? el("details", null, el("summary", null, `另有 ${mentions.length} 个提交只是提到它，没有算进来`), list(mentions.map(commitRow))) : ""];
 }
@@ -410,7 +414,7 @@ function filePage(path, line) {
     none.length ? el("details", null, el("summary", null, `另有 ${none.length} 个提交没写需求编号`), list(none.map(commitRow))) : "",
     el("h2", null, "现在被谁用到"),
     f.read ? [el("p", {class: "muted"}, LIMIT), users(used, "没找到。")]
-      : el("p", {class: "note"}, "没有分析这个文件的调用关系，不知道谁在用它。"),
+      : el("p", {class: "note"}, "没有分析这个文件的调用关系，不知道谁在用它。", f.now ? UNREAD : ""),
     webOfFile(path),
     f.defs.length ? [el("h2", null, "里面的函数和类"), list(f.defs.map(d => {
       const n = new Set(d.users.map(u => u.path)).size;

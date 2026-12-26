@@ -9,8 +9,10 @@ from .entries import HTTP
 from .trace import key_of
 
 STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好了，但程序没用到",
-          "apart": "代码在程序包外面，不知道怎么运行", "nil": "不含程序代码"}
-LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。"
+          "apart": "代码在程序包外面，不知道怎么运行", "unread": "代码没有分析，不知道有没有接进程序",
+          "nil": "不含程序代码"}
+LIMIT = "只列 Python 里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。"
+UNREAD = "只分析能解析的 Python 文件，别的文件请用文本搜索确认谁在用。"
 WEB_LIMIT = "接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。"
 _MOST = 20  # shown per list
 
@@ -82,7 +84,11 @@ class _View:
         for state, holds in (("on", "way"), ("alone", "alone"), ("off", "program")):
             if any(f[holds] for f in code):
                 return state
-        return "apart" if code else "nil"
+        return "apart" if code else "unread" if self.unread(paths) else "nil"
+
+    def unread(self, paths: list[str]) -> list[str]:
+        """Those holding code whose users are not known."""
+        return [p for p in paths if self.files[p]["unread"]]
 
     def users(self, uses: list[tuple[dict, str]]) -> dict[str, list[dict]]:
         """Users with what they use, one entry for each file they are in."""
@@ -134,8 +140,9 @@ class _View:
                          if lines[n]["line"] <= line <= lines[n]["end"] and n != name})
         return self._answer(
             "definition", path=path, name=name, line=found["line"],
-            state=self.state([path]) if file["kind"] == "code" else None,
+            state=self.state([path]) if file["kind"] == "code" and file["read"] else None,
             requirements=[self.brief(k) for k in found["reqs"]], same_file=inside,
+            analysed=file["read"],
             endpoints=self._endpoints(path, name),
             used_by=self.users([(u, name) for u in found["users"]]))
 
@@ -151,7 +158,7 @@ class _View:
             uses += [(u, "") for u in file["importers"] if u["path"] not in own
                      and (self.keys(path) == [key] or names & set(u["names"]))]
             files.append({"path": path, "kind": file["kind"], "exists": file["now"],
-                          "wrote": [d["name"] for d in wrote]})
+                          "analysed": file["read"], "wrote": [d["name"] for d in wrote]})
         stated = [(a, r) for a, about in self.outline.get("requirements", {}).items()
                   for r in about["relations"] if key in (a, r["to"])]
         related = [{"from": self.requirements[a]["name"], "to": self.requirements[r["to"]]["name"],
@@ -163,6 +170,7 @@ class _View:
         web = self.web and self.web.requirement(key)
         return self._answer("requirement", **self.brief(key), state=self.state(sorted(own)),
                             files=files, related=related, used_by=self.users(uses),
+                            not_analysed=self.unread(sorted(own)),
                             endpoints=web and [{k: v for k, v in entry.items() if k != "route"}
                                                for entry in web["routes"]],
                             tables=web and web["tables"])
@@ -261,6 +269,11 @@ def render(answer: dict) -> str:
                                          for r in answer["related"]])]
         if answer["endpoints"] is not None:
             out += _of_requirement(answer)
+        if missed := answer["not_analysed"]:
+            out += [f"有 {len(missed)} 个代码文件没有分析调用关系，不知道谁在用它们：",
+                    *_capped([f"  {path}" for path in missed])]
+            if not any(f["analysed"] for f in answer["files"]):
+                return "\n".join([*out, UNREAD, _seen(answer)]) + "\n"
         out += ["再改它会波及它没改过的这些文件："]
     elif kind == "file":
         out = [answer["path"] + ("" if answer["exists"] else "（现在已没有）")]
@@ -270,12 +283,15 @@ def render(answer: dict) -> str:
             out.append(f"另有 {answer['unnamed_commits']} 个改过它的提交没写需求编号。")
         if not answer["analysed"]:
             return "\n".join([*out, "没有分析这个文件的调用关系，不知道谁在用它。",
-                              _seen(answer)]) + "\n"
+                              *([UNREAD] if answer["exists"] else []), _seen(answer)]) + "\n"
     else:
         out = [f"{answer['path']}:{answer['line']}  {answer['name']}", *state,
                *_requirements(answer["requirements"], "它现在的代码行都不是带编号的提交写的。")]
         if answer["same_file"]:
             out.append("同一文件里用到它的：" + "、".join(answer["same_file"][:_MOST]))
+        if not answer["analysed"]:
+            return "\n".join([*out, "没有分析它的调用关系，不知道谁在用它。", UNREAD,
+                              _seen(answer)]) + "\n"
     out += _users(answer["used_by"])
     if answer["endpoints"] is not None and kind != "requirement":
         out += [f"会受影响的{_noun(answer['endpoints'])}：{len(answer['endpoints'])} 个", *_endpoints(answer["endpoints"])]

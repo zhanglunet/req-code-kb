@@ -92,6 +92,35 @@ class Impact(unittest.TestCase):
             with self.subTest(query):
                 self.assertEqual(self.ask(query)["state"], state)
 
+    def test_code_that_is_not_analysed(self):
+        self.repo.commit("PRD-35 total", {
+            "web/total.ts": "export const total = 1;\n", "web/broken.py": "def (:\n",
+            "docs/35.md": "# PRD-35\n"})
+        self.repo.commit("PRD-36 style", {"web/a.css": "a {}\n", "web/a.json": "{}\n"})
+        self.repo.commit("PRD-37 both", {
+            "web/total.ts": "export const total = 2;\n", "app/cli.py":
+            "from app import export\n\ndef main():\n    return export.save()\n"})
+        self.use_map()
+        answer = self.ask("PRD-35")
+        self.assertEqual((answer["state"], answer["not_analysed"]),
+                         ("unread", ["web/broken.py", "web/total.ts"]))
+        text = self.run_cli("impact", "PRD-35")[1]
+        self.assertIn("代码没有分析", text)
+        self.assertNotIn("0 个文件", text)
+        self.assertNotIn("不含程序代码", text)
+        self.assertEqual(self.ask("PRD-36")["state"], "nil")
+        # What is known of the Python part is still told.
+        self.assertEqual((self.ask("PRD-37")["state"], self.ask("PRD-37")["not_analysed"]),
+                         ("on", ["web/total.ts"]))
+        text = self.run_cli("impact", "PRD-37")[1]
+        self.assertIn("有 1 个代码文件没有分析", text)
+        self.assertIn("用到它的代码", text)
+        self.assertEqual((self.ask("web/total.ts")["analysed"], self.ask("web/total.ts")["state"]),
+                         (False, None))
+        page = str(self.root.parent / (self.root.name + ".html"))
+        self.addCleanup(os.remove, page)
+        self.assertIn("有 2 个代码文件没有分析", self.run_cli("trace", "--out", page)[1])
+
     def test_questions_at_the_same_time(self):
         script = [sys.executable, "-m", "reqkb", "impact", "save", "--repo", str(self.root)]
         where = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")

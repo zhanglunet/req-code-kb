@@ -73,6 +73,35 @@ class Subjects(unittest.TestCase):
                 self.assertEqual(title_of([{"subject": s} for s in subjects], PATTERN), expected)
 
 
+class MixedIds(unittest.TestCase):
+    """The ways to write ids that docs/for-ai.md gives for PRD-12 beside #12."""
+
+    def names(self, pattern: str) -> dict[str, str | None]:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for subject in ("[PRD-12] export (#34)", "Bump a library (#35)", "Fix #36 (#37)",
+                            "Fix a crash (#38)\n\nMore about it."):
+                repo.commit(subject, {"a.txt": subject})
+            repo.git("switch", "-q", "-c", "topic")
+            repo.commit("tidy", {"b.txt": "b"})
+            repo.git("switch", "-q", "main")
+            repo.git("merge", "-q", "--no-ff", "-m", "Merge pull request #39 from me/topic", "topic")
+            return {c["subject"].split(" (")[0]: c["req"]
+                    for c in read_commits(tmp, "HEAD", re.compile(pattern, re.I))}
+
+    def test_issue_numbers_without_those_of_pull_requests(self):
+        guide = (Path(__file__).parent.parent / "docs" / "for-ai.md").read_text(encoding="utf-8")
+        pattern = json.loads(re.search(r'^ *(\{"id": .*\})$', guide, re.M)[1])["id"]
+        self.assertEqual(self.names(pattern), {
+            "[PRD-12] export": "PRD-12", "Bump a library": None, "Fix #36": "#-36",
+            "Fix a crash": None, "tidy": None})
+
+    def test_pull_requests_count_when_asked_for(self):
+        self.assertEqual(self.names(r"PRD-\d+|#\d+"), {
+            "[PRD-12] export": "PRD-12", "Bump a library": "#-35", "Fix #36": "#-36",
+            "Fix a crash": "#-38", "tidy": "#-39"})
+
+
 class Trace(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
