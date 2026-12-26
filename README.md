@@ -8,6 +8,18 @@ groups. No whole-repo dumping.
 进来，只给它建最小完备上下文，沉淀成一页“需求知识页”；需求越多，
 库越完善；死需求、死代码不用管。
 
+## 让 AI 帮你接入
+
+在你自己的项目里打开 Claude Code 或别的 AI 编程工具，把这段话发给它，就能查每条需求改了哪些代码、改一个文件会波及哪里：
+
+```text
+请读 https://raw.githubusercontent.com/zhanglunet/req-code-kb/main/docs/for-ai.md ，
+按里面的步骤给当前项目接入需求和代码图谱。
+改动放在新分支里，先给我看，不要直接合并。
+```
+
+想自己动手，见[在你的项目里用](docs/use-in-your-project.md)。
+
 ## 快速开始
 
 默认流程只用 Python 标准库（Python 3.10+）。在本仓库目录里可以直接用 `python -m reqkb`；
@@ -59,7 +71,16 @@ python3 tests/test_multilang.py
 [按意图查找](docs/evidence.md#按意图查找)。哪些有测试或人工审核作依据、哪些还要人核对，见
 [验证状态与待核队列](docs/verification.md)。
 
-想查一条做完的需求改了哪些代码、改一个文件会波及哪里，见[需求和代码互查](docs/trace.md)。
+## 需求和代码图谱
+
+想查一条做完的需求改了哪些代码、改一个文件会波及哪里，用 `reqkb impact` 和 `reqkb trace`：
+
+- [在你的项目里用](docs/use-in-your-project.md)：安装、查询、写图谱文件、合并后自动更新网页
+- [给 AI 的接入说明](docs/for-ai.md)：让 Claude Code 等 AI 工具自己完成接入，并在改代码前先查
+- [例子：open-free-router](docs/example-open-free-router.md)：一个真实项目接入后看到了什么
+- [需求和代码互查](docs/trace.md)：图谱文件的规则，以及怎么判断
+
+网站上也能看：<https://req-code-kb.pages.dev/docs/>
 
 ## 它怎么做
 

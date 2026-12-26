@@ -38,6 +38,12 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 
 再跑一遍生成器即可。`sources.json` 是本地配置，不会进 `dist/`。
 
+## 使用文档页
+
+`docs/` 下的几份文档会生成网站上的“使用文档”，直接改 Markdown 就行，不要另写一份。
+要多放一份，在 `sitegen.py` 的 `DOCS` 里加一行。图片放在 `docs/images/`。
+`llms.txt` 也由这份清单生成，给 AI 工具找文档用。
+
 ## 文件
 
 | 文件 | 作用 |
