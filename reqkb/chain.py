@@ -60,6 +60,8 @@ class Table:
     line: int = 0
     model: str = ""  # the class standing for it
     derived: bool = False  # named by the framework's rule, not in the code
+    # Its class and those above it: path, name, and the lines outside functions.
+    body: tuple[tuple[str, str, int, int], ...] = ()
 
 
 @dataclass
@@ -93,10 +95,26 @@ def _find_models(project: Project) -> dict[Key, Table]:
     for path, file in project.files.items():
         for index, (qualname, node, _) in enumerate(file.definitions):
             if isinstance(node, ast.ClassDef) and (named := _table_of(project, (path, index))):
-                found[path, index] = Table(named[0], path, node.lineno, qualname, named[1])
+                found[path, index] = Table(named[0], path, node.lineno, qualname, named[1],
+                                           _body(project, (path, index)))
     for name, table in FRAMEWORK_MODELS.items():
         found[name, -1] = Table(table, model=name.rpartition(".")[2], derived=True)
     return found
+
+
+def _body(project: Project, key: Key) -> tuple[tuple[str, str, int, int], ...]:
+    found = []
+    for owner in project.bases(key)[0]:
+        node = project.node(owner)
+        start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+        for part in [p for p in node.body if isinstance(p, FUNCTIONS)]:
+            head = min([part.lineno, *(d.lineno for d in part.decorator_list)])
+            if head > start:
+                found.append((owner[0], project.qualname(owner), start, head - 1))
+            start = part.end_lineno + 1
+        if start <= node.end_lineno:
+            found.append((owner[0], project.qualname(owner), start, node.end_lineno))
+    return tuple(found)
 
 
 def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
@@ -557,7 +575,8 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
 def _table(name: str, tables: dict[str, Table]) -> dict:
     # SQL may write the schema in front: public.users
     table = tables.get(name) or tables.get(name.rpartition(".")[2]) or Table(name)
-    return {"path": table.path, "line": table.line, "model": table.model, "derived": table.derived}
+    return {"path": table.path, "line": table.line, "model": table.model, "derived": table.derived,
+            "body": [list(part) for part in table.body]}
 
 
 def _route(route: Route, number: dict[Key, int]) -> dict:
@@ -592,6 +611,10 @@ def _step(project: Project, texts: dict[str, str], key: Key, step: Step,
 
 # --- questions ------------------------------------------------------------------
 
+def certain(call: dict) -> bool:
+    return call["way"] in _SURE
+
+
 def reach(data: dict, route: dict) -> dict[int, tuple[int | None, bool]]:
     """Every step an endpoint may run: the step before it on the
     shortest way, and whether each step of some way is certain."""
@@ -607,7 +630,7 @@ def reach(data: dict, route: dict) -> dict[int, tuple[int | None, bool]]:
         while waiting:
             at = waiting.popleft()
             for call in data["steps"][at]["calls"]:
-                if call["to"] not in found and (not sure or call["way"] in _SURE):
+                if call["to"] not in found and (not sure or certain(call)):
                     found[call["to"]] = at, sure
                     waiting.append(call["to"])
     return found
@@ -746,12 +769,36 @@ def render(data: dict, answer: dict, most: int = 20) -> str:
                 out.append(f"{step['name']}（{step['path']}:{step['line']}）")
                 users = [(r, "" if found[one][1] else "不一定走到")
                          for r in data["routes"] if one in (found := reach(data, r))]
+            if answer["kind"] == "table":
+                out += _requirements(data, table, "改过读写它的代码，或它的模型",
+                                     "没改过这些代码，只是改过的函数会走到它")
+            elif step.get("reqs"):
+                out += ["写过这个函数的需求：", *(f"  {_named(data, key)}" for key in step["reqs"])]
             out.append(f"用到它的接口：{len(users)} 个")
             out += [f"  {r['method']} {r['url']}" + (f"  [{how}]" if how else "") for r, how in users]
             out.append("")
     else:
-        out.append("没有找到这个接口、表或函数。只收录接口会走到的函数。")
+        out.append("没有找到这个接口、表或函数。只收录接口会走到的函数。需求编号用 reqkb impact 查。")
     return "\n".join(out).rstrip() + "\n"
+
+
+def _named(data: dict, key: str) -> str:
+    about = data["requirements"][key]
+    return f"{about['name']}  {about['title']}"
+
+
+def _requirements(data: dict, place: dict, changed: str, passed: str, most: int = 20) -> list[str]:
+    """Those of an endpoint or table, the ones that changed it first."""
+    out = []
+    for title, wanted in ((changed, True), (passed, False)):
+        found = [r for r in place.get("requirements", ()) if r["changed"] == wanted]
+        if found:
+            out += [f"{title}：{len(found)} 条需求", *(
+                f"  {_named(data, r['key'])}" + (f"（{'、'.join(r['via'][:4])}）"
+                                                if not wanted and r.get("via") else "")
+                + ("" if r["sure"] else "  [不一定走到]") for r in found[:most])]
+            out += [f"  …… 还有 {len(found) - most} 条"] if len(found) > most else []
+    return out
 
 
 def _line(data: dict, route: dict) -> str:
@@ -773,7 +820,9 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     def walk(at: int, line: str, way: str, depth: int) -> Iterator[str]:
         step, pad = data["steps"][at], "  " * depth
         note = f"  [{WAYS[way]}]" if WAYS[way] else ""
-        yield f"{pad}→ {step['name']}  {step['path']}:{step['line']}{line}{note}"
+        yield f"{pad}→ {step['name']}  {step['path']}:{step['line']}{line}{note}" + (
+            f"  [{'、'.join(data['requirements'][k]['name'] for k in step['reqs'][:4])}"
+            f"{' 等' if len(step['reqs']) > 4 else ''}]" if step.get("reqs") else "")
         if at in shown:
             if step["calls"] or step["tables"]:
                 yield f"{pad}    （上面已展开）"
@@ -801,6 +850,8 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     tables = tables_of(data, route)
     yield "  涉及的表：" + ("，".join(f"{name}（{_how(t)}）" for name, t in sorted(tables.items()))
                        or "没有查到")
+    yield from ("  " + line for line in _requirements(
+        data, route, "改过这个接口", "没改过接口本身，只改过它会走到的函数"))
 
 
 def _leading(data: dict) -> set[int]:

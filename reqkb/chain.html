@@ -41,6 +41,8 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 #chain h2 { font-size: 18px; margin: 0 0 4px; overflow-wrap: anywhere; } #chain h3 { font-size: 14px; margin: 20px 0 8px; color: var(--muted); }
 .tag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 9px; background: var(--soft); margin: 2px 4px 2px 0; }
 .tag.read { background: var(--read-soft); color: var(--read); } .tag.write, .tag.schema { background: var(--write-soft); color: var(--write); }
+ul.reqs { margin: 4px 0 8px; padding-left: 18px; } a.req { text-decoration: none; } a.req:hover { text-decoration: underline; }
+summary { cursor: pointer; color: var(--muted); }
 .tag.maybe { border: 1px dashed currentColor; }
 .note { background: var(--warn-soft); color: var(--warn); padding: 6px 12px; border-radius: 8px; font-size: 13px; margin: 8px 0; overflow-wrap: anywhere; }
 ul.tree { list-style: none; margin: 0; padding: 0; } ul.tree ul { list-style: none; margin: 0 0 0 10px; padding: 0 0 0 14px; border-left: 1px solid var(--line); }
@@ -64,11 +66,11 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
-<header><h1>接口调用链</h1><p id="about"></p></header>
+<header><h1>接口调用链</h1><p id="about"></p><p id="beside"></p></header>
 <main>
   <section id="side" aria-label="接口和数据表">
     <div class="tools">
-      <input id="q" type="search" placeholder="搜接口、表名或函数名" aria-label="搜索">
+      <input id="q" type="search" placeholder="搜接口、表名、函数名或需求" aria-label="搜索">
       <div class="tabs"><button id="t-routes" type="button">接口</button><button id="t-tables" type="button">数据表</button></div>
     </div>
     <div id="list"></div>
@@ -102,6 +104,22 @@ const place = (path, line) => {
   const url = `${D.repo}/blob/${D.commit}/${((D.root || "") + path).split("/").map(encodeURIComponent).join("/")}#L${line}`;
   return el("a", {href: url, target: "_blank", rel: "noopener", class: "mono"}, text);
 };
+// Requirements that wrote the code, linked when their page is beside this one.
+const reqTag = (key, faint) => {
+  const r = D.requirements[key], props = {class: "tag req" + (faint ? " maybe" : ""), title: r.title};
+  return D.trace_page ? el("a", {...props, href: `${D.trace_page}#/r/${encodeURIComponent(key)}`}, r.name) : el("span", props, r.name);
+};
+const capability = id => !id ? "" : D.trace_page ? el("a", {href: `${D.trace_page}#/c/${encodeURIComponent(id)}`}, D.capabilities[id]) : el("small", null, D.capabilities[id]);
+function reqBlock(entries, changed, passed) {
+  const row = (r, more) => el("li", null, reqTag(r.key, !r.sure), " ", D.requirements[r.key].goal || D.requirements[r.key].title, " ", capability(D.requirements[r.key].capability),
+    more && r.via.length ? el("small", null, " 改过 " + r.via.slice(0, 4).join("、") + (r.via.length > 4 ? " 等" : "")) : "");
+  const own = (entries || []).filter(r => r.changed), rest = (entries || []).filter(r => !r.changed);
+  if (!own.length && !rest.length) return D.requirements ? [el("h3", null, "相关需求"), el("p", {class: "muted"}, "提交里没有对得上的编号。")] : [];
+  return [el("h3", null, "相关需求"),
+    own.length ? el("details", own.length > 8 ? null : {open: ""}, el("summary", null, `${changed}：${own.length} 条`), el("ul", {class: "reqs"}, own.map(r => row(r)))) : "",
+    rest.length ? el("details", own.length ? null : {open: ""}, el("summary", null, `${passed}：${rest.length} 条`), el("ul", {class: "reqs"}, rest.map(r => row(r, r.via)))) : ""].flat();
+}
+const reqWords = entries => (entries || []).map(r => ["name", "title", "goal"].map(k => D.requirements[r.key][k] || "").join(" "));
 const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
 const starts = r => [...(r.handler == null ? [] : [{to: r.handler, line: r.line, path: r.path, way: "call"}]),
   ...r.around.map(a => ({...a, way: "depends"}))];
@@ -143,13 +161,13 @@ function drawList() {
   $("t-routes").setAttribute("aria-pressed", tab === "routes"); $("t-tables").setAttribute("aria-pressed", tab === "tables");
   let items;
   if (tab === "routes") {
-    items = D.routes.map((r, i) => [r, i]).filter(([r, i]) => has([r.method, r.url, r.path, ...tables[i].keys(),
+    items = D.routes.map((r, i) => [r, i]).filter(([r, i]) => has([r.method, r.url, r.path, ...tables[i].keys(), ...reqWords(r.requirements),
       ...(words.length ? [...reached[i].keys()].map(s => D.steps[s].name) : [])].join(" ")))
       .map(([r, i]) => el("button", {"aria-current": current === "r" + i, click: () => go("r" + i)},
         el("span", {class: "verb"}, r.method), " ", urlText(r.url),
         el("div", null, el("small", null, tables[i].size ? "表：" + [...tables[i].keys()].join("、") : "没有查到表"))));
   } else {
-    items = Object.entries(D.tables).filter(([name, t]) => has(name + " " + t.model)).map(([name, t]) => {
+    items = Object.entries(D.tables).filter(([name, t]) => has([name, t.model, ...reqWords(t.requirements)].join(" "))).map(([name, t]) => {
       const n = tables.filter(m => m.has(name)).length;
       return el("button", {"aria-current": current === "t" + name, click: () => go("t" + name)}, name,
         el("div", null, el("small", null, `${t.model ? "模型 " + t.model + " · " : ""}${n} 个接口用到`)));
@@ -180,7 +198,7 @@ function treeNode(call, above, depth, seen) {
   const name = el("button", {class: "name", click: () => showCode(call.to, null, name)}, s.name,
     el("small", {class: "mono"}, `${s.path}:${s.line}`));
   const notes = [WAY[call.way], again ? "递归，不再展开" : ""].filter(Boolean).join("，");
-  item.append(el("div", {class: "step"}, fold, el("div", null, name, notes ? el("small", null, " " + notes) : "")));
+  item.append(el("div", {class: "step"}, fold, el("div", null, name, notes ? el("small", null, " " + notes) : "", " ", (s.reqs || []).map(k => reqTag(k)))));
   let filled = false;
   const set = open => {
     if (open && !filled) {
@@ -216,6 +234,7 @@ function drawRoute(i) {
     el("small", null, r.framework, "，声明在 ", place(r.path, r.line)),
     ...r.unknown.map(text => el("p", {class: "note"}, text)),
     el("h3", null, "涉及的表"), el("div", null, tags.length ? tags : el("span", {class: "muted"}, "没有查到")),
+    ...reqBlock(r.requirements, "改过这个接口", "没改过接口本身，只改过它会走到的函数"),
     el("h3", null, "点函数看代码，点箭头展开"),
     el("ul", {class: "tree"}, starts(r).map(s => treeNode(s, [], 0, seen))));
   const first = $("chain").querySelector(".name");
@@ -229,6 +248,7 @@ function drawTable(name) {
   $("chain").replaceChildren(el("h2", null, "表 ", name),
     el("small", null, t.model ? `模型 ${t.model}` : "只在 SQL 里出现，没有找到模型", t.path ? ["，定义在 ", place(t.path, t.line)] : "",
       t.derived ? "，表名按框架的规则推出" : ""),
+    ...reqBlock(t.requirements, "改过读写它的代码，或它的模型", "没改过这些代码，只是改过的函数会走到它"),
     el("h3", null, `用到它的接口：${rows.length} 个`),
     el("ul", {class: "tree"}, rows.map(([r, i]) => el("li", {class: "step"},
       el("button", {class: "name", click: () => go("r" + i)}, el("span", {class: "verb"}, r.method), " ", urlText(r.url)), el("div", null, tableTags("", tables[i].get(name)))))));
@@ -259,6 +279,7 @@ function draw() {
 }
 $("about").textContent = `${D.routes.length} 个接口，${D.steps.length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
   + "。只看源码推出，没有运行程序；虚线框表示不一定走到。";
+if (D.trace_page) $("beside").append(el("a", {href: D.trace_page}, Object.keys(D.capabilities || {}).length ? "看需求图谱" : "看每条需求改了哪些代码"));
 $("q").addEventListener("input", drawList);
 $("t-routes").addEventListener("click", () => { tab = "routes"; drawList(); });
 $("t-tables").addEventListener("click", () => { tab = "tables"; drawList(); });

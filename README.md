@@ -104,11 +104,12 @@ python3 tests/test_multilang.py
 ## 接口调用链
 
 Python 网站（Flask、FastAPI、Django）可以从一个接口查到它经过的函数、执行的 SQL 和读写的表，每一步都有文件和行号，
-也能从一张表反查接口：
+也能从一张表反查接口。提交写了需求编号的，还能看到一条需求影响哪些接口和表：
 
 ```bash
 reqkb chain "POST /posts"        # 在命令行里看
 reqkb chain --out chain.html     # 生成可以点开的网页
+reqkb impact PRD-31              # 一条需求涉及的接口和表
 ```
 
 用法、判断规则、查不到什么和准确程度，见[接口调用链](docs/chain.md)。
