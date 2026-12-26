@@ -224,7 +224,8 @@ function mapPage() {
       const rs = sorted(inCapability(c.id));
       return el("section", {class: "card"}, el("h2", null, link("#/c/" + encodeURIComponent(c.id), c.name)), el("p", {class: "muted"}, c.about), goals(rs), near(c.id));
     }), rest.length ? el("section", {class: "card"}, el("h2", null, "还没归类"), goals(sorted(rest))) : ""),
-    el("p", {class: "muted"}, el("br"), "业务能力和“要解决什么”是 Claude 读仓库里的设计文档后归纳的，出处在每条需求的页面里。" + STATIC)];
+    el("p", {class: "muted"}, el("br"), "业务能力和“要解决什么”是读仓库里的设计文档后归纳的，出处在每条需求的页面里。" + STATIC),
+    O.problems.length ? el("details", null, el("summary", null, `图谱文件里有 ${O.problems.length} 处对不上现在的仓库，没有画出来`), list(O.problems.map(p => li(p)))) : ""];
 }
 function capabilityPage(id) {
   const c = O && O.capabilities.find(c => c.id === id);
@@ -263,7 +264,7 @@ function requirementMap(r) {
   const columns = [{title: "本条需求", nodes: [{id: r.key, me: true, state: state(r), kids: [goal(r), small(r.name)]}]},
     {title: "代码文件：做什么", nodes: paths.map(fileNode)}, ...tail].filter(c => c.nodes.length);
   return [a.goal ? [el("h2", null, "要解决什么"), el("p", null, a.goal, "。"),
-      el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "Claude 归纳自 ", D.files[a.source] ? fileLink(a.source) : a.source)] : "",
+      el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "归纳自 ", D.files[a.source] ? fileLink(a.source) : a.source)] : "",
     el("h2", null, "落在哪些代码上"), el("p", null, el("span", {class: "state " + state(r)}, STATES[state(r)])),
     paths.length ? [graph(columns, [...paths.map(p => [r.key, p]), ...edges], widths(columns)), el("p", {class: "muted"}, STATIC)]
       : el("p", {class: "muted"}, "它改的是文档、网站、配置或插件清单，见下面的文件。"),

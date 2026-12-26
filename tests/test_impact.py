@@ -1,0 +1,118 @@
+"""Asking for one file, function or requirement from the command line."""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(__file__)]
+
+from test_trace import Repo
+
+from reqkb.cli import main
+
+
+class Impact(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = Repo(self.root)
+        self.repo.commit("PRD-31/T1 export reports", {
+            "app/cli.py": "from app import export\n\ndef main():\n    export.save()\n",
+            "app/export.py": '"""Writes reports."""\n\ndef save():\n    return 1\n',
+            "docs/31.md": "# PRD-31\n"})
+        self.repo.commit("PRD-32/T1 schedule", {
+            "app/plan.py": "from app.export import save\n\ndef plan():\n    return save()\n",
+            "tests/test_plan.py": "from app.plan import plan\n\ndef test_plan():\n    plan()\n",
+            "docs/32.md": "# PRD-32\nUses PRD-31.\n"})
+        self.map = {
+            "entries": {"app/cli.py": "app"},
+            "capabilities": [{"id": "r", "name": "Reports", "about": ""}],
+            "requirements": {
+                "PRD-31": {"capability": "r", "goal": "Export", "source": "docs/31.md"},
+                "PRD-32": {"capability": "r", "goal": "Send on time", "source": "docs/32.md",
+                           "relations": [{"to": "PRD-31", "why": "exports first", "lines": [2]}]}}}
+
+    def run_cli(self, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main([*args, "--repo", str(self.root)])
+        return code, out.getvalue()
+
+    def ask(self, query: str) -> dict:
+        return json.loads(self.run_cli("impact", query, "--json")[1])
+
+    def use_map(self) -> None:
+        self.repo.commit("add the map", {"reqkb.json": json.dumps(self.map)})
+
+    def test_a_file(self):
+        self.use_map()
+        answer = self.ask("app/export.py")
+        self.assertEqual([(r["name"], r["goal"], r["capability"]) for r in answer["requirements"]],
+                         [("PRD-31", "Export", "Reports")])
+        self.assertEqual(answer["state"], "on")
+        self.assertEqual(answer["used_by"], {"tests": [], "code": [
+            {"path": "app/cli.py", "uses": ["save"], "requirements": ["PRD-31"]},
+            {"path": "app/plan.py", "uses": ["save"], "requirements": ["PRD-32"]}]})
+        self.assertEqual(self.ask("export.py"), answer)
+        text = self.run_cli("impact", "export.py")[1]
+        self.assertIn("接进了程序", text)
+        self.assertIn("  app/plan.py（save）  [PRD-32]", text)
+
+    def test_a_function(self):
+        answer = self.ask("save")
+        self.assertEqual((answer["path"], answer["line"], answer["state"]), ("app/export.py", 3, None))
+        self.assertEqual(self.ask("app/export.py:save"), answer)
+        self.assertEqual([u["path"] for u in self.ask("plan")["used_by"]["tests"]],
+                         ["tests/test_plan.py"])
+
+    def test_a_requirement(self):
+        self.use_map()
+        answer = self.ask("prd31")
+        self.assertEqual((answer["name"], answer["goal"], answer["state"]), ("PRD-31", "Export", "on"))
+        self.assertEqual([u["path"] for u in answer["used_by"]["code"]], ["app/plan.py"])
+        self.assertEqual(answer["related"],
+                         [{"from": "PRD-32", "to": "PRD-31", "why": "exports first"}])
+        self.assertEqual(self.ask("PRD-32")["state"], "off")
+
+    def test_an_unclear_question(self):
+        self.repo.commit("again", {"app/other.py": "def save():\n    return 2\n"})
+        code, text = self.run_cli("impact", "save")
+        self.assertEqual(code, 2)
+        self.assertIn("app/export.py:save", text)
+        self.assertIn("app/other.py:save", text)
+        self.assertEqual(self.run_cli("impact", "PRD-99")[0], 2)
+
+    def test_the_next_question_reuses_the_trace_until_something_changes(self):
+        self.ask("save")
+        with mock.patch("reqkb.cli.trace", side_effect=AssertionError("traced again")):
+            self.ask("plan")
+            with self.assertRaises(AssertionError):
+                self.run_cli("impact", "plan", "--id", r"T\d+")
+        self.use_map()
+        self.assertEqual(self.ask("save")["state"], "on")
+        # Nothing of it shows up as a change of the project.
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+
+    def test_the_map_can_say_how_ids_are_written(self):
+        self.repo.commit("JOB-7 rename", {"app/other.py": "X = 1\n"})
+        (self.root / "reqkb.json").write_text(json.dumps({"id": r"JOB-\d+"}), encoding="utf-8")
+        self.assertEqual([r["name"] for r in self.ask("app/other.py")["requirements"]], ["JOB-7"])
+        self.assertEqual(self.ask("app/export.py")["requirements"], [])
+
+    def test_from_a_folder_inside_the_project(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root / "app")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["impact", "app/export.py"]), 0)
+        self.assertTrue((self.root / ".reqkb" / "atoms.sqlite").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

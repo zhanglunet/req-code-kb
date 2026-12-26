@@ -46,6 +46,26 @@ jobs:
       - name: Build the site
         run: python site/sitegen.py --out "$RUNNER_TEMP/site"
 
+  # What other projects use: the installed command, and the action.
+  use:
+    name: install and action
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install, and run outside the checkout
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q "$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP"
+          venv/bin/reqkb impact reqkb/trace.py --repo "$GITHUB_WORKSPACE" --id '#\d+'
+      - uses: ./
+        with:
+          id: '#\d+'
+          retention-days: 1
+
   blind:
     name: blind test (click)
     runs-on: ubuntu-latest

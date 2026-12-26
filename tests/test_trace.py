@@ -314,16 +314,28 @@ class Map(unittest.TestCase):
         relation, = self.trace(self.outline(lines=[4]))["outline"]["requirements"]["PRD-32"]["relations"]
         self.assertEqual(relation["quote"], ["On top of 031/T1."])
 
-    def test_a_map_that_does_not_fit_is_refused(self):
-        bad = [self.outline(lines=[n]) for n in (1, 3, 99)] + [self.outline(to="PRD-99"), {}]
-        for key, value in {"source": "docs/no.md", "capability": "no"}.items():
-            outline = self.outline()
-            outline["requirements"]["PRD-32"][key] = value
-            bad.append(outline)
-        bad.append({**self.outline(), "entries": {"no.py": "no"}})
-        for outline in bad:
+    def test_what_no_longer_fits_the_repository_is_left_out(self):
+        moved = self.outline()
+        moved["requirements"]["PRD-32"]["source"] = "docs/no.md"
+        for outline in [*(self.outline(lines=[n]) for n in (1, 3, 99)),
+                        self.outline(to="PRD-99"), moved]:
+            with self.subTest(outline):
+                found = self.trace(outline)["outline"]
+                self.assertEqual(found["requirements"]["PRD-32"]["relations"], [])
+                self.assertEqual(len(found["problems"]), 1)
+        unknown = self.outline()
+        unknown["requirements"]["PRD-99"] = unknown["requirements"].pop("PRD-32")
+        found = self.trace(unknown)["outline"]
+        self.assertEqual((found["requirements"], len(found["problems"])), ({}, 1))
+        self.assertEqual(self.trace(self.outline())["outline"]["problems"], [])
+
+    def test_an_unusable_map_is_refused(self):
+        wrong = self.outline()
+        wrong["requirements"]["PRD-32"]["capability"] = "no"
+        for outline in ({}, wrong, {**self.outline(), "entries": {"no.py": "no"}}):
             with self.subTest(outline), self.assertRaises(SnapshotError):
                 self.trace(outline)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ Usage:
     python -m reqkb find --q "invoke a command with context settings"
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb trace --repo <path-or-URL> --out trace.html
+    python -m reqkb impact src/click/testing.py
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
     python -m reqkb pending --kb kb
     python -m reqkb review --q CliRunner.invoke --verdict confirmed --by <name>
@@ -31,7 +32,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 
-from . import capabilities, pending
+from . import __version__, capabilities, impact, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -288,6 +289,7 @@ def cmd_harvest(args) -> int:
     return 0
 
 
+MAP_NAME = "reqkb.json"
 _ATOM_DB = os.path.join(".reqkb", "atoms.sqlite")
 _FILE_REASONS = {
     **_SKIP_REASONS,
@@ -407,34 +409,104 @@ def cmd_snapshot(args) -> int:
     return 0
 
 
-def cmd_trace(args) -> int:
-    outline = None
-    if args.map:
-        try:
-            with open(args.map, encoding="utf-8") as fh:
-                outline = json.load(fh)
-        except (OSError, ValueError) as exc:
-            raise SnapshotError(f"读不了图谱文件 {args.map}：{exc}") from exc
+def _repo_root(repo: str) -> str:
+    """The top of the checkout ``repo`` is in; a URL or bare
+    repository as it is."""
+    if not os.path.isdir(repo):
+        return repo
+    out = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, check=False)
+    return out.stdout.strip() or repo
+
+
+def _default_db(repo: str) -> str:
+    """The index inside the project, kept out of its commits."""
+    folder = os.path.join(repo, ".reqkb") if os.path.isdir(repo) else ".reqkb"
+    os.makedirs(folder, exist_ok=True)
+    ignore = os.path.join(folder, ".gitignore")
+    if not os.path.exists(ignore):
+        with open(ignore, "w", encoding="utf-8") as fh:
+            fh.write("*\n")
+    return os.path.join(folder, os.path.basename(_ATOM_DB))
+
+
+def _load_map(args) -> dict | None:
+    path = args.map or os.path.join(args.repo, MAP_NAME)
+    if not args.map and not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            outline = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise SnapshotError(f"读不了图谱文件 {path}：{exc}") from exc
+    if not isinstance(outline, dict) or not isinstance(outline.get("id", ""), str):
+        raise SnapshotError(f"图谱文件 {path} 的格式不对。")
+    return outline
+
+
+def _trace(args, *, cached: bool = False) -> dict:
+    """The trace of a commit. ``cached`` keeps it beside the index, for
+    the next question about the same commit."""
+    args.repo = _repo_root(args.repo)
+    db = args.db or _default_db(args.repo)
+    outline = _load_map(args)
+    pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
+    if outline is not None and not outline.keys() - {"id"}:
+        outline = None
     repo_path, tmp = _repo_local_path(args.repo, history=True)
     try:
-        build_snapshot(repo_path, args.db, commit=args.commit, languages=args.language,
-                       repo_name=_repo_name(args))
-        with Snapshot(args.db) as snapshot:
-            data = trace(repo_path, snapshot, pattern=args.id, kb_dir=args.kb,
-                         outline=outline)
+        saved = os.path.splitext(db)[0] + ".trace.json"
+        name = _repo_name(args)
+        commit = subprocess.run(
+            ["git", "-C", repo_path, "rev-parse", "--verify", args.commit + "^{commit}"],
+            capture_output=True, text=True, check=False).stdout.strip()
+        made_from = [__version__, commit, name, pattern, args.kb, sorted(args.language), outline]
+        if cached and commit and not args.kb:
+            try:
+                with open(saved, encoding="utf-8") as fh:
+                    found = json.load(fh)
+                if found["from"] == made_from:
+                    return found["trace"]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        build_snapshot(repo_path, db, commit=args.commit, languages=args.language, repo_name=name)
+        with Snapshot(db) as snapshot:
+            data = trace(repo_path, snapshot, pattern=pattern, kb_dir=args.kb, outline=outline)
         if is_shallow(repo_path):
             print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
                   file=sys.stderr)
+        elif cached:
+            with open(saved + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump({"from": made_from, "trace": data}, fh, ensure_ascii=False)
+            os.replace(saved + ".tmp", saved)
+        return data
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)
+
+
+def cmd_trace(args) -> int:
+    data = _trace(args)
     with open(args.out, "w", encoding="utf-8") as fh:
         fh.write(render_html(data))
     named = sum(1 for commit in data["commits"] if commit["req"])
     print(f"{len(data['requirements'])} 条需求，来自 {len(data['commits'])} 个提交里"
           f"能对上编号的 {named} 个。")
+    if problems := (data["outline"] or {}).get("problems"):
+        print(f"图谱文件里有 {len(problems)} 处对不上现在的仓库，没有画出来：")
+        for problem in problems:
+            print(f"  {problem}")
     print(f"已写入：{args.out}（用浏览器打开）")
     return 0
+
+
+def cmd_impact(args) -> int:
+    answer = impact.look_up(_trace(args, cached=True), args.q)
+    if args.json:
+        print(json.dumps(answer, ensure_ascii=False, indent=2))
+    else:
+        print(impact.render(answer), end="")
+    return 2 if answer["kind"] == "unclear" else 0
 
 
 def cmd_atoms(args) -> int:
@@ -512,6 +584,7 @@ def cmd_evidence(args) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="reqkb")
+    parser.add_argument("--version", action="version", version=f"reqkb {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_build = sub.add_parser("build", help="build one requirement's KB page")
@@ -610,19 +683,27 @@ def main(argv=None) -> int:
     p_results.set_defaults(func=cmd_results)
 
     p_trace = sub.add_parser("trace", help="web page: code changed for each requirement")
-    p_trace.add_argument("--repo", required=True, help="本地路径或 URL，要有完整历史")
-    p_trace.add_argument("--commit", default="HEAD")
-    p_trace.add_argument("--db", default=_ATOM_DB)
     p_trace.add_argument("--out", default="trace.html", help="写到哪个网页文件")
-    p_trace.add_argument("--id", default=DEFAULT_PATTERN,
-                         help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
-    p_trace.add_argument("--kb", default="", help="知识库目录，列出其中还没有提交的需求")
-    p_trace.add_argument("--map", default="",
-                         help="图谱文件：业务能力、每条需求要解决什么、需求之间的关系")
-    p_trace.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
     p_trace.set_defaults(func=cmd_trace)
 
-    for command in (p_build, p_eval, p_snapshot, p_trace):
+    p_impact = sub.add_parser("impact", help="requirements and users of a file or function")
+    p_impact.add_argument("q", help="文件路径、函数名（可写成 路径:函数名）或需求编号")
+    p_impact.add_argument("--json", action="store_true", help="输出 JSON，内容不截断")
+    p_impact.set_defaults(func=cmd_impact)
+
+    for command in (p_trace, p_impact):
+        command.add_argument("--repo", default=".",
+                             help="本地路径或 URL，要有完整历史，默认当前目录")
+        command.add_argument("--commit", default="HEAD")
+        command.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
+        command.add_argument("--id", default="",
+                             help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
+        command.add_argument("--kb", default="", help="知识库目录，列出其中还没有提交的需求")
+        command.add_argument("--map", default="",
+                             help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
+        command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
+
+    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 

@@ -338,8 +338,10 @@ def code_links(files: dict[str, dict], owners: dict[str, set[str | None]],
 def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
                   known: set[str], pattern: re.Pattern) -> dict:
     """The hand-written part of the map, checked against the commit:
-    ids must exist, and what is quoted for a relation must name the
-    other requirement. Files get the way the program reaches them."""
+    what is quoted for a relation must name the other requirement.
+    Documents move on, so what no longer fits is left out and listed
+    under ``problems``. Files get the way the program reaches them."""
+    problems: list[str] = []
     try:
         capabilities = [{key: c[key] for key in ("id", "name", "about")}
                         for c in outline["capabilities"]]
@@ -347,15 +349,22 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
         requirements = {}
         for name, entry in outline["requirements"].items():
             key, source = key_of(name), entry["source"]
-            if key not in known or entry["capability"] not in ids:
-                raise SnapshotError(f"图谱里的 {name} 没有提交，或者写了不存在的业务能力。")
+            if entry["capability"] not in ids:
+                raise SnapshotError(f"图谱里的 {name} 写了不存在的业务能力 {entry['capability']}。")
+            if key not in known:
+                problems.append(f"{name} 没有对应的提交")
+                continue
             lines = snapshot.lines(source)
             if not lines:
-                raise SnapshotError(f"图谱里 {name} 的出处 {source} 不在这个提交里。")
-            requirements[key] = {
-                "capability": entry["capability"], "goal": entry["goal"], "source": source,
-                "relations": [_relation(name, relation, lines, known, pattern)
-                              for relation in entry.get("relations", ())]}
+                problems.append(f"{name} 的出处 {source} 不在这个提交里")
+            relations = []
+            for relation in entry.get("relations", ()) if lines else ():
+                if found := _relation(relation, lines, known, pattern):
+                    relations.append(found)
+                else:
+                    problems.append(f"{name} 到 {relation['to']} 的关系，在所引的行里找不到依据")
+            requirements[key] = {"capability": entry["capability"], "goal": entry["goal"],
+                                 "source": source, "relations": relations}
         entries = outline.get("entries", {})
     except (KeyError, TypeError, AttributeError) as exc:
         raise SnapshotError(f"图谱文件的格式不对：{exc!r}") from exc
@@ -374,11 +383,12 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
     for path in code:
         files[path]["program"] = bool(files[path]["way"] or files[path]["alone"]) or any(
             not home or path.startswith(home + "/") for home in homes)
-    return {"capabilities": capabilities, "requirements": requirements, "entries": entries}
+    return {"capabilities": capabilities, "requirements": requirements, "entries": entries,
+            "problems": problems}
 
 
-def _relation(name: str, relation: dict, lines: list[str], known: set[str],
-              pattern: re.Pattern) -> dict:
+def _relation(relation: dict, lines: list[str], known: set[str],
+              pattern: re.Pattern) -> dict | None:
     target = key_of(relation["to"])
     quoted = [lines[n - 1].strip() for n in relation["lines"] if 0 < n <= len(lines)]
     # The whole id, or its number with a task, as in 031/T2.
@@ -386,7 +396,7 @@ def _relation(name: str, relation: dict, lines: list[str], known: set[str],
     if target not in known or not any(
             task.search(line) or target in {key_of(m[0]) for m in pattern.finditer(line)}
             for line in quoted):
-        raise SnapshotError(f"图谱里 {name} 到 {relation['to']} 的关系，在所引的行里找不到依据。")
+        return None
     return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
 
 
