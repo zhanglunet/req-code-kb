@@ -3,12 +3,14 @@ function was changed for and who uses it, or what a requirement wrote."""
 
 from __future__ import annotations
 
+from .affected import Affected, in_words
 from .atoms import SnapshotError
 from .trace import key_of
 
 STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好了，但程序没用到",
           "apart": "代码在程序包外面，不知道怎么运行", "nil": "不含程序代码"}
 LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。"
+WEB_LIMIT = "接口和表按源码推出，中间件、信号和模板里的查询没有算进来。"
 _MOST = 20  # shown per list
 
 
@@ -20,16 +22,26 @@ def look_up(data: dict, query: str) -> dict:
         return view.requirement(key)
     if query in data["files"]:
         return view.file(query)
+    tables = view.table_names(query.removeprefix("table:"))
+    if query.startswith("table:"):
+        return view.table(tables[0]) if len(tables) == 1 else {
+            "kind": "unclear", "query": query, "candidates": [f"table:{t}" for t in tables]}
+    # User is the class; the table user is meant by its own spelling, or
+    # where nothing else fits.
+    exact = [t for t in tables if query in (t, t.rpartition(".")[2])]
     path, _, name = query.rpartition(":")
     ends = [p for p in data["files"] if p.endswith("/" + query)]
     known = [(p, d["name"]) for p, f in data["files"].items() for d in f["defs"]
              if not path or p == path or p.endswith("/" + path)]
     called = [(p, n) for p, n in known if n == name] \
         or [(p, n) for p, n in known if n.endswith("." + name)]
-    if len(ends) + len(called) == 1:
-        return view.file(ends[0]) if ends else view.definition(*called[0])
+    tables = exact if ends or called else tables
+    if len(ends) + len(called) + len(tables) == 1:
+        return view.table(tables[0]) if tables else \
+            view.file(ends[0]) if ends else view.definition(*called[0])
     return {"kind": "unclear", "query": query,
-            "candidates": [*ends, *(f"{p}:{n}" for p, n in called)]}
+            "candidates": [*ends, *(f"{p}:{n}" for p, n in called),
+                           *(f"table:{t}" for t in tables)]}
 
 
 def _key(query: str) -> str | None:
@@ -44,6 +56,7 @@ class _View:
         self.data, self.files = data, data["files"]
         self.requirements = {r["key"]: r for r in data["requirements"]}
         self.outline = data["outline"] or {}
+        self.web = Affected(data["chains"]) if data["chains"] else None
         self.changed: dict[str, list[dict]] = {}
         for commit in data["commits"]:
             for path in commit["paths"]:
@@ -82,6 +95,22 @@ class _View:
                        for (test, _), entry in sorted(grouped.items()) if test == wanted]
                 for kind, wanted in (("code", False), ("tests", True))}
 
+    def table_names(self, name: str) -> list[str]:
+        """Tables of that name; SQL may write the schema in front."""
+        return [t for t in (self.data["chains"] or {"tables": ()})["tables"]
+                if name.lower() in (t.lower(), t.lower().rpartition(".")[2])]
+
+    def table(self, name: str) -> dict:
+        found = self.web.table(name)
+        return self._answer("table", **found | {"requirements": [
+            self.brief(r["key"]) | {"changed": r["changed"], "sure": r["sure"]}
+            for r in found["requirements"]]})
+
+    def _endpoints(self, path: str, name: str = "") -> list[dict] | None:
+        """What a change there may reach; None for a project without any."""
+        return self.web and [{k: v for k, v in entry.items() if k not in ("route", "changed")}
+                             for entry in self.web.place(path, name)]
+
     def _answer(self, kind: str, **more) -> dict:
         return {"kind": kind, "repo": self.data["repo"], "commit": self.data["commit"], **more}
 
@@ -93,7 +122,7 @@ class _View:
             state=self.state([path]) if file["kind"] == "code" and file["read"] else None,
             requirements=[self.brief(k) for k in self.keys(path)],
             unnamed_commits=sum(not c["req"] for c in self.changed.get(path, [])),
-            analysed=file["read"],
+            analysed=file["read"], endpoints=self._endpoints(path),
             used_by=self.users(uses + [(u, "") for u in file["importers"]]))
 
     def definition(self, path: str, name: str) -> dict:
@@ -106,6 +135,7 @@ class _View:
             "definition", path=path, name=name, line=found["line"],
             state=self.state([path]) if file["kind"] == "code" else None,
             requirements=[self.brief(k) for k in found["reqs"]], same_file=inside,
+            endpoints=self._endpoints(path, name),
             used_by=self.users([(u, name) for u in found["users"]]))
 
     def requirement(self, key: str) -> dict:
@@ -129,8 +159,12 @@ class _View:
                      "to": self.requirements[link["to"]]["name"], "why": "代码用到"}
                     for link in self.data["links"] if key in (link["from"], link["to"])
                     and (link["from"], link["to"]) not in {(a, r["to"]) for a, r in stated}]
+        web = self.web and self.web.requirement(key)
         return self._answer("requirement", **self.brief(key), state=self.state(sorted(own)),
-                            files=files, related=related, used_by=self.users(uses))
+                            files=files, related=related, used_by=self.users(uses),
+                            endpoints=web and [{k: v for k, v in entry.items() if k != "route"}
+                                               for entry in web["routes"]],
+                            tables=web and web["tables"])
 
 
 def _capped(lines: list[str]) -> list[str]:
@@ -150,6 +184,46 @@ def _users(used_by: dict) -> list[str]:
     return out
 
 
+def _endpoints(found: list[dict]) -> list[str]:
+    return _capped([f"  {e['method']} {e['url']}"
+                    + (f"（经过 {'、'.join(e['via'][:4])}{' 等' if len(e['via']) > 4 else ''}）"
+                       if e.get("via") else f"（用到表 {'、'.join(e['tables'])}）"
+                       if e.get("tables") else "")
+                    + ("" if e["sure"] else "  [不一定走到]") for e in found])
+
+
+def _of_requirement(answer: dict) -> list[str]:
+    """Its endpoints and tables: what it changed, then what it is only
+    on the way to."""
+    out = []
+    for found, shown, changed, passed in (
+            (answer["endpoints"], _endpoints, "改过的接口", "没改过接口本身，但改过的函数会被这些接口走到"),
+            (answer["tables"], _tables, "改过读写代码或模型的表", "没改过读写代码，只是改过的函数会走到的表")):
+        for title, wanted in ((changed, True), (passed, False)):
+            if own := [e for e in found if e["changed"] == wanted]:
+                out += [f"{title}：{len(own)} 个", *shown(own)]
+    return out or ["没有查到它涉及的接口和表。"]
+
+
+def _tables(found: list[dict]) -> list[str]:
+    return _capped([f"  {t['name']}" + (f"（{words}）" if (words := "，".join(filter(None, [
+        "改过模型" if t["model"] else "", in_words(t)]))) else "") for t in found])
+
+
+def _table(answer: dict) -> list[str]:
+    out = [f"表 {answer['name']}" + (f"（模型 {answer['model']}，{answer['path']}:{answer['line']}）"
+                                    if answer["path"] else ""),
+           f"读写它的接口：{len(answer['routes'])} 个",
+           *_capped([f"  {r['method']} {r['url']}  [{in_words(r)}]" for r in answer["routes"]])]
+    for title, wanted in (("改过读写它的代码或模型的需求", True),
+                          ("没改过这些代码，只是改过的函数会走到它的需求", False)):
+        own = [r for r in answer["requirements"] if r["changed"] == wanted]
+        out += [f"{title}：{len(own)} 条", *_capped([
+            f"  {r['name']}  {r['goal'] or r['title']}" + ("" if r["sure"] else "  [不一定走到]")
+            for r in own])]
+    return out
+
+
 def _requirements(found: list[dict], none: str) -> list[str]:
     if not found:
         return [none]
@@ -164,7 +238,9 @@ def render(answer: dict) -> str:
         found = answer["candidates"]
         return "\n".join([f"有 {len(found)} 个都符合“{answer['query']}”，请写全：",
                           *_capped([f"  {c}" for c in found])] if found
-                         else [f"没有找到“{answer['query']}”。可以查文件路径、函数名或需求编号。"]) + "\n"
+                         else [f"没有找到“{answer['query']}”。可以查文件路径、函数名、需求编号或数据表名。"]) + "\n"
+    if kind == "table":
+        return "\n".join([*_table(answer), WEB_LIMIT, _seen(answer)]) + "\n"
     state = [STATES[answer["state"]]] if answer["state"] else []
     if kind == "requirement":
         out = [f"{answer['name']}  {answer['title']}"]
@@ -176,6 +252,8 @@ def render(answer: dict) -> str:
         if answer["related"]:
             out += ["有关的需求：", *_capped([f"  {r['from']} → {r['to']}：{r['why']}"
                                          for r in answer["related"]])]
+        if answer["endpoints"] is not None:
+            out += _of_requirement(answer)
         out += ["再改它会波及它没改过的这些文件："]
     elif kind == "file":
         out = [answer["path"] + ("" if answer["exists"] else "（现在已没有）")]
@@ -191,7 +269,11 @@ def render(answer: dict) -> str:
                *_requirements(answer["requirements"], "它现在的代码行都不是带编号的提交写的。")]
         if answer["same_file"]:
             out.append("同一文件里用到它的：" + "、".join(answer["same_file"][:_MOST]))
-    return "\n".join([*out, *_users(answer["used_by"]), LIMIT, _seen(answer)]) + "\n"
+    out += _users(answer["used_by"])
+    if answer["endpoints"] is not None and kind != "requirement":
+        out += [f"会受影响的接口：{len(answer['endpoints'])} 个", *_endpoints(answer["endpoints"])]
+    return "\n".join([*out, LIMIT, *([WEB_LIMIT] if answer["endpoints"] is not None else []),
+                      _seen(answer)]) + "\n"
 
 
 def _seen(answer: dict) -> str:

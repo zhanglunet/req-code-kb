@@ -31,6 +31,7 @@ import sys
 import tempfile
 from collections import Counter
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from . import __version__, capabilities, chain, impact, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
@@ -48,7 +49,7 @@ from .render import (
 )
 from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
-from .trace import DEFAULT_PATTERN, is_shallow, render_html, trace
+from .trace import DEFAULT_PATTERN, is_shallow, mark_chains, render_html, trace
 from .treesitter import EXTENSIONS, OptionalLanguageError
 from .verify import VERDICTS, Reviews, record
 
@@ -505,7 +506,12 @@ def _trace(args, *, cached: bool = False) -> dict:
             # Its own name for each writer: two questions can come at once.
             handle, part = tempfile.mkstemp(dir=os.path.dirname(saved) or ".", suffix=".tmp")
             with open(handle, "w", encoding="utf-8") as fh:
-                json.dump({"from": made_from, "trace": data}, fh, ensure_ascii=False)
+                # Code is only for the page.
+                kept = data["chains"] and data["chains"] | {"steps": [
+                    {k: v for k, v in step.items() if k not in ("code", "sql")}
+                    for step in data["chains"]["steps"]]}
+                json.dump({"from": made_from, "trace": data | {"chains": kept}}, fh,
+                          ensure_ascii=False)
             os.replace(part, saved)
         return data
     finally:
@@ -515,8 +521,13 @@ def _trace(args, *, cached: bool = False) -> dict:
 
 def cmd_trace(args) -> int:
     data = _trace(args)
+    beside = ""
+    if args.chain and data["chains"]:
+        beside = _link(args.out, args.chain)
+        with open(args.chain, "w", encoding="utf-8") as fh:
+            fh.write(chain.render_html(data["chains"] | {"trace_page": _link(args.chain, args.out)}))
     with open(args.out, "w", encoding="utf-8") as fh:
-        fh.write(render_html(data))
+        fh.write(render_html(data | {"chain_page": beside}))
     named = sum(1 for commit in data["commits"] if commit["req"])
     print(f"{len(data['requirements'])} 条需求，来自 {len(data['commits'])} 个提交里"
           f"能对上编号的 {named} 个。")
@@ -525,7 +536,15 @@ def cmd_trace(args) -> int:
         for problem in problems:
             print(f"  {problem}")
     print(f"已写入：{args.out}（用浏览器打开）")
+    if args.chain:
+        print(f"已写入：{args.chain}（两个网页放在一起，可以互相跳转）" if beside
+              else "没有找到接口，不写调用链网页。目前只认 Flask、FastAPI 和 Django 的接口。")
     return 0
+
+
+def _link(page: str, to: str) -> str:
+    """How one page names another that is moved together with it."""
+    return quote(os.path.relpath(to, os.path.dirname(page) or ".").replace(os.sep, "/"))
 
 
 def cmd_impact(args) -> int:
@@ -540,11 +559,19 @@ def cmd_impact(args) -> int:
 def cmd_chain(args) -> int:
     args.repo = _repo_root(args.repo)
     db = args.db or _default_db(args.repo)
-    repo_path, tmp = _repo_local_path(args.repo, history=args.commit != "HEAD")
+    repo_path, tmp = _repo_local_path(args.repo, history=True)
     try:
+        pattern = args.id or (_load_map("", repo_path, args.commit) or {}).get("id") \
+            or DEFAULT_PATTERN
         build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args))
         with Snapshot(db) as snapshot:
             data = chain.build_chains(snapshot)
+        # The oldest commit of a shallow clone would pass for the author of all before it.
+        if shallow := is_shallow(repo_path):
+            print("提醒：这是浅克隆，缺少旧提交，没有标出相关需求。可以先运行 git fetch --unshallow。",
+                  file=sys.stderr)
+        else:
+            mark_chains(repo_path, data, pattern)
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)
@@ -561,6 +588,9 @@ def cmd_chain(args) -> int:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
         print(chain.summary(data), end="")
+        if data["routes"] and not shallow:
+            print(f"标出了 {len(data['requirements'])} 条相关需求。" if data.get("requirements") else
+                  "这些代码对不上需求编号。编号的写法可以用 --id 指定。")
         if not args.out:
             print(chain.render(data, {"kind": "routes", "routes": data["routes"]},
                                most=len(data["routes"])), end="")
@@ -744,10 +774,12 @@ def main(argv=None) -> int:
 
     p_trace = sub.add_parser("trace", help="web page: code changed for each requirement")
     p_trace.add_argument("--out", default="trace.html", help="写到哪个网页文件")
+    p_trace.add_argument("--chain", default="",
+                         help="另外写一个接口调用链的网页，和上面的网页互相跳转")
     p_trace.set_defaults(func=cmd_trace)
 
     p_impact = sub.add_parser("impact", help="requirements and users of a file or function")
-    p_impact.add_argument("q", help="文件路径、函数名（可写成 路径:函数名）或需求编号")
+    p_impact.add_argument("q", help="文件路径、函数名（可写成 路径:函数名）、需求编号或数据表名（可写成 table:表名）")
     p_impact.add_argument("--json", action="store_true", help="输出 JSON，内容不截断")
     p_impact.set_defaults(func=cmd_impact)
 
@@ -758,6 +790,8 @@ def main(argv=None) -> int:
     p_chain.add_argument("--repo", default=".", help="本地路径或 URL，默认当前目录")
     p_chain.add_argument("--commit", default="HEAD")
     p_chain.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
+    p_chain.add_argument("--id", default="",
+                         help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
     p_chain.add_argument("--out", default="", help="写成一个可点开的网页")
     p_chain.add_argument("--json", action="store_true", help="输出 JSON")
     p_chain.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")

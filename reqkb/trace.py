@@ -14,9 +14,12 @@ import os
 import re
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 
+from . import affected
 from .atoms import IMPLEMENTATION, TEST, Snapshot, SnapshotError, _git
+from .chain import build_chains
 
 DEFAULT_PATTERN = r"(?<![A-Za-z])(?:PRD|REQ)[-_ ]?\d+"
 _TEMPLATE = os.path.join(os.path.dirname(__file__), "trace.html")
@@ -30,7 +33,8 @@ _TITLE_END_RE = re.compile(r"\s*(?:——|—|--|[:：;；(（]).*$")
 _DESIGN_RE = re.compile(r"\s*(?:研究与|的)?(?:设计草稿|设计文档|设计|design)$", re.I)
 _MERGE_RE = re.compile(
     r"Merge (?:pull request #\d+ from|(?:remote-tracking )?branch) '?([^\s']+)")
-_BLAME_RE = re.compile(rb"^([0-9a-f]{40}|[0-9a-f]{64}) \d+ (\d+)", re.M)
+# "<commit> <old line> <line>", facts about the commit, "\t<text of the line>".
+_BLAME_RE = re.compile(rb"^([0-9a-f]{40}|[0-9a-f]{64}) \d+ (\d+).*\n(?:[^\t].*\n)*\t[^\S\n]*\S", re.M)
 _DOCUMENTS = (".md", ".rst", ".txt", ".png", ".jpg", ".svg", ".gif")
 
 
@@ -136,6 +140,8 @@ def title_of(commits: list[dict], pattern: re.Pattern) -> str:
 
 def _title(subject: str, pattern: re.Pattern) -> str:
     text = pattern.sub("\0", _TYPE_RE.sub("", _PULL_RE.sub("", subject).strip()))
+    text = re.sub(r"(?:\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|cc)\b:?\s*)?\0", "\0", text,
+                  flags=re.I)
     text = re.sub(r"[\[（(【]?\0(?:\s*[/·]\s*T\d+)?[\]）)】]?[\s:：]*", " ", text).strip()
     text = re.sub(r"^(?:T\d+\s*|设计\s*(?:——|[:：])\s*)+", "", text)
     return _DESIGN_RE.sub("", _TITLE_END_RE.sub("", text)).strip()
@@ -144,7 +150,8 @@ def _title(subject: str, pattern: re.Pattern) -> str:
 # --- the code as it is now ----------------------------------------------
 
 def _authors(repo: str, commit: str, path: str) -> dict[int, str]:
-    """The commit that last wrote each line."""
+    """The commit that last wrote each line. A blank one says nothing
+    about the code around it."""
     out = _git(repo, "blame", "--porcelain", "-w", commit, "--", path)
     return {int(line): sha.decode() for sha, line in _BLAME_RE.findall(out)}
 
@@ -229,10 +236,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         raise SnapshotError("请在仓库根目录建索引，再查需求对应的代码。")
     compiled = _compile(pattern)
     commits = read_commits(repo, commit, compiled)
-    groups: dict[str, list[dict]] = defaultdict(list)
-    for entry in commits:
-        if entry["req"]:
-            groups[entry["req"]].append(entry)
+    requirements = _named(commits, compiled)
     owner = {c["sha"]: c["req"] for c in commits if c["req"]}
 
     present = {row["path"]: row["status"] for status in ("ok", "error", "ignored", "unsupported")
@@ -240,8 +244,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     changed = {path for c in commits for path in c["paths"]}
     analysed = [p for p, status in present.items() if status == "ok"
                 and any(a["kind"] in (IMPLEMENTATION, TEST) for a in snapshot.in_file(p))]
-    with ThreadPoolExecutor() as pool:
-        authors = dict(zip(analysed, pool.map(lambda p: _authors(repo, commit, p), analysed)))
+    authors = _all_authors(repo, commit, analysed)
 
     importers = _imports(snapshot)
     files = {path: {"kind": _kind(path), "now": path in present, "read": path in authors or (
@@ -256,15 +259,14 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
             definition["users"] = [_user(snapshot, link) for link in definition["users"]]
             files[path]["defs"].append(definition)
         files[path]["about"] = about(snapshot, path, compiled)
+    chains = build_chains(snapshot)
+    if chains["routes"]:
+        rest = _all_authors(repo, commit, affected.lines_needed(chains) - authors.keys())
+        affected.mark(chains, _wrote(authors | rest, owner), requirements)
     return {
         "repo": snapshot.info["repo"], "commit": commit,
         "date": _git(repo, "log", "-1", "--format=%cs", commit).decode().strip(),
-        "requirements": [
-            {"key": key, "name": Counter(c["name"].upper() for c in own).most_common(1)[0][0],
-             "title": title_of(own, compiled)}
-            for key, entries in groups.items()
-            # Commits known by their merge say little about the requirement.
-            for own in ([c for c in entries if not c["merge"]] or entries,)],
+        "requirements": [{"key": key, **about} for key, about in requirements.items()],
         "commits": [{k: c[k] for k in ("sha", "date", "subject", "paths", "req", "mentions",
                                            "merge")}
                     | {"pull": m[1] if (m := _PULL_RE.search(c["subject"])) else None}
@@ -273,10 +275,50 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         "links": code_links(files, _owners(commits), {
             (path, line): owner.get(sha) for path, lines in authors.items()
             for line, sha in lines.items()}),
-        "outline": apply_outline(outline, snapshot, files, set(groups), compiled)
+        "outline": apply_outline(outline, snapshot, files, set(requirements), compiled)
                    if outline is not None else None,
-        "predicted": _predicted(kb_dir, compiled, set(groups)) if kb_dir else [],
+        "predicted": _predicted(kb_dir, compiled, set(requirements)) if kb_dir else [],
+        # Endpoints with their functions and tables; None where there are none.
+        "chains": chains if chains["routes"] else None,
     }
+
+
+def _named(commits: list[dict], pattern: re.Pattern) -> dict[str, dict]:
+    """The name and title of every requirement with commits."""
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for entry in commits:
+        if entry["req"]:
+            groups[entry["req"]].append(entry)
+    found = {}
+    for key, entries in groups.items():
+        # Commits known by their merge say little about the requirement.
+        own = [c for c in entries if not c["merge"]] or entries
+        found[key] = {"name": Counter(c["name"].upper() for c in own).most_common(1)[0][0],
+                      "title": title_of(own, pattern)}
+    return found
+
+
+def _all_authors(repo: str, commit: str, paths: Iterable[str]) -> dict[str, dict[int, str]]:
+    paths = sorted(paths)
+    with ThreadPoolExecutor() as pool:
+        return dict(zip(paths, pool.map(lambda p: _authors(repo, commit, p), paths)))
+
+
+def _wrote(authors: dict[str, dict[int, str]], owner: dict[str, str]) -> affected.Wrote:
+    return {path: {line: owner[sha] for line, sha in lines.items() if sha in owner}
+            for path, lines in authors.items()}
+
+
+def mark_chains(repo: str, chains: dict, pattern: str) -> dict:
+    """Chains with the requirements that wrote their code, as commits
+    tell; as they were if no commit names one."""
+    compiled = _compile(pattern)
+    commits = read_commits(repo, chains["commit"], compiled)
+    owner = {c["sha"]: c["req"] for c in commits if c["req"]}
+    if owner and chains["routes"]:
+        authors = _all_authors(repo, chains["commit"], affected.lines_needed(chains))
+        affected.mark(chains, _wrote(authors, owner), _named(commits, compiled))
+    return chains
 
 
 def _owners(commits: list[dict]) -> dict[str, set[str | None]]:
@@ -463,6 +505,8 @@ def _predicted(kb_dir: str, pattern: re.Pattern, done: set[str]) -> list[dict]:
 def render_html(data: dict) -> str:
     with open(_TEMPLATE, encoding="utf-8") as fh:
         template = fh.read()
+    chains = data["chains"] and affected.for_page(data["chains"])
+    data = {k: v for k, v in data.items() if k != "chains"} | {"web": chains}
     # "<" could end the script element the data sits in.
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return template.replace("/*DATA*/null", text, 1)

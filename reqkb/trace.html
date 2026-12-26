@@ -273,6 +273,37 @@ function requirementMap(r) {
 }
 const LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。";
 
+// --- endpoints and tables, for projects that have them ---
+const W = D.web, HOW = {read: "读", write: "写", schema: "改结构", mention: "提到"};
+const WEB_LIMIT = "接口和表按源码推出，没有运行程序。中间件、信号和模板里的查询没有算进来。";
+const chainLink = (to, text) => D.chain_page ? el("a", {href: D.chain_page + "#" + encodeURIComponent(to), class: "path"}, text) : el("span", {class: "path"}, text);
+const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
+const unsure = x => x.sure ? "" : el("span", {class: "tag"}, "不一定走到");
+const endpoint = x => li(row([chainLink("r" + x.route, urlText(W.routes[x.route])), " ", unsure(x)],
+  x.via.length ? "经过 " + some(x.via, 4) : (x.tables || []).length ? "用到表 " + x.tables.join("、") : "声明在这里"));
+const tableRow = t => li(row([chainLink("t" + t.name, t.name), " ", unsure(t)],
+  [t.model ? "改过模型" : "", t.how.map(h => HOW[h]).join("、")].filter(Boolean).join(" · ")));
+function split(items, make, changed, passed) {
+  const own = items.filter(x => x.changed), rest = items.filter(x => !x.changed);
+  return [own.length ? [el("h3", null, `${changed}：${own.length} 个`), list(own.map(make))] : "",
+    rest.length ? el("details", rest.length > 12 ? null : {open: ""}, el("summary", null, `${passed}：${rest.length} 个`), list(rest.map(make))) : ""];
+}
+function webOfRequirement(key) {
+  if (!W) return "";
+  const w = W.requirements[key];
+  return [el("h2", null, "涉及的接口和表"), el("p", {class: "muted"}, WEB_LIMIT),
+    w ? [split(w.routes, endpoint, "改过的接口", "没改过接口本身，但改过的函数会被这些接口走到"),
+      split(w.tables, tableRow, "改过读写代码或模型的表", "没改过读写代码，只是改过的函数会走到的表")]
+      : el("p", {class: "muted"}, "没有查到。它现在留下的代码不在接口会走到的函数里。")];
+}
+function webOfFile(path) {
+  if (!W || D.files[path].kind !== "code" || !D.files[path].read) return "";
+  const found = W.files[path] || [];
+  return [el("h2", null, `会受影响的接口：${found.length} 个`), el("p", {class: "muted"}, WEB_LIMIT),
+    found.length > 30 ? [list(found.slice(0, 30).map(endpoint)), el("details", null, el("summary", null, `其余 ${found.length - 30} 个`), list(found.slice(30).map(endpoint)))]
+      : found.length ? list(found.map(endpoint)) : el("p", {class: "muted"}, "没有查到会走到这个文件的接口。")];
+}
+
 function requirementPage(key) {
   const r = reqs.get(key);
   if (!r) return [el("h1", null, "没有这条需求"), el("p", null, link("#/reqs", "回到需求列表"))];
@@ -296,6 +327,7 @@ function requirementPage(key) {
     O ? requirementMap(r) : "",
     el("h2", null, "改了哪些代码"),
     el("p", {class: "muted"}, "来自写了这个编号的提交或合并记录，是真实改动。函数名是现在的代码里还留着它写的行的那些。"), blocks,
+    webOfRequirement(key),
     el("h2", null, "再改它会波及哪里"),
     el("p", {class: "muted"}, "它写的代码，在它没改过的文件里还被谁用到。" + LIMIT),
     users(used, "没找到。"),
@@ -322,6 +354,7 @@ function filePage(path, line) {
     el("h2", null, "现在被谁用到"),
     f.read ? [el("p", {class: "muted"}, LIMIT), users(used, "没找到。")]
       : el("p", {class: "note"}, "没有分析这个文件的调用关系，不知道谁在用它。"),
+    webOfFile(path),
     f.defs.length ? [el("h2", null, "里面的函数和类"), list(f.defs.map(d => {
       const n = new Set(d.users.map(u => u.path)).size;
       const node = li(row([el("code", null, d.name), " ", d.reqs.map(tag)], [n ? `${n} 个文件用到 · ` : "", source(path, d.line)]));
@@ -376,7 +409,7 @@ function show() {
   main.replaceChildren(...kids.flat(4).filter(k => k !== ""));
   draw();
   document.title = main.querySelector("h1").textContent + " · 需求和代码互查";
-  document.getElementById("nav").replaceChildren(...[...(O ? [["#/", "图谱", !page], ["#/reqs", "需求", page === "reqs"]] : [["#/", "需求", !page]]), ["#/files", "文件", page === "files"]].map(
+  document.getElementById("nav").replaceChildren(...[...(O ? [["#/", "图谱", !page], ["#/reqs", "需求", page === "reqs"]] : [["#/", "需求", !page]]), ["#/files", "文件", page === "files"], ...(D.chain_page ? [[D.chain_page, "接口和表", false]] : [])].map(
     ([href, name, on]) => el("a", {href, "aria-current": on && !text ? "page" : null}, name)));
   const at = main.querySelector(".at");
   at ? at.scrollIntoView({block: "center"}) : scrollTo(0, 0);

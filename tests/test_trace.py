@@ -67,7 +67,7 @@ class Subjects(unittest.TestCase):
             ("feat(prd-1): T2 build", "docs(prd-1): T1 导出报表设计——按月汇总"): "导出报表",
             ("feat: PRD-2/T2 批量导入（3 例）", "docs: PRD-2/T1 设计（#5）"): "批量导入",
             ("docs: PRD-3/T1 设计——权限管理（x）",): "权限管理",
-            ("PRD-4",): "PRD-4",
+            ("PRD-4",): "PRD-4", ("Sort by name. Fixes PRD-5",): "Sort by name.",
         }.items():
             with self.subTest(expected):
                 self.assertEqual(title_of([{"subject": s} for s in subjects], PATTERN), expected)
@@ -177,7 +177,8 @@ class Trace(unittest.TestCase):
     def test_page_holds_the_data_and_nothing_can_end_its_script(self):
         page = render_html(self.data)
         text = re.search(r'type="application/json">(.*?)</script>', page, re.S)[1]
-        self.assertEqual(json.loads(text), json.loads(json.dumps(self.data)))
+        self.assertEqual(json.loads(text), json.loads(json.dumps(
+            {k: v for k, v in self.data.items() if k != "chains"} | {"web": None})))
         self.assertNotIn("<b>", text)
 
     def test_command_and_requirements_without_commits(self):
