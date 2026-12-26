@@ -63,7 +63,7 @@ python3 tests/test_blind.py
 
 ## 目前支持的语言
 
-默认用 Python 的 `ast` 解析 `.py`，并按小节索引 Markdown。需要 JS、Shell
+默认用 Python 的 `ast` 解析 `.py`，并按小节索引 Markdown。需要 JS、TypeScript、Shell
 或 SQL 时，安装可选的 Tree-sitter 解析器，再为 `build` 或 `eval` 选择语言。
 可以重复使用 `--language`。
 
@@ -73,13 +73,14 @@ python3 tests/test_blind.py
 ```bash
 python3 -m pip install -r requirements-treesitter.txt
 python3 -m reqkb build --repo <仓库路径或 URL> --req <需求文档.md> --yes \
-  --language javascript --language bash --language sql
+  --language javascript --language typescript --language bash --language sql
 python3 tests/test_multilang.py
 ```
 
 | 语言 | 文件 | 索引内容 |
 | --- | --- | --- |
-| JavaScript | `.js`、`.mjs`、`.cjs` | 函数、类、导入和可静态识别的调用。跳过压缩版 `*.min.*` |
+| JavaScript | `.js`、`.jsx`、`.mjs`、`.cjs` | 函数、类、常量、导入和可静态识别的调用。跳过压缩版 `*.min.*` |
+| TypeScript | `.ts`、`.tsx`、`.mts`、`.cts`，`.vue` 里的脚本 | 同上，另有接口、类型和枚举 |
 | Bash | `.sh`、`.bash` | 函数、`source` 引用和可静态识别的命令调用 |
 | SQL | `.sql` | 语句、表、视图、函数、存储过程和可静态识别的函数调用 |
 
@@ -103,8 +104,10 @@ python3 tests/test_multilang.py
 
 ## 调用链
 
-Python 网站（Flask、FastAPI、Django）可以从一个接口查到它经过的函数、执行的 SQL 和读写的表，每一步都有文件和行号，
-也能从一张表反查接口。定时任务、后台任务、消息消费和命令也能作为起点。提交写了需求编号的，还能看到一条需求影响哪些接口和表：
+网站的后端可以从一个接口查到它经过的函数、执行的 SQL 和读写的表，每一步都有文件和行号，也能从一张表反查接口。
+前端用 React、Vue 或 Next.js 写时，还能[从页面和按钮查起](docs/chain.md#前端)，经过它们发出的请求一直到表。
+支持 Python（Flask、FastAPI、Django），以及 TypeScript 和 JavaScript（Hono、Express、NestJS、Next.js 等，
+也包括不用框架、自己判断路径的，要[先启用](docs/chain.md#别的语言)）。定时任务、后台任务、消息消费和命令也能作为起点。提交写了需求编号的，还能看到一条需求影响哪些接口和表：
 
 ```bash
 reqkb chain "POST /posts"        # 在命令行里看

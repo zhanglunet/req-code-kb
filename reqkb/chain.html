@@ -70,8 +70,8 @@ a { color: var(--accent); }
 <main>
   <section id="side" aria-label="起点和数据表">
     <div class="tools">
-      <input id="q" type="search" placeholder="搜接口、任务、命令、表名、函数名或需求" aria-label="搜索">
-      <div class="tabs"><button id="t-routes" type="button">接口</button><button id="t-tables" type="button">数据表</button></div>
+      <input id="q" type="search" placeholder="搜页面、接口、任务、命令、表名、函数名或需求" aria-label="搜索">
+      <div class="tabs"><button id="t-routes" type="button">接口</button><button id="t-tables" type="button">数据表</button><button id="t-sent" type="button" hidden>没对上的请求</button></div>
       <select id="kind" aria-label="起点类型" hidden></select>
     </div>
     <div id="list"></div>
@@ -85,11 +85,12 @@ a { color: var(--accent); }
 const D = JSON.parse(document.getElementById("data").textContent);
 const $ = id => document.getElementById(id);
 const HOW = {read: "读", write: "写", schema: "改结构", mention: "提到"};
-const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", prepared: "准备好了后台任务，不一定投递", group: "命令组，先执行"};
-const KINDS = {http: "接口", schedule: "定时任务", task: "后台任务", message: "消息消费", command: "命令"};
+const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", prepared: "准备好了后台任务，不一定投递", group: "命令组，先执行", candidates: "可能是这几个里的一个", before: "先执行", middleware: "中间件，先执行", event: "操作时执行", render: "页面里的组件", request: "发请求"};
+const KINDS = {page: "页面", http: "接口", schedule: "定时任务", task: "后台任务", message: "消息消费", command: "命令"};
 const kinds = Object.keys(KINDS).filter(k => D.routes.some(r => r.kind === k));
 const NOUN = kinds.every(k => k === "http") ? "接口" : "起点";
-const SURE = new Set(["call", "depends", "decorator", "async", "group"]);
+const SURE = new Set(["call", "depends", "decorator", "async", "group", "before", "middleware", "event", "render", "request"]);
+const how = c => !c.event ? WAY[c.way] : c.event + "时" + (c.way === "event" ? "" : WAY[c.way]);
 
 // Text goes in as text: names and SQL are written by others.
 function el(tag, props, ...kids) {
@@ -125,6 +126,8 @@ function reqBlock(entries, changed, passed) {
 }
 const reqWords = entries => (entries || []).map(r => ["name", "title", "goal"].map(k => D.requirements[r.key][k] || "").join(" "));
 const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
+const SENT = D.requests?.unmatched || [], sentText = r => urlText(`${r.method} ${r.url}`);
+const NEITHER = D.requests ? "不碰数据表，也不发请求" : "不碰数据表";
 const starts = r => [...(r.handler == null ? [] : [{to: r.handler, line: r.line, path: r.path, way: "call"}]),
   ...r.around.map(a => ({way: "depends", ...a}))];
 
@@ -160,8 +163,8 @@ const tables = reached.map(steps => {
   }
   return found;
 });
-// Steps that lead to a table or to something worth a look.
-const leads = new Set(D.steps.flatMap((s, i) => s.tables.length || s.unknown.some(u => !u.common) ? [i] : []));
+// Steps that lead to a table, an endpoint or something worth a look.
+const leads = new Set(D.steps.flatMap((s, i) => s.tables.length || s.kind || s.unmatched || s.unknown.some(u => !u.common) ? [i] : []));
 {
   const callers = D.steps.map(() => []);
   D.steps.forEach((s, i) => s.calls.forEach(c => callers[c.to].push(i)));
@@ -175,7 +178,7 @@ let tab = "routes", current = null, kind = "";
 function drawList() {
   const words = $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = text => words.every(w => text.toLowerCase().includes(w));
-  $("t-routes").setAttribute("aria-pressed", tab === "routes"); $("t-tables").setAttribute("aria-pressed", tab === "tables");
+  $("t-routes").setAttribute("aria-pressed", tab === "routes"); $("t-tables").setAttribute("aria-pressed", tab === "tables"); $("t-sent").setAttribute("aria-pressed", tab === "sent");
   $("kind").hidden = tab !== "routes" || kinds.length < 2;
   let items;
   if (tab === "routes") {
@@ -185,6 +188,10 @@ function drawList() {
         el("span", {class: "verb"}, r.method), " ", urlText(r.url),
         r.trigger ? el("div", null, el("small", null, r.trigger)) : "",
         el("div", null, el("small", null, tables[i].size ? "表：" + [...tables[i].keys()].join("、") : "没有查到表"))));
+  } else if (tab === "sent") {
+    items = SENT.map((r, i) => [r, i]).filter(([r]) => has([sentText(r), r.path, r.why].join(" ")))
+      .map(([r, i]) => el("button", {"aria-current": current === "s" + i, click: () => go("s" + i)}, sentText(r),
+        el("div", null, el("small", null, r.why)), el("div", null, el("small", {class: "mono"}, `${r.path}:${r.line}`))));
   } else {
     items = Object.entries(D.tables).filter(([name, t]) => has([name, t.model, ...reqWords(t.requirements)].join(" "))).map(([name, t]) => {
       const n = tables.filter(m => m.has(name)).length;
@@ -212,12 +219,12 @@ function treeNode(call, above, depth, seen, from = NONE) {
   const led = ledTo(call, from), without = led || NONE;
   const s = D.steps[call.to], again = above.includes(call.to), before = seen.has(call.to);
   const item = el("li"), body = el("ul");
-  const canOpen = !again && (s.calls.length || s.tables.length || s.sql.length || s.unknown.length);
+  const canOpen = !again && (s.calls.length || s.tables.length || s.sql.length || s.unknown.length || s.unmatched);
   const fold = el("button", {class: "fold", "aria-label": "展开或收起 " + s.name, "aria-expanded": "false"}, "▸");
   fold.disabled = !canOpen;
   const name = el("button", {class: "name", click: () => showCode(call.to, null, name)}, s.name,
     el("small", {class: "mono"}, `${s.path}:${s.line}`));
-  const notes = [WAY[call.way], !led && SURE.has(call.way) ? UNLIKELY : "", again ? "递归，不再展开" : ""].filter(Boolean).join("，");
+  const notes = [how(call), !led && SURE.has(call.way) ? UNLIKELY : "", again ? "递归，不再展开" : ""].filter(Boolean).join("，");
   item.append(el("div", {class: "step"}, fold, el("div", null, name, notes ? el("small", null, " " + notes) : "", " ", (s.reqs || []).map(k => reqTag(k)))));
   let filled = false;
   const set = open => {
@@ -230,10 +237,11 @@ function treeNode(call, above, depth, seen, from = NONE) {
         ...s.sql.map(q => el("li", {class: "leaf"}, "SQL ", at(q.line, q.text), " ", el("code", null, q.text.replace(/\s+/g, " ").slice(0, 110) + (q.text.length > 110 ? "…" : "")))),
         ...s.tables.map(t => el("li", {class: "leaf"}, el("span", {class: "tag " + t.how}, `${HOW[t.how]}表 ${t.table}`), at(t.line), runs(t, without) ? "" : el("small", null, " " + UNLIKELY))),
         ...s.unknown.filter(u => !u.common).map(u => el("li", {class: "leaf"}, el("span", {class: "tag warn"}, "查不到去向"), at(u.line), " ", el("code", null, u.what))),
+        ...(s.unmatched || []).map(r => el("li", {class: "leaf"}, el("span", {class: "tag warn"}, "请求没有对上"), at(r.line), " ", el("code", null, sentText(r)), el("small", null, " " + r.why))),
         ...s.calls.filter(c => leads.has(c.to)).map(c => treeNode(c, inner, depth + 1, seen, without)));
       const rest = s.calls.filter(c => !leads.has(c.to)), common = s.unknown.filter(u => u.common);
       if (rest.length || common.length) {
-        const parts = [rest.length ? `${rest.length} 个不碰数据表的函数` : "", common.length ? `${common.length} 处像是自带类型的方法调用` : ""].filter(Boolean);
+        const parts = [rest.length ? `${rest.length} 个${NEITHER}的函数` : "", common.length ? `${common.length} 处像是自带类型的方法调用` : ""].filter(Boolean);
         const more = el("button", {class: "more", click: () => more.parentNode.replaceWith(
           ...rest.map(c => treeNode(c, inner, 99, seen, without)),
           ...common.map(u => el("li", {class: "leaf"}, at(u.line), " ", el("code", null, u.what))))}, "再看 " + parts.join("、"));
@@ -275,12 +283,22 @@ function drawTable(name) {
       el("button", {class: "name", click: () => go("r" + i)}, el("span", {class: "verb"}, r.method), " ", urlText(r.url)), el("div", null, tableTags("", tables[i].get(name)))))));
   $("code").replaceChildren();
 }
+// A request without an endpoint: where it stands, and the pages it is on.
+function drawSent(i) {
+  const r = SENT[i], at = D.steps.findIndex(s => s.path === r.path && (s.unmatched || []).some(u => u.line === r.line && u.url === r.url));
+  const pages = D.routes.map((p, n) => [p, n]).filter(([p, n]) => p.kind === "page" && reached[n].has(at));
+  $("chain").replaceChildren(el("h2", null, sentText(r)), el("small", null, "发自 ", place(r.path, r.line)), el("p", {class: "note"}, r.why),
+    el("h3", null, `走到这里的页面：${pages.length} 个`),
+    el("ul", {class: "tree"}, pages.map(([p, n]) => el("li", {class: "step"}, el("button", {class: "name", click: () => go("r" + n)}, urlText(p.url))))));
+  if (at >= 0) showCode(at, r.line, null); else $("code").replaceChildren();
+}
 function drawEmpty() {
   const notes = [];
+  if (D.requests?.matched || SENT.length) notes.push(`页面发出的请求：${D.requests.matched} 处对上了后端接口，${SENT.length} 处没有对上。`);
   if (D.unclear.length) notes.push(`有 ${D.unclear.length} 处声明看不懂，没有收录：${D.unclear.map(p => p.join(":")).join("、")}`);
-  if (D.unread.length) notes.push(`有 ${D.unread.length} 个 Python 文件读不了：${D.unread.join("、")}`);
-  $("chain").replaceChildren(el("h2", null, D.routes.length ? `在左边选一个${NOUN}或一张表` : "没有找到接口、任务或命令"),
-    el("p", {class: "muted"}, D.routes.length ? `可以从${NOUN}往下看到函数、SQL 和表，也可以从表反查${NOUN}。` : "目前只认 Flask、FastAPI 和 Django 的接口，以及常见库的定时任务、后台任务、消息消费和命令。"),
+  if (D.unread.length) notes.push(`有 ${D.unread.length} 个文件读不了：${D.unread.join("、")}`);
+  $("chain").replaceChildren(el("h2", null, D.routes.length ? `在左边选一个${NOUN}或一张表` : "没有找到页面、接口、任务或命令"),
+    el("p", {class: "muted"}, D.routes.length ? `可以从${NOUN}往下看到函数、SQL 和表，也可以从表反查${NOUN}。` : "目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，React、Vue 和 Next.js 的页面，以及常见库的定时任务、后台任务、消息消费和命令。"),
     ...notes.map(text => el("p", {class: "note"}, text)));
   $("code").replaceChildren();
 }
@@ -293,12 +311,13 @@ function draw() {
   try { to = decodeURIComponent(location.hash.slice(1)); } catch { /* not one of ours */ }
   current = to;
   if (to[0] === "r" && D.routes[to.slice(1)]) { tab = "routes"; drawRoute(+to.slice(1)); }
+  else if (to[0] === "s" && SENT[to.slice(1)]) { tab = "sent"; drawSent(+to.slice(1)); }
   else if (to[0] === "t") { tab = "tables"; drawTable(to.slice(1)); }
   else drawEmpty();
   $("chain").scrollTop = 0;
   drawList();
 }
-$("about").textContent = `${kinds.map(k => `${D.routes.filter(r => r.kind === k).length} 个${KINDS[k]}`).join("、") || "0 个接口"}，${D.steps.length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
+$("about").textContent = `${kinds.map(k => `${D.routes.filter(r => r.kind === k).length} 个${KINDS[k]}`).join("、") || "0 个接口"}，${D.steps.filter(s => !s.kind).length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
   + "。只看源码推出，没有运行程序；虚线框表示不一定走到。";
 if (D.trace_page) $("beside").append(el("a", {href: D.trace_page}, Object.keys(D.capabilities || {}).length ? "看需求图谱" : "看每条需求改了哪些代码"));
 $("q").addEventListener("input", drawList);
@@ -307,6 +326,8 @@ $("kind").append(el("option", {value: ""}, "全部类型"), ...kinds.map(k => el
 $("kind").addEventListener("change", () => { kind = $("kind").value; drawList(); });
 $("t-routes").addEventListener("click", () => { tab = "routes"; drawList(); });
 $("t-tables").addEventListener("click", () => { tab = "tables"; drawList(); });
+$("t-sent").hidden = !SENT.length;
+$("t-sent").addEventListener("click", () => { tab = "sent"; drawList(); });
 addEventListener("hashchange", draw);
 draw();
 </script>

@@ -18,7 +18,7 @@ import stat
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from .treesitter import EXTENSIONS, load_language, parse_code
+from .treesitter import EXTENSIONS, SCRIPTS, load_language, parse_code
 
 # Directories that hold caches, build output, tool state or extracted
 # archive metadata rather than source worth indexing. A messy folder
@@ -88,7 +88,7 @@ def iter_source_files(root: str, *, languages: Iterable[str] = (),
         for name in sorted(filenames):
             language = _source_language(name)
             markdown = name.endswith(".md")
-            if language == "javascript" and os.path.splitext(name)[0].endswith(".min"):
+            if language in SCRIPTS and os.path.splitext(name)[0].endswith(".min"):
                 continue
             if not markdown and language is None:
                 continue
@@ -266,7 +266,7 @@ class FileInfo:
             start, end = bounds
         if end - start + 1 > max_lines:
             text = "\n".join(self.lines[start - 1:start + max_lines - 1])
-            marker = {"javascript": "//", "sql": "--"}.get(self.language, "#")
+            marker = {"javascript": "//", "typescript": "//", "sql": "--"}.get(self.language, "#")
             text += f"\n{marker} ... (truncated to 60 lines)"
             return start, start + max_lines - 1, text
         return start, end, "\n".join(self.lines[start - 1:end])
@@ -323,7 +323,7 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
     if info.language is None:
         return info
     if info.language != "python":
-        parsed = parse_code(text, info.language)
+        parsed = parse_code(text, info.language, rel_path)
         info._source_ranges = parsed.ranges
         info.symbols = {name: start for name, (start, _) in parsed.ranges.items()}
         info.calls = parsed.calls
@@ -331,7 +331,7 @@ def parse_file(rel_path: str, full_path: str) -> FileInfo | None:
         info.definitions = [
             Definition(name, start, end, table.signature(name)
                        if (table := parsed.tables.get(index)) else None,
-                       is_class=node_type in ("class", "class_declaration"))
+                       is_class=node_type in ("class", "interface"))
             for index, (name, node_type, start, end) in enumerate(parsed.definitions)]
         return info
     try:

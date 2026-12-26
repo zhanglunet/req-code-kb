@@ -7,6 +7,9 @@ inputs:
   id:
     description: 提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12
     default: ""
+  languages:
+    description: Python 以外要分析的语言，用空格隔开，例如 "typescript javascript"。写在 reqkb.json 里就不用填
+    default: ""
   retention-days:
     description: 网页保留几天，0 表示按仓库设置
     default: "0"
@@ -23,6 +26,8 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         REQKB_MAP: ${{ inputs.map }}
         REQKB_ID: ${{ inputs.id }}
+        REQKB_LANGUAGES: ${{ inputs.languages }}
+        REQKB_SOURCE: ${{ github.action_path }}
         REQKB_DB: ${{ runner.temp }}/reqkb.sqlite
         REQKB_OUT: ${{ runner.temp }}/requirements-map.html
       run: |
@@ -30,7 +35,17 @@ runs:
           echo "::error::需要完整历史，请在 actions/checkout 里加 fetch-depth: 0"
           exit 1
         fi
-        python3 -m reqkb trace --map "$REQKB_MAP" --id "$REQKB_ID" --db "$REQKB_DB" \
+        python=python3 flags=()
+        for name in $REQKB_LANGUAGES; do flags+=(--language "$name"); done
+        # The parsers of other languages are only installed where they are asked for.
+        if [ -n "$REQKB_LANGUAGES" ] || python3 -c 'import json, sys
+        sys.exit(not json.load(open(sys.argv[1], encoding="utf-8")).get("languages"))' \
+            "${REQKB_MAP:-reqkb.json}" 2>/dev/null; then
+          python3 -m venv "$RUNNER_TEMP/reqkb-venv"
+          python="$RUNNER_TEMP/reqkb-venv/bin/python"
+          "$python" -m pip install -q -r "$REQKB_SOURCE/requirements-treesitter.txt"
+        fi
+        "$python" -m reqkb trace --map "$REQKB_MAP" --id "$REQKB_ID" --db "$REQKB_DB" "${flags[@]}" \
           --out "$REQKB_OUT" | tee "$RUNNER_TEMP/reqkb.txt"
     - name: Keep the page
       id: upload

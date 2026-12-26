@@ -25,7 +25,7 @@ python -m reqkb trace --repo <仓库路径或 URL> --out trace.html
 | `--commit` | 看哪个提交时的代码，默认 `HEAD` |
 | `--chain` | 另外写一个[调用链](chain.md#相关需求)的网页，和这个网页互相跳转。只对 Python 网站有用 |
 | `--kb` | 知识库目录。里面还没有提交的需求单独列出，并标明文件是预测的 |
-| `--language` | 除 Python 外还读哪些语言的函数，要先装[可选解析器](../README.md#目前支持的语言)。这些语言没有“被谁用到”，网页上会写明没有分析 |
+| `--language` | 除 Python 外还读哪些语言，要先装可选解析器，见[别的语言](#别的语言)。也可以写在 `reqkb.json` 的 `languages` 里 |
 
 ## 图谱
 
@@ -60,14 +60,15 @@ Python 网站还会接着连到接口和数据表，不用另外写：首页画�
 
 其余的连线从代码里来，不用写：
 
-- **文件做什么**：Python 文件开头说明的第一段。
+- **文件做什么**：Python 文件开头说明的第一段，TypeScript 和 JavaScript 文件开头注释的第一段。
 - **接进了程序**：从 `entries` 顺着导入能走到这个文件。只说明文件会被加载，不保证每个函数都会执行。
   网站里声明接口的文件也算入口；设置里用名字写出的模块，以及 Django 会自己加载的迁移、管理命令、`models.py` 等也算，
   网页上会写明是哪一种。
-- **只能单独运行**：走不到，但它或者导入它的文件带 `if __name__ == "__main__"`。
+- **只能单独运行**：走不到，但它或者导入它的文件带 `if __name__ == "__main__"`。TypeScript 和 JavaScript 看 `package.json` 的
+  `scripts`、`bin` 有没有写到它，或者它是 `vite.config.ts` 这样由工具加载的设置。
 - **写好了，但程序没用到**：两样都不是。按名字动态加载的会被误算进这一类。
-- **不知道怎么运行**：Python 文件不在 `entries` 所在的包里，也没有自己的入口。
-- **代码没有分析**：改的是 Python 以外的代码，或者解析不了的 Python 文件，所以不知道有没有接进程序。
+- **不知道怎么运行**：文件不在 `entries` 所在的包里，也没有自己的入口。TypeScript 和 JavaScript 的包指最近的 `package.json` 所在的目录。
+- **代码没有分析**：改的是不支持或没启用的语言，或者解析不了的文件，所以不知道有没有接进程序。
 - **不含程序代码**：只改了文档、网页、样式或配置。
 - **需求之间的代码关系**：一条需求写的函数，用到了另一条需求写的函数。看的是调用那一行是谁写的，所以会偏少。
 
@@ -87,7 +88,53 @@ Python 网站还会接着连到接口和数据表，不用另外写：首页画�
 
 **涉及的接口和表。** 仓库是 Python 网站时，需求页和文件页会列出它们，见[相关需求](chain.md#相关需求)。
 
-**被谁用到。** 只列能确定的：沿导入关系找到的调用、继承和引用，以及导入了这个文件的 Python 文件。
+**被谁用到。** 只列能确定的：沿导入关系找到的调用、继承和引用，以及导入了这个文件的文件。
 按名字动态调用的、通过命令行或网络调用的都看不到，所以“没找到”不等于没人用。
 
 **标题。** 取自第一个任务（`T1`）的提交标题，去掉编号和“设计”之类的词，保留“模块名: 做了什么”这样的写法，可能不如需求原文准确。
+
+## 别的语言
+
+默认只分析 Python。TypeScript 和 JavaScript 要装可选解析器，再启用：
+
+```bash
+pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
+reqkb impact src/lib/save.ts --language typescript --language javascript
+```
+
+写进仓库根目录的 `reqkb.json`，以后就不用每次加 `--language`：
+
+```json
+{"languages": ["typescript", "javascript"]}
+```
+
+`typescript` 包括 `.ts`、`.tsx` 和 `.vue` 里的脚本，`javascript` 包括 `.js`、`.jsx`、`.mjs`、`.cjs`。两种都有的项目要都写上，
+只写一种时，另一种文件里的使用看不到。
+
+**怎么找到被导入的文件。** 看相对路径、`tsconfig.json` 的 `paths` 和 `baseUrl`（包括 `extends`）、`package.json` 的 `imports`，
+以及同一个仓库里别的包。包的入口指向构建后的 `dist` 时，改找它的源码。没有设置时，`@/` 当作 `src/`。经过 `index.ts` 转手导出的会连到真正的定义。
+只为类型写的导入（`import type`，或导入的只是接口、类型）运行时不存在：查影响时照样列出，判断一个文件有没有接进程序时不算。
+
+**怎么找到被调用的方法。** 看写明的类型、变量的初始值、`new`、构造函数的参数和函数的返回值。看不出是哪个类的不列。
+
+**看不到的：**
+
+- 第三方包推导出的类型，例如经过校验库、查询库得到的对象。
+- 只按接口调用的方法会连到接口，不会连到实现它的类。
+- 模板里的使用。`.vue` 和 `.html` 的标签没有分析，只看脚本。
+- 调用时传进来、没有写类型的参数。
+
+**准确程度。** 2026-12-26 用 TypeScript 5.9 编译器的结果对照，比的是“哪个文件用到了别的文件里的哪个定义”：
+
+| 项目 | 编译器找到的 | 其中也找到了的 |
+| --- | --- | --- |
+| [documenso](https://github.com/documenso/documenso)，多个包，约 34 万行 | 16148 | 98.8% |
+| [umami](https://github.com/umami-software/umami)，约 19 万行 | 7252 | 99.1% |
+| [cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) 的 `worker` | 846 | 93.6% |
+| [nestjs-realworld-example-app](https://github.com/lujakob/nestjs-realworld-example-app) | 95 | 100% |
+| [node-express-realworld-example-app](https://github.com/gothinkster/node-express-realworld-example-app) | 59 | 96.6% |
+
+没找到的几乎都是只读取某个类型的一个字段，没有写出类型名。
+反过来，前三个项目里有约 1000 处编译器没有列出。多数是顺着 `export default { 函数 }` 或返回的对象找到了真正的函数，编译器只算到对象为止。
+用文字搜索筛过一遍，再抽看其余的，没有发现指错的。编译器运行时没有安装第三方包，没有别人复核。
+分析 documenso 约 24 秒，以后只重读改过的文件。

@@ -455,9 +455,16 @@ def _load_map(path: str, repo: str, commit: str) -> dict | None:
         outline = json.loads(committed)
     except (OSError, ValueError) as exc:
         raise SnapshotError(f"读不了图谱文件 {path}：{exc}") from exc
-    if not isinstance(outline, dict) or not isinstance(outline.get("id", ""), str):
+    if not isinstance(outline, dict) or not isinstance(outline.get("id", ""), str) \
+            or not isinstance(outline.get("languages", []), list) \
+            or not set(map(str, outline.get("languages", []))) <= EXTENSIONS.keys():
         raise SnapshotError(f"图谱文件 {path} 的格式不对。")
     return outline
+
+
+def _languages(args, outline: dict | None) -> list[str]:
+    """Those asked for here or in the project's own file."""
+    return sorted({*args.language, *(outline or {}).get("languages", ())})
 
 
 def _trace(args, *, cached: bool = False) -> dict:
@@ -469,7 +476,8 @@ def _trace(args, *, cached: bool = False) -> dict:
     try:
         outline = _load_map(args.map, repo_path, args.commit)
         pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
-        if outline is not None and not outline.keys() - {"id"}:
+        args.language = _languages(args, outline)
+        if outline is not None and not outline.keys() - {"id", "languages"}:
             outline = None
         saved = os.path.splitext(db)[0] + ".trace.json"
         name = _repo_name(args)
@@ -544,7 +552,10 @@ def cmd_trace(args) -> int:
         for problem in problems:
             print(f"  {problem}")
     if unread := sum(file["unread"] for file in data["files"].values()):
-        print(f"有 {unread} 个代码文件没有分析，不知道被谁用到（只分析能解析的 Python 文件）。")
+        print(f"有 {unread} 个代码文件没有分析，不知道被谁用到（只分析能解析的 Python、JavaScript 和 TypeScript 文件）。")
+        if names := impact.not_enabled((p for p, f in data["files"].items() if f["unread"]),
+                                       data["languages"]):
+            print(impact.how_to_enable(names))
     print(f"已写入：{args.out}（用浏览器打开）")
     if args.chain:
         print(f"已写入：{args.chain}（两个网页放在一起，可以互相跳转）" if beside
@@ -574,7 +585,8 @@ def cmd_chain(args) -> int:
         outline = _load_map("", repo_path, args.commit)
         pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
         with one_at_a_time(db):
-            build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args))
+            build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args),
+                           languages=_languages(args, outline))
             with Snapshot(db) as snapshot:
                 data = chain.build_chains(snapshot)
         # The oldest commit of a shallow clone would pass for the author of all before it.
@@ -826,7 +838,7 @@ def main(argv=None) -> int:
                              help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
         command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
 
-    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact):
+    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 

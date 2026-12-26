@@ -246,12 +246,12 @@ class MultilangTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Repo(Path(tmp))
             repo.commit("PRD-1 format", {
-                "format.mjs": "export function format(x) { return x; }\n",
-                **{f"job{n}.mjs": "import { format } from './format.mjs';\nformat(1);\n"
+                "format.sh": "format() { echo \"$1\"; }\n",
+                **{f"job{n}.sh": f"source ./format.sh\nformat {n}\n"
                    for n in range(5)}})
-            for query in ("format.mjs", "format.mjs:format", "PRD-1"):
+            for query in ("format.sh", "format.sh:format", "PRD-1"):
                 with self.subTest(query):
-                    ask = ("impact", query, "--repo", tmp, "--language", "javascript")
+                    ask = ("impact", query, "--repo", tmp, "--language", "bash")
                     with contextlib.redirect_stdout(io.StringIO()) as out:
                         cli_main([*ask, "--json"])
                     answer = json.loads(out.getvalue())

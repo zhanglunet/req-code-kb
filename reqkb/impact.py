@@ -3,18 +3,19 @@ function was changed for and who uses it, or what a requirement wrote."""
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 
 from .affected import Affected, in_words
 from .atoms import SnapshotError
 from .entries import HTTP
 from .trace import key_of
+from .treesitter import EXTENSIONS, SCRIPTS
 
 STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好了，但程序没用到",
           "apart": "代码在程序包外面，不知道怎么运行", "unread": "代码没有分析，不知道有没有接进程序",
           "nil": "不含程序代码"}
-LIMIT = "只列 Python 里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。"
-UNREAD = "只分析能解析的 Python 文件，别的文件请用文本搜索确认谁在用。"
+LIMIT = "只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。"
+UNREAD = "只分析能解析的 Python、JavaScript 和 TypeScript 文件，别的文件请用文本搜索确认谁在用。"
 WEB_LIMIT = "接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。"
 _MOST = 20  # shown per list
 
@@ -123,7 +124,8 @@ class _View:
                              for entry in self.web.place(path, name)]
 
     def _answer(self, kind: str, **more) -> dict:
-        return {"kind": kind, "repo": self.data["repo"], "commit": self.data["commit"], **more}
+        return {"kind": kind, "repo": self.data["repo"], "commit": self.data["commit"],
+                "languages": self.data["languages"], **more}
 
     def file(self, path: str) -> dict:
         file = self.files[path]
@@ -178,6 +180,18 @@ class _View:
                             endpoints=web and [{k: v for k, v in entry.items() if k != "route"}
                                                for entry in web["routes"]],
                             tables=web and web["tables"])
+
+
+def not_enabled(paths: Iterable[str], languages: Collection[str]) -> list[str]:
+    """Languages that would tell who uses these files."""
+    return [name for name in SCRIPTS if name not in languages
+            and any(path.endswith(EXTENSIONS[name]) for path in paths)]
+
+
+def how_to_enable(names: list[str]) -> str:
+    flags = " ".join(f"--language {name}" for name in names)
+    return f"要分析 {'、'.join(EXTENSIONS[names[0]] if len(names) == 1 else [e for n in names for e in EXTENSIONS[n]])} " \
+           f"文件，先装可选解析器，再加 {flags}，或写进 reqkb.json 的 languages（docs/use-in-your-project.md）。"
 
 
 def _capped(lines: list[str]) -> list[str]:
@@ -276,6 +290,7 @@ def render(answer: dict) -> str:
         if missed := answer["not_analysed"]:
             out += [f"有 {len(missed)} 个代码文件没有分析调用关系，不知道谁在用它们：",
                     *_capped([f"  {path}" for path in missed])]
+            out += _hint(answer)
             if not any(f["analysed"] for f in answer["files"]):
                 return "\n".join([*out, UNREAD, _seen(answer)]) + "\n"
         out += ["再改它会波及它没改过的这些文件："]
@@ -287,20 +302,26 @@ def render(answer: dict) -> str:
             out.append(f"另有 {answer['unnamed_commits']} 个改过它的提交没写需求编号。")
         if not answer["analysed"]:
             return "\n".join([*out, "没有分析这个文件的调用关系，不知道谁在用它。",
-                              *([UNREAD] if answer["exists"] else []), _seen(answer)]) + "\n"
+                              *([*_hint(answer), UNREAD] if answer["exists"] else []), _seen(answer)]) + "\n"
     else:
         out = [f"{answer['path']}:{answer['line']}  {answer['name']}", *state,
                *_requirements(answer["requirements"], "它现在的代码行都不是带编号的提交写的。")]
         if answer["same_file"]:
             out.append("同一文件里用到它的：" + "、".join(answer["same_file"][:_MOST]))
         if not answer["analysed"]:
-            return "\n".join([*out, "没有分析它的调用关系，不知道谁在用它。", UNREAD,
+            return "\n".join([*out, "没有分析它的调用关系，不知道谁在用它。", *_hint(answer), UNREAD,
                               _seen(answer)]) + "\n"
     out += _users(answer["used_by"])
     if answer["endpoints"] is not None and kind != "requirement":
         out += [f"会受影响的{_noun(answer['endpoints'])}：{len(answer['endpoints'])} 个", *_endpoints(answer["endpoints"])]
     return "\n".join([*out, LIMIT, *([WEB_LIMIT] if answer["endpoints"] is not None else []),
                       _seen(answer)]) + "\n"
+
+
+def _hint(answer: dict) -> list[str]:
+    paths = answer["not_analysed"] if "not_analysed" in answer else [answer["path"]]
+    names = not_enabled(paths, answer["languages"])
+    return [how_to_enable(names)] if names else []
 
 
 def _seen(answer: dict) -> str:
