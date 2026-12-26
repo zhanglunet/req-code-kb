@@ -410,7 +410,9 @@ class Pages:
             self.routes.append(route)
         for path in self.finder.files:
             if path not in covered and (line := self._mounts(path)):
-                self.routes.append(TsRoute(LABELS[PAGE], path, "启动文件", path, line, Place(path, 0), kind=PAGE))
+                route = TsRoute(LABELS[PAGE], path, "启动文件", path, line, Place(path, 0), kind=PAGE)
+                route.around += [(Place(other, 0), line, path, RENDER) for other in self._loaded(path)]
+                self.routes.append(route)
 
     def _mounts(self, path: str) -> int:
         """The line on which a file starts an app of React or Vue."""

@@ -279,7 +279,10 @@ class Requests:
                 yield option(0, "method"), option(0, "url")
             elif m := _CLIENT_RE.match(name):
                 if m[2] in (None, "request"):
-                    of_text = first[0] in ("s", "t", "+")
+                    # An address, or an object that has it: known from what is written or handed in.
+                    of_text = first[0] in ("s", "t", "+") or any(
+                        self._worded(p) if isinstance(p, Param) else p.strip(HOLE)
+                        for text in self.texts(path, given[0]) for p in text)
                     methods = option(1 if of_text else 0, "method")
                     urls = self.texts(path, given[0]) if of_text else option(0, "url")
                     if not of_text and urls == [()]:

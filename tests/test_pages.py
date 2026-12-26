@@ -186,8 +186,25 @@ export default function App() {
   axios.delete("/api/users/1");
   http.put("/users");
 }
-"""})
+""",
+            "other/main.ts": """import { createApp } from "vue";
+import "./load";
+import axios from "axios";
+import { ask, send } from "./ask";
+createApp({}).mount("#app");
+const url = "/api/users";
+axios(url, { method: "post" });
+ask("/api/users/7");
+send({ url: "/api/users/7", method: "delete" });
+""",
+            "other/ask.ts": """import axios from "axios";
+export function ask(path: string) { return axios(path); }
+export function send(config: any) { return axios(config); }
+""",
+            "other/load.ts": "fetch('/api/users');\n"})
         self.assertEqual(found["src/main.tsx"], ["DELETE /api/users/{id}", "GET /api/users", "POST /api/users"])
+        self.assertEqual(found["other/main.ts"], [
+            "DELETE /api/users/{id}", "GET /api/users", "GET /api/users/{id}", "POST /api/users"])
         self.assertEqual(self.unmatched(), [(7, "PUT", "/api/users", requests.NO_METHOD)])
 
     def test_unmatched_requests(self):
