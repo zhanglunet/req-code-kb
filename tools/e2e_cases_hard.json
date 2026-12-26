@@ -1,0 +1,494 @@
+{
+ "selection": "tools/e2e_requirements_hard/README.md",
+ "python": "3.13",
+ "cases": [
+  {
+   "repo": "pydata/xarray",
+   "issue": 11785,
+   "fix": "0476ce15fea677570366fc03eabd1ee4017aa754",
+   "base": "e37c75741c82d06c9eb194104511bad82893745b",
+   "date": "2026-12-20T19:52:54+00:00",
+   "title": "FIX: Preserve pandas StringDtype consistently across xarray coordinates (#11843)",
+   "source": [
+    "xarray/core/_aggregations.py",
+    "xarray/core/coordinates.py",
+    "xarray/core/dataarray.py",
+    "xarray/core/dataset.py",
+    "xarray/core/indexing.py",
+    "xarray/core/utils.py",
+    "xarray/structure/concat.py"
+   ],
+   "tests": [
+    "xarray/tests/test_concat.py",
+    "xarray/tests/test_dataarray.py",
+    "xarray/tests/test_dataset.py",
+    "xarray/tests/test_formatting.py",
+    "xarray/tests/test_indexes.py",
+    "xarray/tests/test_indexing.py"
+   ],
+   "fail_to_pass": [
+    "xarray.tests.test_concat::test_concat_pandas_string_dim_dtype_preserved[variable-nan]",
+    "xarray.tests.test_concat::test_concat_pandas_string_dim_dtype_preserved[variable-pd.NA]",
+    "xarray.tests.test_dataset.TestDataset::test_to_dataframe_string_dtype_scalar[missing-nan]",
+    "xarray.tests.test_dataset.TestDataset::test_to_dataframe_string_dtype_scalar[missing-pd.NA]",
+    "xarray.tests.test_dataset.TestDataset::test_to_dataframe_string_dtype_scalar[text-pd.NA]",
+    "xarray.tests.test_indexes.TestPandasIndex::test_pandas_string_dtype_coordinate_preserved[nan]",
+    "xarray.tests.test_indexes.TestPandasIndex::test_pandas_string_dtype_coordinate_preserved[pd.NA]"
+   ],
+   "pass_to_pass": 1826,
+   "still_failing": []
+  },
+  {
+   "repo": "pydata/xarray",
+   "issue": 12006,
+   "fix": "66677a07a8222294d30ac7f1e2dbcbe4fb365f00",
+   "base": "17c6181f447153c1a1702e59cd651020f514f628",
+   "date": "2026-12-16T20:01:42+01:00",
+   "title": "Preserve multi-coordinate indexes when indexing with DataArrays (#12006)",
+   "source": [
+    "xarray/core/dataset.py",
+    "xarray/core/indexes.py",
+    "xarray/core/indexing.py"
+   ],
+   "tests": [
+    "xarray/tests/test_dataset.py"
+   ],
+   "fail_to_pass": [
+    "xarray.tests.test_dataset.TestDataset::test_isel_dataarray_multiindex_conflict"
+   ],
+   "pass_to_pass": 624,
+   "still_failing": []
+  },
+  {
+   "repo": "pydata/xarray",
+   "issue": 11617,
+   "fix": "55705ced301f5b5a9775bfdedf94fb1da68b42cd",
+   "base": "264abfb910d933850a072597f6d815a5fe138c8d",
+   "date": "2026-11-03T06:40:12-07:00",
+   "title": "Respect drop=True for scalar coordinates an index keeps (#11617)",
+   "source": [
+    "xarray/core/dataarray.py",
+    "xarray/core/dataset.py",
+    "xarray/core/indexes.py"
+   ],
+   "tests": [
+    "xarray/tests/test_dataset.py"
+   ],
+   "fail_to_pass": [
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[False-0-False]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[False-0-True]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[False-indexer1-False]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[False-indexer1-True]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[True-0-False]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[True-0-True]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[True-indexer1-False]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_all_scalar_index_coordinates[True-indexer1-True]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_scalar_coordinate_rejects_partial_index_drop[False-isel]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_scalar_coordinate_rejects_partial_index_drop[False-sel]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_scalar_coordinate_rejects_partial_index_drop[True-isel]",
+    "xarray.tests.test_dataset.TestDataset::test_drop_scalar_coordinate_rejects_partial_index_drop[True-sel]"
+   ],
+   "pass_to_pass": 557,
+   "still_failing": []
+  },
+  {
+   "repo": "pylint-dev/pylint",
+   "issue": 11981,
+   "fix": "b69dacef98edeeacb475e8721299aab48523a081",
+   "base": "fa9af54adb443248fef020494951a72405875545",
+   "date": "2026-12-13T20:23:16+01:00",
+   "title": "Fix crashes when a metaclass attribute lookup cannot be inferred (#11981)",
+   "source": [
+    "pylint/checkers/match_statements_checker.py",
+    "pylint/checkers/strings.py",
+    "pylint/checkers/typecheck.py",
+    "pylint/checkers/utils.py"
+   ],
+   "tests": [
+    "tests/functional/r/regression_04/metaclass_uninferable_attribute.py"
+   ],
+   "fail_to_pass": [
+    "tests.test_functional::test_functional[metaclass_uninferable_attribute]"
+   ],
+   "pass_to_pass": 994,
+   "still_failing": [
+    "tests.test_functional::test_functional[missing_timeout]",
+    "tests.test_functional::test_functional[recursion_error_3152]",
+    "tests.test_functional::test_functional[recursion_error_3159]",
+    "tests.test_functional::test_functional[regression_3976]",
+    "tests.test_functional::test_functional[super_init_not_called_extensions_py310]",
+    "tests.test_functional::test_functional[typevar_naming_style_default]",
+    "tests.test_functional::test_functional[typevar_naming_style_rgx]",
+    "tests.test_functional::test_functional[typing_broken_noreturn]",
+    "tests.test_functional::test_functional[typing_broken_noreturn_future_import]",
+    "tests.test_functional::test_functional[typing_broken_noreturn_py372]",
+    "tests.test_functional::test_functional[wrong_import_order]"
+   ]
+  },
+  {
+   "repo": "pytest-dev/pytest",
+   "issue": 15637,
+   "fix": "1ea3d2a3d4b1d1f58907e2764291d3149d44c242",
+   "base": "d97ba6e2ada75abc22858565c50382edb20fd792",
+   "date": "2026-12-21T08:35:35+00:00",
+   "title": "Report invalid numeric ini values as usage errors (#15637)",
+   "source": [
+    "src/_pytest/assertion/__init__.py",
+    "src/_pytest/assertion/truncate.py",
+    "src/_pytest/faulthandler.py",
+    "src/_pytest/terminal.py",
+    "src/_pytest/tmpdir.py"
+   ],
+   "tests": [
+    "testing/test_assertion.py",
+    "testing/test_faulthandler.py",
+    "testing/test_tmpdir.py",
+    "testing/test_warnings.py"
+   ],
+   "fail_to_pass": [
+    "testing.test_assertion.TestTruncateExplanation::test_truncation_limit_invalid[truncation_limit_chars]",
+    "testing.test_assertion.TestTruncateExplanation::test_truncation_limit_invalid[truncation_limit_lines]",
+    "testing.test_faulthandler::test_timeout_invalid",
+    "testing.test_faulthandler::test_timeout_not_finite_or_too_large[-inf--inf]",
+    "testing.test_faulthandler::test_timeout_not_finite_or_too_large[1e20-1e+20]",
+    "testing.test_faulthandler::test_timeout_not_finite_or_too_large[inf-inf]",
+    "testing.test_faulthandler::test_timeout_not_finite_or_too_large[nan-nan]",
+    "testing.test_tmpdir.TestConfigTmpPath::test_retention_count_invalid",
+    "testing.test_warnings.TestMaxWarnings::test_max_warnings_invalid[ini]",
+    "testing.test_warnings.TestMaxWarnings::test_max_warnings_invalid[toml]"
+   ],
+   "pass_to_pass": 365,
+   "still_failing": []
+  },
+  {
+   "repo": "pytest-dev/pytest",
+   "issue": 13986,
+   "fix": "43771998b98b3016849ba99f7f848e7ab07893f3",
+   "base": "8eab7c4a86d13eac48346df64852616a6737128f",
+   "date": "2026-12-22T12:00:33+00:00",
+   "title": "Count failed subtests separately in the terminal summary (#15559)",
+   "source": [
+    "src/_pytest/pytester.py",
+    "src/_pytest/terminal.py",
+    "src/_pytest/unittest.py"
+   ],
+   "tests": [
+    "testing/test_pytester.py",
+    "testing/test_subtests.py"
+   ],
+   "fail_to_pass": [
+    "testing.test_pytester::test_parse_summary_line_subtests",
+    "testing.test_subtests.TestLogging::test_no_logging",
+    "testing.test_subtests.TestUnittestSubTest::test_failed_subtest_fails_test",
+    "testing.test_subtests.TestUnittestSubTest::test_failures",
+    "testing.test_subtests.TestUnittestSubTest::test_non_subtest_skip",
+    "testing.test_subtests.TestUnittestSubTest::test_skip_with_failure",
+    "testing.test_subtests::test_do_not_swallow_pytest_exit",
+    "testing.test_subtests::test_exitfirst",
+    "testing.test_subtests::test_failures",
+    "testing.test_subtests::test_nested",
+    "testing.test_subtests::test_subtest_failures_not_double_counted",
+    "testing.test_subtests::test_subtests_and_parametrization",
+    "testing.test_subtests::test_subtests_do_not_overwrite_top_level_failure",
+    "testing.test_subtests::test_subtests_fail_top_level_test",
+    "testing.test_subtests::test_subtests_last_failed_step_wise[--last-failed]",
+    "testing.test_subtests::test_subtests_last_failed_step_wise[--stepwise]"
+   ],
+   "pass_to_pass": 93,
+   "still_failing": []
+  },
+  {
+   "repo": "sympy/sympy",
+   "issue": 31560,
+   "fix": "18a7d317165ca1cd42e5175b6db796b0c5598d4b",
+   "base": "2592b975e42b0f54aae8ecb17dded870af7f283e",
+   "date": "2026-12-07T18:30:52-06:00",
+   "title": "core: distinguish bound and free occurrences in Subs (#31560)",
+   "source": [
+    "sympy/core/basic.py",
+    "sympy/core/function.py",
+    "sympy/core/traversal.py",
+    "sympy/polys/polytools.py"
+   ],
+   "tests": [
+    "sympy/core/tests/test_function.py",
+    "sympy/polys/tests/test_polytools.py"
+   ],
+   "fail_to_pass": [
+    "sympy.core.tests.test_function::test_Subs_as_dummy",
+    "sympy.core.tests.test_function::test_Subs_has_free",
+    "sympy.core.tests.test_function::test_Subs_sequential",
+    "sympy.polys.tests.test_polytools::test_PurePoly_canonical_generator_structure"
+   ],
+   "pass_to_pass": 273,
+   "still_failing": []
+  },
+  {
+   "repo": "sympy/sympy",
+   "issue": 31504,
+   "fix": "2592b975e42b0f54aae8ecb17dded870af7f283e",
+   "base": "1473a62ef8316dcf062da26f2151fc0f54817321",
+   "date": "2026-12-07T18:10:08-06:00",
+   "title": "polys: Handle unevaluated conjugates in minimal_polynomial (#31504)",
+   "source": [
+    "sympy/core/numbers.py",
+    "sympy/polys/domains/algebraicfield.py",
+    "sympy/polys/numberfields/minpoly.py"
+   ],
+   "tests": [
+    "sympy/polys/domains/tests/test_domains.py",
+    "sympy/polys/numberfields/tests/test_minpoly.py",
+    "sympy/polys/numberfields/tests/test_numbers.py"
+   ],
+   "fail_to_pass": [
+    "sympy.polys.domains.tests.test_domains::test_Domain_conjugate",
+    "sympy.polys.numberfields.tests.test_minpoly::test_minpoly_conjugate",
+    "sympy.polys.numberfields.tests.test_numbers::test_AlgebraicNumber_conjugate"
+   ],
+   "pass_to_pass": 80,
+   "still_failing": []
+  },
+  {
+   "repo": "psf/black",
+   "issue": 5768,
+   "fix": "a8f8aaf79faf3592157e65b14f5ef8209bf71d9d",
+   "base": "c00fff0b96890a725c969446897b83d4efe760a1",
+   "date": "2026-12-01T15:50:18-07:00",
+   "title": "Fix parsing of starred expressions in subscripts (#5768)",
+   "source": [
+    "src/black/__init__.py",
+    "src/black/brackets.py",
+    "src/black/nodes.py",
+    "src/blib2to3/pygram.py"
+   ],
+   "tests": [
+    "tests/data/cases/starred_subscript_expressions.py",
+    "tests/test_black.py"
+   ],
+   "fail_to_pass": [
+    "tests.test_black.BlackTestCase::test_get_features_used",
+    "tests.test_format::test_simple_format[starred_subscript_expressions]"
+   ],
+   "pass_to_pass": 578,
+   "still_failing": []
+  },
+  {
+   "repo": "sqlalchemy/sqlalchemy",
+   "issue": 13799,
+   "fix": "3d52fd4501222eb471630c4f3766477076a9f8d2",
+   "base": "6f924b05d72c763b1c1c2336404c2e3880746f36",
+   "date": "2026-11-19T17:09:32+00:00",
+   "title": "Merge \"limit relationship and_() criteria to the level it refers to\" into main",
+   "source": [
+    "lib/sqlalchemy/orm/context.py",
+    "lib/sqlalchemy/orm/interfaces.py",
+    "lib/sqlalchemy/orm/strategies.py",
+    "lib/sqlalchemy/orm/util.py"
+   ],
+   "tests": [
+    "test/orm/test_relationship_criteria.py",
+    "test/sql/test_compare.py"
+   ],
+   "fail_to_pass": [
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_each_level[lazyload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_each_level[selectinload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[joinedload-lazyload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[joinedload-selectinload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[joinedload-subqueryload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[lazyload-lazyload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[lazyload-selectinload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[lazyload-subqueryload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[none-lazyload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[none-selectinload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[none-subqueryload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[selectinload-lazyload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[selectinload-selectinload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[selectinload-subqueryload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[subqueryload-lazyload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[subqueryload-selectinload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_first_level_only[subqueryload-subqueryload]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_criteria_within_recursion_depth[1-third_level0]",
+    "test.orm.test_relationship_criteria.SelfRefCriteriaTest::test_lazyload_sql"
+   ],
+   "pass_to_pass": 443,
+   "still_failing": [],
+   "left_out": [
+    "test.sql.test_compare.HasCacheKeySubclass::test_init_args_in_traversal[LoaderCriteriaOption]"
+   ]
+  },
+  {
+   "repo": "sqlalchemy/sqlalchemy",
+   "issue": 13786,
+   "fix": "4f5ca4b21d515ad88a96839b3aec580b51694c74",
+   "base": "0864f02ac3736f731cafc8f4c80a40e51d614922",
+   "date": "2026-11-13T16:44:49+00:00",
+   "title": "Merge \"adapt correlated LATERAL for remaining loaders\" into main",
+   "source": [
+    "lib/sqlalchemy/orm/relationships.py",
+    "lib/sqlalchemy/orm/strategies.py",
+    "lib/sqlalchemy/orm/util.py"
+   ],
+   "tests": [
+    "test/orm/test_ac_relationships.py"
+   ],
+   "fail_to_pass": [
+    "test.orm.test_ac_relationships.LateralRelationshipCompileTest::test_from_aliased_parent[join]",
+    "test.orm.test_ac_relationships.LateralRelationshipCompileTest::test_from_aliased_parent[joinedload]",
+    "test.orm.test_ac_relationships.LateralRelationshipCompileTest::test_nested_joinedload_wrapped",
+    "test.orm.test_ac_relationships.LateralRelationshipCompileTest::test_orm_join[aliased]"
+   ],
+   "pass_to_pass": 20,
+   "still_failing": []
+  },
+  {
+   "repo": "sqlalchemy/sqlalchemy",
+   "issue": 13748,
+   "fix": "679372836fe7343683248467d276036a6d6f1673",
+   "base": "4766e1e1e62da74c1574f0df95f6cac88a571e8f",
+   "date": "2026-11-02T20:35:46+00:00",
+   "title": "Merge \"flush dataclass defaults for use_existing_column\" into main",
+   "source": [
+    "lib/sqlalchemy/orm/mapper.py",
+    "lib/sqlalchemy/orm/persistence.py",
+    "lib/sqlalchemy/sql/schema.py"
+   ],
+   "tests": [
+    "test/orm/declarative/test_dc_transforms.py",
+    "test/orm/declarative/test_dc_transforms_future_anno_sync.py",
+    "test/sql/test_metadata.py"
+   ],
+   "fail_to_pass": [
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_column_property_default_persisted[True]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default[True-not_use_attr_init-not_parent_default]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default[True-not_use_attr_init-parent_default]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default[True-use_attr_init-not_parent_default]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default[True-use_attr_init-parent_default]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default_explicit_none[True]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default_refresh_flush[True]",
+    "test.orm.declarative.test_dc_transforms.UseDescriptorDefaultsTest::test_use_existing_column_default_siblings[True]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_column_property_default_persisted[True]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default[True-not_use_attr_init-not_parent_default]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default[True-not_use_attr_init-parent_default]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default[True-use_attr_init-not_parent_default]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default[True-use_attr_init-parent_default]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default_explicit_none[True]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default_refresh_flush[True]",
+    "test.orm.declarative.test_dc_transforms_future_anno_sync.UseDescriptorDefaultsTest::test_use_existing_column_default_siblings[True]"
+   ],
+   "pass_to_pass": 1437,
+   "still_failing": [],
+   "left_out": [
+    "test.sql.test_metadata.ColumnDefaultsTest::test_compare",
+    "test.sql.test_metadata.ColumnDefaultsTest::test_compare_argument",
+    "test.sql.test_metadata.ColumnDefaultsTest::test_compare_argument_sentinel",
+    "test.sql.test_metadata.ColumnDefaultsTest::test_compare_copy"
+   ]
+  },
+  {
+   "repo": "pylint-dev/astroid",
+   "issue": 3374,
+   "fix": "a0e65c716fdddc97d5a724c551ee84e9783d2288",
+   "base": "52c78e79d8e8499ac04ce991042f170ba11158c4",
+   "date": "2026-11-14T09:47:13+01:00",
+   "title": "Infer a type statement's name as a TypeAliasType instance (#3374)",
+   "source": [
+    "astroid/brain/brain_typing.py",
+    "astroid/nodes/node_classes.py",
+    "astroid/protocols.py"
+   ],
+   "tests": [
+    "tests/brain/test_typing.py",
+    "tests/test_type_params.py"
+   ],
+   "fail_to_pass": [
+    "tests.brain.test_typing::test_type_alias_name_is_typealiastype",
+    "tests.brain.test_typing::test_type_alias_parameters",
+    "tests.test_type_params::test_type_alias"
+   ],
+   "pass_to_pass": 21,
+   "still_failing": []
+  },
+  {
+   "repo": "tox-dev/tox",
+   "issue": 4681,
+   "fix": "9b9932e5c5c2fd36d05c689dd0b6eb2410ffa1b0",
+   "base": "27de391709e2fb9b0eae23a3cf4dc6a1a7345f39",
+   "date": "2026-12-11T14:23:55-08:00",
+   "title": "🐛 fix(config): use the package base after an early reference (#4681)",
+   "source": [
+    "src/tox/config/loader/ini/replace.py",
+    "src/tox/config/loader/replacer.py",
+    "src/tox/config/loader/toml/_replace.py",
+    "src/tox/config/main.py"
+   ],
+   "tests": [
+    "tests/plugin/test_plugin.py",
+    "tests/session/cmd/test_show_config.py"
+   ],
+   "fail_to_pass": [
+    "tests.session.cmd.test_show_config::test_pkg_env_referenced_before_registration_uses_pkg_base[.pkg]"
+   ],
+   "pass_to_pass": 71,
+   "still_failing": []
+  },
+  {
+   "repo": "tox-dev/tox",
+   "issue": 4698,
+   "fix": "8bfa1fadd765e2799dba969e3abd796ca8a2add2",
+   "base": "948cedc52fed3df957b188042bed326e4f3e111f",
+   "date": "2026-12-12T18:26:01-08:00",
+   "title": "🐛 fix(config): quote paths in glob patterns (#4698)",
+   "source": [
+    "src/tox/config/loader/api.py",
+    "src/tox/config/loader/ini/replace.py",
+    "src/tox/config/loader/replacer.py",
+    "src/tox/config/loader/stringify.py",
+    "src/tox/config/loader/toml/_replace.py"
+   ],
+   "tests": [
+    "tests/config/loader/ini/replace/test_replace_glob.py",
+    "tests/tox_env/python/virtual_env/package/test_package_cmd_builder.py"
+   ],
+   "fail_to_pass": [
+    "tests.config.loader.ini.replace.test_replace_glob::test_replace_glob_uses_literal_path_settings[ini-change-dir]",
+    "tests.config.loader.ini.replace.test_replace_glob::test_replace_glob_uses_literal_path_settings[ini-tox-root]",
+    "tests.config.loader.ini.replace.test_replace_glob::test_replace_glob_uses_literal_path_settings[toml-change-dir]",
+    "tests.config.loader.ini.replace.test_replace_glob::test_replace_glob_uses_literal_path_settings[toml-ref]",
+    "tests.config.loader.ini.replace.test_replace_glob::test_replace_glob_uses_literal_path_settings[toml-tox-root]",
+    "tests.tox_env.python.virtual_env.package.test_package_cmd_builder::test_build_wheel_external_glob_root_with_brackets[substituted]"
+   ],
+   "pass_to_pass": 50,
+   "still_failing": []
+  },
+  {
+   "repo": "tox-dev/tox",
+   "issue": 4699,
+   "fix": "0d0341033fa030783ea611bd5f5084029f2fbc72",
+   "base": "5b8854883b334adecbfb36fb57a006437abeabd8",
+   "date": "2026-12-12T09:09:00-08:00",
+   "title": "🐛 fix(config): resolve positional paths from the correct directory (#4699)",
+   "source": [
+    "src/tox/config/loader/api.py",
+    "src/tox/config/loader/replacer.py",
+    "src/tox/config/set_env.py",
+    "src/tox/tox_env/python/pep723.py",
+    "src/tox/tox_env/runner.py",
+    "src/tox/tox_env/util.py"
+   ],
+   "tests": [
+    "tests/config/test_main.py",
+    "tests/tox_env/python/virtual_env/package/test_package_cmd_builder.py"
+   ],
+   "fail_to_pass": [
+    "tests.config.test_main::test_args_are_paths_in_dependency_and_env_files[ini]",
+    "tests.config.test_main::test_args_are_paths_in_dependency_and_env_files[toml]",
+    "tests.config.test_main::test_args_are_paths_in_script_defaults[enabled]",
+    "tests.config.test_main::test_posargs_in_shared_env_variable[commands-first]",
+    "tests.config.test_main::test_posargs_in_shared_env_variable[deps-first]",
+    "tests.tox_env.python.virtual_env.package.test_package_cmd_builder::test_build_command_rewrites_posargs[default]"
+   ],
+   "pass_to_pass": 169,
+   "still_failing": []
+  }
+ ]
+}

@@ -813,9 +813,9 @@ class Snapshot:
             if text in (whole := _text(content)):
                 yield path, _lines(whole)
 
-    def uses(self, atom_ids: Iterable[str], *, forward: bool) -> list[dict]:
+    def uses(self, atom_ids: Iterable[str], *, forward: bool, among: bool = False) -> list[dict]:
         """Links from (or, not ``forward``, to) any of the atoms; links
-        among them are left out. ``line`` and ``kind`` are the source's.
+        among them are left out, or with ``among`` the only ones. ``line`` and ``kind`` are the source's.
         Python only. ``via`` is as in ``links``, or ``decorator``, or
         ``base`` for a class inheriting from the target.
         """
@@ -824,7 +824,7 @@ class Snapshot:
             WITH chosen AS (SELECT n FROM atoms WHERE id IN (SELECT value FROM json_each(?)))
             SELECT s.id AS source, t.id AS target, s.kind, line, via, candidates
             FROM links JOIN atoms s ON s.n = source JOIN atoms t ON t.n = target
-            WHERE {near} IN chosen AND {far} NOT IN chosen
+            WHERE {near} IN chosen AND {far} {"" if among else "NOT"} IN chosen
             ORDER BY s.path, s.start_line, line, t.n""", (json.dumps(list(atom_ids)),))
 
     def links(self, atom_id: str) -> list[dict]:
@@ -897,6 +897,11 @@ class Snapshot:
             SELECT calls.path, line, calls.name, scope, candidates, linked
             FROM calls JOIN atoms ON caller = n WHERE id = ? ORDER BY line, calls.rowid""",
                           (atom_id,))
+
+    def imports(self) -> list[tuple[str, str, str | None]]:
+        """(importing file, module as written, imported name or None)."""
+        return [tuple(row) for row in self._db.execute(
+            "SELECT DISTINCT path, module, name FROM imports ORDER BY path, module, name")]
 
     def candidates(self, call: dict) -> list[dict]:
         """Definitions a call may refer to, matched by name alone.

@@ -1,0 +1,458 @@
+"""Which code each finished requirement changed, and what uses it now.
+
+Commits that name a requirement are the record of what it changed, so
+nothing here is predicted. A web page shows it both ways: from a
+requirement to its files, and from a file to its requirements, with
+the code and tests using it today (docs/trace.md).
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+from .atoms import IMPLEMENTATION, TEST, Snapshot, SnapshotError, _git
+
+DEFAULT_PATTERN = r"(?<![A-Za-z])(?:PRD|REQ)[-_ ]?\d+"
+_TEMPLATE = os.path.join(os.path.dirname(__file__), "trace.html")
+_KEY_RE = re.compile(r"(.*?)[-_ ]?0*(\d+)", re.S)
+_TASK_RE = re.compile(r"\s*[/·-]\s*T\d", re.I)
+# "feat(prd-12): ", "[PRD-12/T3] ", "docs: PRD-12 " all lead with it.
+_LEAD_RE = re.compile(r"\s*(?:\w+!?:\s*)?(?:[\w+]+\()?[\[（(【]?\s*")
+_TYPE_RE = re.compile(r"^\s*[A-Za-z+]+(?:\([^)]*\))?!?[:：]\s*")
+_PULL_RE = re.compile(r"\(#(\d+)\)\s*$")
+_TITLE_END_RE = re.compile(r"\s*(?:——|—|--|[:：;；(（]).*$")
+_DESIGN_RE = re.compile(r"\s*(?:研究与|的)?(?:设计草稿|设计文档|设计|design)$", re.I)
+_MERGE_RE = re.compile(
+    r"Merge (?:pull request #\d+ from|(?:remote-tracking )?branch) '?([^\s']+)")
+_BLAME_RE = re.compile(rb"^([0-9a-f]{40}|[0-9a-f]{64}) \d+ (\d+)", re.M)
+_DOCUMENTS = (".md", ".rst", ".txt", ".png", ".jpg", ".svg", ".gif")
+
+
+# --- requirements named by commits --------------------------------------
+
+def key_of(name: str) -> str:
+    """One key for the spellings of an id: PRD-079, prd 79, prd079."""
+    match = _KEY_RE.fullmatch(name)
+    if not match:
+        raise SnapshotError(f"需求编号要以数字结尾，按给定的写法却认出了“{name}”。")
+    prefix, number = match.groups()
+    return f"{prefix.upper()}-{int(number)}" if prefix else number
+
+
+def requirement_of(subject: str, pattern: re.Pattern) -> str | None:
+    """The requirement a commit belongs to, as its subject spells it.
+
+    A subject can name others it only compares itself with. The one it
+    leads with counts, else the one with a task number, else the first.
+    """
+    found = list(pattern.finditer(subject))
+    if not found:
+        return None
+    lead = _LEAD_RE.match(subject).end()
+    tasks = [m for m in found if _TASK_RE.match(subject, m.end())]
+    return next((m for m in found if m.start() <= lead), (tasks or found)[0])[0]
+
+
+def is_shallow(repo: str) -> bool:
+    return _git(repo, "rev-parse", "--is-shallow-repository").strip() == b"true"
+
+
+def read_commits(repo: str, commit: str, pattern: re.Pattern) -> list[dict]:
+    """Commits reaching ``commit``, newest first, without merges. A file
+    goes by the name it has now, or had last."""
+    out = _git(repo, "-c", "core.quotepath=off", "log", "--no-merges", "--topo-order", "-M",
+               "--name-status", "-z", "--format=%x01%H%x02%cs%x02%s%x02%b%x02", commit)
+    renamed: dict[str, str] = {}
+    commits = []
+    for entry in out.decode("utf-8", "replace").split("\x01")[1:]:
+        sha, date, subject, body, changes = entry.split("\x02", 4)
+        fields = iter(changes.lstrip("\0\n").split("\0"))
+        # Before this commit a name may have been another file's: what it
+        # is called now holds from here on back.
+        paths, before = [], {}
+        for status in fields:
+            if not status:
+                continue
+            path = next(fields)
+            if status[0] in "RC":
+                new = next(fields)
+                before.setdefault(new, new)
+                if status[0] == "R":
+                    before[path] = renamed.get(new, new)
+                path = new
+            elif status[0] == "A":
+                before.setdefault(path, path)
+            paths.append(renamed.get(path, path))
+        renamed.update(before)
+        own = requirement_of(subject, pattern)
+        named = {key_of(m): None for m in pattern.findall(f"{subject}\n{body}")}
+        commits.append({
+            "sha": sha, "date": date, "subject": subject, "paths": sorted(set(paths)),
+            "name": own, "req": key_of(own) if own else None, "merge": None,
+            "mentions": [key for key in named if not own or key != key_of(own)]})
+    _name_by_merge(repo, commit, pattern, commits)
+    return commits
+
+
+def _name_by_merge(repo: str, commit: str, pattern: re.Pattern, commits: list[dict]) -> None:
+    """Commits naming no requirement belong to the one named by the
+    first merge they came in with: in its branch or, for a merge into
+    the main line, anywhere in its subject. Other merges may bring the
+    main line into a branch."""
+    unnamed = {c["sha"]: c for c in commits if not c["mentions"] and not c["req"]}
+    main_line = set(_git(repo, "rev-list", "--first-parent", "--merges", commit).decode().split())
+    merges = _git(repo, "log", "--merges", "--topo-order", "--reverse",
+                  "--format=%H%x02%P%x02%s", commit).decode("utf-8", "replace")
+    for line in merges.splitlines():
+        sha, parents, subject = line.split("\x02", 2)
+        branch = _MERGE_RE.match(subject)
+        text = branch[1] if branch else ""
+        own = requirement_of(text, pattern)
+        if not own and sha in main_line:
+            # "into" names the branch that took the commits in.
+            text = re.sub(r" into '?[^\s']+'?", "", subject)
+            own = requirement_of(text, pattern)
+        if not own or len(parents := parents.split()) != 2:
+            continue
+        merged = _git(repo, "rev-list", "--no-merges", f"{parents[0]}..{parents[1]}")
+        for merged_sha in merged.decode().split():
+            if entry := unnamed.pop(merged_sha, None):
+                entry |= {"name": own, "req": key_of(own), "merge": text}
+
+
+def title_of(commits: list[dict], pattern: re.Pattern) -> str:
+    """What a requirement is about, in the words of its first commit;
+    the first task is usually its design. Commits are newest first."""
+    subjects = [c["subject"] for c in reversed(commits)]
+    subjects.sort(key=lambda s: int(m[1]) if (m := re.search(r"[/\s]T(\d+)", s)) else 99)
+    return next(filter(None, (_title(s, pattern) for s in subjects)), subjects[0])
+
+
+def _title(subject: str, pattern: re.Pattern) -> str:
+    text = pattern.sub("\0", _TYPE_RE.sub("", _PULL_RE.sub("", subject).strip()))
+    text = re.sub(r"[\[（(【]?\0(?:\s*[/·]\s*T\d+)?[\]）)】]?[\s:：]*", " ", text).strip()
+    text = re.sub(r"^(?:T\d+\s*|设计\s*(?:——|[:：])\s*)+", "", text)
+    return _DESIGN_RE.sub("", _TITLE_END_RE.sub("", text)).strip()
+
+
+# --- the code as it is now ----------------------------------------------
+
+def _authors(repo: str, commit: str, path: str) -> dict[int, str]:
+    """The commit that last wrote each line."""
+    out = _git(repo, "blame", "--porcelain", "-w", commit, "--", path)
+    return {int(line): sha.decode() for sha, line in _BLAME_RE.findall(out)}
+
+
+def _definitions(snapshot: Snapshot, path: str, authors: dict[int, str],
+                 owner: dict[str, str]) -> list[dict]:
+    """Definitions of a file: the requirements that wrote lines still in
+    them, and the code and tests elsewhere that certainly use them."""
+    atoms = [a for a in snapshot.in_file(path)
+             if a["kind"] in (IMPLEMENTATION, TEST) and a["type"] != "script"]
+    # A line belongs to the innermost definition around it.
+    inner: dict[int, str] = {}
+    for atom in sorted(atoms, key=lambda a: a["start_line"] - a["end_line"]):
+        inner.update(dict.fromkeys(range(atom["start_line"], atom["end_line"] + 1), atom["id"]))
+    wrote = defaultdict(set)
+    for line, sha in authors.items():
+        if line in inner and sha in owner:
+            wrote[inner[line]].add(owner[sha])
+    users = defaultdict(list)
+    for link in snapshot.uses([a["id"] for a in atoms], forward=False):
+        if link["candidates"] == 1:
+            users[link["target"]].append(link)
+    inside = defaultdict(set)
+    for link in snapshot.uses([a["id"] for a in atoms], forward=False, among=True):
+        if link["candidates"] == 1:
+            inside[link["target"]].add(link["line"])
+    return [{"name": a["qualname"], "line": a["start_line"], "end": a["end_line"],
+             "test": a["kind"] == TEST, "reqs": sorted(wrote[a["id"]]),
+             "users": users[a["id"]], "inside": sorted(inside[a["id"]])} for a in atoms]
+
+
+def _imports(snapshot: Snapshot) -> dict[str, dict[str, set[str]]]:
+    """Python files by the files importing them, with the names taken
+    ("" for the module). Constants are only seen here, as are modules
+    imported by their bare name from a directory put on the path."""
+    places = {re.sub(r"(?:/__init__)?\.py$", "", row["path"]): row["path"]
+              for row in snapshot.files("ok") if row["path"].endswith(".py")}
+    ending = defaultdict(list)
+    for place in places:
+        parts = place.split("/")
+        for start in range(len(parts)):
+            ending["/".join(parts[start:])].append(place)
+
+    def resolve(module: str, path: str) -> str | None:
+        level = len(module) - len(module.lstrip("."))
+        parts = [part for part in module[level:].split(".") if part]
+        if level:
+            place = "/".join(path.split("/")[:-level] + parts)
+            return place if place in places else None
+        if not parts or parts[0] in sys.stdlib_module_names:
+            return None
+        found = ending.get("/".join(parts), [])
+        # Of several by that name, one in the importing file's directory.
+        near = [p for p in found if p.rpartition("/")[0] == path.rpartition("/")[0]]
+        return (near if len(near) == 1 else found)[0] if len(near) == 1 or len(found) == 1 else None
+
+    importers: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for path, module, name in snapshot.imports():
+        inner = name and resolve(module + ("" if module.endswith(".") else ".") + name, path)
+        place = inner or resolve(module, path)
+        if place and places[place] != path:
+            importers[places[place]][path].add("" if inner or not name else name)
+    return importers
+
+
+def _kind(path: str) -> str:
+    parts = path.lower().split("/")
+    if parts[-1].startswith("test_") or any(
+            re.fullmatch(r"(?:[\w]+-)?tests?", part) for part in parts[:-1]) \
+            or re.search(r"[._](?:test|spec)\.\w+$", parts[-1]):
+        return "test"
+    return "doc" if parts[-1].endswith(_DOCUMENTS) else "code"
+
+
+# --- putting it together ------------------------------------------------
+
+def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
+          kb_dir: str = "", outline: dict | None = None) -> dict:
+    """Everything the page shows, for the commit of ``snapshot``."""
+    commit = snapshot.info["commit"]
+    if snapshot.info["root"] != ".":
+        raise SnapshotError("请在仓库根目录建索引，再查需求对应的代码。")
+    compiled = _compile(pattern)
+    commits = read_commits(repo, commit, compiled)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for entry in commits:
+        if entry["req"]:
+            groups[entry["req"]].append(entry)
+    owner = {c["sha"]: c["req"] for c in commits if c["req"]}
+
+    present = {row["path"]: row["status"] for status in ("ok", "error", "ignored", "unsupported")
+               for row in snapshot.files(status)}
+    changed = {path for c in commits for path in c["paths"]}
+    analysed = [p for p, status in present.items() if status == "ok"
+                and any(a["kind"] in (IMPLEMENTATION, TEST) for a in snapshot.in_file(p))]
+    with ThreadPoolExecutor() as pool:
+        authors = dict(zip(analysed, pool.map(lambda p: _authors(repo, commit, p), analysed)))
+
+    importers = _imports(snapshot)
+    files = {path: {"kind": _kind(path), "now": path in present, "read": path in authors or (
+                        path.endswith(".py") and present.get(path) == "ok"),
+                    "defs": [], "about": "",
+                 "program": False, "way": [], "alone": [], "importers": [
+                        {"path": user, "names": sorted(names), "test": _kind(user) == "test"}
+                        for user, names in sorted(importers.get(path, {}).items())]}
+             for path in sorted(changed | set(analysed))}
+    for path in analysed:
+        for definition in _definitions(snapshot, path, authors[path], owner):
+            definition["users"] = [_user(snapshot, link) for link in definition["users"]]
+            files[path]["defs"].append(definition)
+        files[path]["about"] = about(snapshot, path, compiled)
+    return {
+        "repo": snapshot.info["repo"], "commit": commit,
+        "date": _git(repo, "log", "-1", "--format=%cs", commit).decode().strip(),
+        "requirements": [
+            {"key": key, "name": Counter(c["name"].upper() for c in own).most_common(1)[0][0],
+             "title": title_of(own, compiled)}
+            for key, entries in groups.items()
+            # Commits known by their merge say little about the requirement.
+            for own in ([c for c in entries if not c["merge"]] or entries,)],
+        "commits": [{k: c[k] for k in ("sha", "date", "subject", "paths", "req", "mentions",
+                                           "merge")}
+                    | {"pull": m[1] if (m := _PULL_RE.search(c["subject"])) else None}
+                    for c in commits],
+        "files": files,
+        "links": code_links(files, _owners(commits), {
+            (path, line): owner.get(sha) for path, lines in authors.items()
+            for line, sha in lines.items()}),
+        "outline": apply_outline(outline, snapshot, files, set(groups), compiled)
+                   if outline is not None else None,
+        "predicted": _predicted(kb_dir, compiled, set(groups)) if kb_dir else [],
+    }
+
+
+def _owners(commits: list[dict]) -> dict[str, set[str | None]]:
+    """The requirements that changed each file; None for commits without."""
+    owners = defaultdict(set)
+    for commit in commits:
+        for path in commit["paths"]:
+            owners[path].add(commit["req"])
+    return owners
+
+
+# --- from requirements to what they are for -----------------------------
+
+def about(snapshot: Snapshot, path: str, pattern: re.Pattern) -> str:
+    """What a Python file says it does: the start of its docstring."""
+    if not path.endswith(".py"):
+        return ""
+    try:
+        text = ast.get_docstring(ast.parse("\n".join(snapshot.lines(path)))) or ""
+    except (SyntaxError, ValueError):
+        return ""
+    first = " ".join(text.split("\n\n")[0].split())
+    # "PRD-12/T2 (issue #3): what it does"
+    first = re.sub(rf"^(?:{pattern.pattern})(?:[/+~]T?\d+)*\s*(?:[（(][^）)]*[）)])?\s*[:：]?\s*",
+                   "", first, flags=re.I)
+    return first if len(first) <= 120 else first[:119] + "…"
+
+
+def code_links(files: dict[str, dict], owners: dict[str, set[str | None]],
+               wrote: dict[tuple[str, int], str | None]) -> list[dict]:
+    """Pairs of requirements where code of one uses code of the other.
+    A use belongs to the requirement that wrote its line: others may
+    have changed something else in the same function. A bare import
+    counts for files of one requirement only."""
+
+    def whole(path: str) -> set[str]:
+        return owners[path] if len(owners[path]) == 1 and None not in owners[path] else set()
+
+    pairs = defaultdict(set)
+    for path, file in files.items():
+        if file["kind"] == "test":
+            continue
+        lines = [(d["reqs"], u["path"], u["line"]) for d in file["defs"]
+                 for u in d["users"] if not u["test"]]
+        lines += [(d["reqs"], path, line) for d in file["defs"] for line in d["inside"]]
+        uses = [(used, user, {req}) for used, user, line in lines if (req := wrote.get((user, line)))]
+        uses += [(whole(path), u["path"], whole(u["path"])) for u in file["importers"]
+                 if not u["test"]]
+        for used, user_path, users in uses:
+            # Both may hold lines of one requirement; that is no link.
+            if set(used) & set(users):
+                continue
+            for a in users:
+                for b in used:
+                    pairs[a, b].add((user_path, path))
+    return [{"from": a, "to": b, "files": sorted(where)} for (a, b), where in sorted(pairs.items())]
+
+
+def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
+                  known: set[str], pattern: re.Pattern) -> dict:
+    """The hand-written part of the map, checked against the commit:
+    ids must exist, and what is quoted for a relation must name the
+    other requirement. Files get the way the program reaches them."""
+    try:
+        capabilities = [{key: c[key] for key in ("id", "name", "about")}
+                        for c in outline["capabilities"]]
+        ids = {c["id"] for c in capabilities}
+        requirements = {}
+        for name, entry in outline["requirements"].items():
+            key, source = key_of(name), entry["source"]
+            if key not in known or entry["capability"] not in ids:
+                raise SnapshotError(f"图谱里的 {name} 没有提交，或者写了不存在的业务能力。")
+            lines = snapshot.lines(source)
+            if not lines:
+                raise SnapshotError(f"图谱里 {name} 的出处 {source} 不在这个提交里。")
+            requirements[key] = {
+                "capability": entry["capability"], "goal": entry["goal"], "source": source,
+                "relations": [_relation(name, relation, lines, known, pattern)
+                              for relation in entry.get("relations", ())]}
+        entries = outline.get("entries", {})
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise SnapshotError(f"图谱文件的格式不对：{exc!r}") from exc
+    for path in entries:
+        if path not in files:
+            raise SnapshotError(f"图谱里的程序入口 {path} 不在这个提交里。")
+    # What runs: the program itself, then files with a main of their own.
+    code = [p for p, f in files.items() if f["now"] and f["read"] and f["kind"] == "code"]
+    alone = [p for p in code if p not in entries and _has_main(snapshot, p)]
+    for name, starts in (("way", list(entries)), ("alone", alone)):
+        for path, way in _reach(files, starts).items():
+            files[path][name] = way
+    # All of the package an entry point is in belongs to the program,
+    # and so does what it reaches elsewhere and what runs on its own.
+    homes = {_package(path, files) for path in entries}
+    for path in code:
+        files[path]["program"] = bool(files[path]["way"] or files[path]["alone"]) or any(
+            not home or path.startswith(home + "/") for home in homes)
+    return {"capabilities": capabilities, "requirements": requirements, "entries": entries}
+
+
+def _relation(name: str, relation: dict, lines: list[str], known: set[str],
+              pattern: re.Pattern) -> dict:
+    target = key_of(relation["to"])
+    quoted = [lines[n - 1].strip() for n in relation["lines"] if 0 < n <= len(lines)]
+    # The whole id, or its number with a task, as in 031/T2.
+    task = re.compile(rf"(?<![\w#-])0*{re.escape(target.rpartition('-')[2])}/T\d")
+    if target not in known or not any(
+            task.search(line) or target in {key_of(m[0]) for m in pattern.finditer(line)}
+            for line in quoted):
+        raise SnapshotError(f"图谱里 {name} 到 {relation['to']} 的关系，在所引的行里找不到依据。")
+    return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
+
+
+def _package(path: str, files: dict[str, dict]) -> str:
+    """The directory of the outermost package a file is in."""
+    home = path.rpartition("/")[0]
+    while (parent := home.rpartition("/")[0]) and parent + "/__init__.py" in files:
+        home = parent
+    return home
+
+
+def _has_main(snapshot: Snapshot, path: str) -> bool:
+    return any(re.match(r"if\s+__name__\s*==\s*['\"]__main__['\"]", line)
+               for line in snapshot.lines(path))
+
+
+def _reach(files: dict[str, dict], entries: list[str]) -> dict[str, list[str]]:
+    """The shortest chain of imports from an entry point to each file."""
+    imports = defaultdict(list)
+    for path, file in files.items():
+        for user in file["importers"]:
+            imports[user["path"]].append(path)
+    ways = {path: [path] for path in entries}
+    waiting = list(entries)
+    for path in waiting:
+        # Importing a module runs the packages around it as well.
+        parts = path.split("/")
+        around = ["/".join([*parts[:n], "__init__.py"]) for n in range(1, len(parts))]
+        for other in [*imports[path], *(p for p in around if p in files)]:
+            if other not in ways:
+                ways[other] = [*ways[path], other]
+                waiting.append(other)
+    return ways
+
+
+def _compile(pattern: str) -> re.Pattern:
+    try:
+        compiled = re.compile(pattern, re.I)
+    except re.error as exc:
+        raise SnapshotError(f"需求编号的写法不是有效的正则表达式：{exc}") from exc
+    if compiled.groups:
+        raise SnapshotError("需求编号的写法里请用 (?:…)，不要用捕获组。")
+    return compiled
+
+
+def _user(snapshot: Snapshot, link: dict) -> dict:
+    atom = snapshot.atom(link["source"])
+    return {"path": atom["path"], "name": atom["qualname"], "line": link["line"],
+            "test": _kind(atom["path"]) == "test"}
+
+
+def _predicted(kb_dir: str, pattern: re.Pattern, done: set[str]) -> list[dict]:
+    """Requirements with a knowledge page and no commit yet."""
+    index = os.path.join(kb_dir, "index.json")
+    try:
+        with open(index, encoding="utf-8") as fh:
+            pages = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise SnapshotError(f"读不了知识库 {index}：{exc}") from exc
+    return [{"name": name, "files": page["files"]} for name, page in pages.items()
+            if not ((m := pattern.search(name)) and key_of(m[0]) in done)]
+
+
+def render_html(data: dict) -> str:
+    with open(_TEMPLATE, encoding="utf-8") as fh:
+        template = fh.read()
+    # "<" could end the script element the data sits in.
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return template.replace("/*DATA*/null", text, 1)

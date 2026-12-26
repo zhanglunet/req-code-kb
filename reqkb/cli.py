@@ -13,6 +13,7 @@ Usage:
     python -m reqkb atoms --q CliRunner.invoke
     python -m reqkb find --q "invoke a command with context settings"
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
+    python -m reqkb trace --repo <path-or-URL> --out trace.html
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
     python -m reqkb pending --kb kb
     python -m reqkb review --q CliRunner.invoke --verdict confirmed --by <name>
@@ -45,6 +46,7 @@ from .render import (
 )
 from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
+from .trace import DEFAULT_PATTERN, is_shallow, render_html, trace
 from .treesitter import EXTENSIONS, OptionalLanguageError
 from .verify import VERDICTS, Reviews, record
 
@@ -374,14 +376,18 @@ def cmd_results(args) -> int:
     return 0
 
 
+def _repo_name(args) -> str:
+    # A remote URL can carry a login; keep it out of what is written.
+    return re.sub(r"(?<=://)[^/@]*@", "", args.repo_url or _github_url(args.repo)) \
+        or os.path.basename(os.path.abspath(args.repo))
+
+
 def cmd_snapshot(args) -> int:
     repo_path, tmp = _repo_local_path(args.repo, history=args.commit != "HEAD")
     try:
-        # A remote URL can carry a login; keep it out of the index.
-        name = re.sub(r"(?<=://)[^/@]*@", "", args.repo_url or _github_url(args.repo)) \
-            or os.path.basename(os.path.abspath(args.repo))
         read = build_snapshot(repo_path, args.db, commit=args.commit,
-                              languages=args.language, repo_name=name, reuse=not args.full)
+                              languages=args.language, repo_name=_repo_name(args),
+                              reuse=not args.full)
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)
@@ -398,6 +404,36 @@ def cmd_snapshot(args) -> int:
         if (rest := snapshot.file_counts()["error"] - 10) > 0:
             print(f"  另有 {rest} 个出错文件，见索引的 files 表")
     print(f"已写入：{args.db}")
+    return 0
+
+
+def cmd_trace(args) -> int:
+    outline = None
+    if args.map:
+        try:
+            with open(args.map, encoding="utf-8") as fh:
+                outline = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise SnapshotError(f"读不了图谱文件 {args.map}：{exc}") from exc
+    repo_path, tmp = _repo_local_path(args.repo, history=True)
+    try:
+        build_snapshot(repo_path, args.db, commit=args.commit, languages=args.language,
+                       repo_name=_repo_name(args))
+        with Snapshot(args.db) as snapshot:
+            data = trace(repo_path, snapshot, pattern=args.id, kb_dir=args.kb,
+                         outline=outline)
+        if is_shallow(repo_path):
+            print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
+                  file=sys.stderr)
+    finally:
+        if tmp:
+            subprocess.run(["rm", "-rf", tmp], check=False)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        fh.write(render_html(data))
+    named = sum(1 for commit in data["commits"] if commit["req"])
+    print(f"{len(data['requirements'])} 条需求，来自 {len(data['commits'])} 个提交里"
+          f"能对上编号的 {named} 个。")
+    print(f"已写入：{args.out}（用浏览器打开）")
     return 0
 
 
@@ -573,7 +609,20 @@ def main(argv=None) -> int:
     p_results.add_argument("--runtime", default=None, help='例如 "Python 3.13"')
     p_results.set_defaults(func=cmd_results)
 
-    for command in (p_build, p_eval, p_snapshot):
+    p_trace = sub.add_parser("trace", help="web page: code changed for each requirement")
+    p_trace.add_argument("--repo", required=True, help="本地路径或 URL，要有完整历史")
+    p_trace.add_argument("--commit", default="HEAD")
+    p_trace.add_argument("--db", default=_ATOM_DB)
+    p_trace.add_argument("--out", default="trace.html", help="写到哪个网页文件")
+    p_trace.add_argument("--id", default=DEFAULT_PATTERN,
+                         help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
+    p_trace.add_argument("--kb", default="", help="知识库目录，列出其中还没有提交的需求")
+    p_trace.add_argument("--map", default="",
+                         help="图谱文件：业务能力、每条需求要解决什么、需求之间的关系")
+    p_trace.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
+    p_trace.set_defaults(func=cmd_trace)
+
+    for command in (p_build, p_eval, p_snapshot, p_trace):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 

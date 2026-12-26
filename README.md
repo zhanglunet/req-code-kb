@@ -54,6 +54,8 @@ python3 tests/test_multilang.py
 [按意图查找](docs/evidence.md#按意图查找)。哪些有测试或人工审核作依据、哪些还要人核对，见
 [验证状态与待核队列](docs/verification.md)。
 
+想查一条做完的需求改了哪些代码、改一个文件会波及哪里，见[需求和代码互查](docs/trace.md)。
+
 ## 它怎么做
 
 1. **解析**：Python 用标准库 `ast` 抽取符号和调用。启用其他语言时使用
@@ -99,6 +101,8 @@ python3 tests/test_multilang.py
 目前平均召回 93.9%、平均精度 15.3%，同样预算下只用 TF-IDF 的召回是
 71.2%。这个数字偏乐观；改动定稿后才运行的 49 个用例召回 83.7%，对照 69.4%。方法、
 逐个结果和漏掉的原因见[多仓库盲测](docs/blind-benchmark.md)。
+
+知识页能否帮 AI 改好代码，见[端到端对比](docs/e2e-comparison.md)：两轮共 26 个用例，修好的个数和 token 用量都分不出差别。
 
 ## 为什么不整仓倒进去
 
