@@ -37,6 +37,12 @@ _MERGE_RE = re.compile(
 # "<commit> <old line> <line>", facts about the commit, "\t<text of the line>".
 _BLAME_RE = re.compile(rb"^([0-9a-f]{40}|[0-9a-f]{64}) \d+ (\d+).*\n(?:[^\t].*\n)*\t[^\S\n]*\S", re.M)
 _DOCUMENTS = (".md", ".rst", ".txt", ".png", ".jpg", ".svg", ".gif")
+# Program code, whether or not its users can be told. Style sheets, web
+# pages and settings are none.
+_SOURCES = frozenset("""
+    .astro .bash .c .cc .cjs .clj .cpp .cs .cts .cxx .dart .erl .ex .exs .fs .go .groovy .h .hpp
+    .hrl .hs .java .jl .js .jsx .kt .kts .lua .m .mjs .ml .mm .mts .php .pl .pm .ps1 .py .pyx .r
+    .rb .rs .scala .sh .sol .sql .svelte .swift .ts .tsx .vb .vue .zig .zsh""".split())
 
 
 # --- requirements named by commits --------------------------------------
@@ -248,8 +254,12 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     authors = _all_authors(repo, commit, analysed)
 
     importers = _imports(snapshot)
-    files = {path: {"kind": _kind(path), "now": path in present, "read": path in authors or (
-                        path.endswith(".py") and present.get(path) == "ok"),
+    # Uses are only followed in Python. Of other languages the definitions
+    # may be known, but never who uses them.
+    read = {path for path, status in present.items() if status == "ok" and path.endswith(".py")}
+    files = {path: {"kind": _kind(path), "now": path in present, "read": path in read,
+                    "unread": path in present and path not in read and _kind(path) == "code"
+                              and os.path.splitext(path)[1].lower() in _SOURCES,
                     "defs": [], "about": "",
                  "program": False, "way": [], "alone": [], "importers": [
                         {"path": user, "names": sorted(names), "test": _kind(user) == "test"}

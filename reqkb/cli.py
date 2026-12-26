@@ -536,6 +536,8 @@ def cmd_trace(args) -> int:
         print(f"图谱文件里有 {len(problems)} 处对不上现在的仓库，没有画出来：")
         for problem in problems:
             print(f"  {problem}")
+    if unread := sum(file["unread"] for file in data["files"].values()):
+        print(f"有 {unread} 个代码文件没有分析，不知道被谁用到（只分析能解析的 Python 文件）。")
     print(f"已写入：{args.out}（用浏览器打开）")
     if args.chain:
         print(f"已写入：{args.chain}（两个网页放在一起，可以互相跳转）" if beside
