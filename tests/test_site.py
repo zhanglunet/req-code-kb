@@ -47,6 +47,10 @@ class Site(unittest.TestCase):
 
     def test_the_prompt_for_ai_tools(self):
         self.assertIn(f"{sitegen.RAW_URL}/docs/for-ai.md ", sitegen.ai_prompt())
+        # The README and the home page show the same text as the guide.
+        self.assertIn(sitegen.ai_prompt(), (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn(html.escape(sitegen.ai_prompt()),
+                      (self.out / "index.html").read_text(encoding="utf-8"))
         self.assertIn("docs/for-ai.md", (self.out / "llms.txt").read_text(encoding="utf-8"))
 
 
