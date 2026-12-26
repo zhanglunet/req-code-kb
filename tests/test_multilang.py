@@ -262,6 +262,7 @@ class MultilangTest(unittest.TestCase):
                     self.assertNotIn("0 个文件", out.getvalue())
             self.assertEqual(answer["files"][0]["wrote"], ["format"])
 
+    @unittest.skipUnless(HAS_PARSERS, "install requirements-treesitter.txt")
     def test_both_pipeline_entry_points_accept_optional_languages(self):
         languages = ("--language", "javascript", "--language", "bash", "--language", "sql")
         common = ("--repo", str(self.repo), "--req", str(self.req), *languages)
