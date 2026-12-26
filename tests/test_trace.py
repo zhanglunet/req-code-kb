@@ -81,7 +81,8 @@ class Trace(unittest.TestCase):
         root.mkdir()
         cls.repo = repo = Repo(root)
         repo.commit("start", {"app/__init__.py": "", "app/base.py": "def old():\n    return 1\n",
-                              "gone.py": "x = 1\n"})
+                              "gone.py": "x = 1\n",
+                              "app/names.py": "NAME = 'app'\n", "app/style.css": "a {}\n"})
         repo.commit("feat: PRD-1/T1 store", {
             "app/first.py": "LIMIT = 3\n\n\ndef load():\n    return 1\n\n\ndef save():\n    return 2\n",
             "gone.py": "x = 2\n"})
@@ -103,6 +104,14 @@ class Trace(unittest.TestCase):
         repo.git("switch", "-q", "main")
         repo.git("merge", "-q", "--no-ff", "-m",
                  "Merge pull request #7 from me/work/prd-1-t2", "work/prd-1-t2")
+        repo.git("switch", "-q", "-c", "topic")
+        cls.by_title = repo.commit("add a name", {"app/use.py": "from app.names import NAME\n"})
+        repo.git("switch", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "-m", "Merge branch 'topic' for PRD-3", "topic")
+        repo.git("switch", "-q", "-c", "other")
+        cls.taken_in = repo.commit("more notes", {"notes.md": "# More notes\n"})
+        repo.git("switch", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "-m", "Merge branch 'other' into prd-4", "other")
         cls.db = str(Path(cls.tmp.name) / "atoms.sqlite")
         build_snapshot(str(repo.path), cls.db, repo_name="https://example.com/me/app")
         with Snapshot(cls.db) as snapshot:
@@ -132,6 +141,16 @@ class Trace(unittest.TestCase):
         self.assertEqual(self.commits[self.by_branch]["req"], "PRD-1")
         self.assertEqual(self.commits[self.by_branch]["merge"], "me/work/prd-1-t2")
         self.assertIsNone(self.commits[self.apart]["req"])
+
+    def test_titles_of_merges_into_the_main_line_count(self):
+        self.assertEqual(self.commits[self.by_title]["req"], "PRD-3")
+        self.assertIsNone(self.commits[self.taken_in]["req"])
+
+    def test_files_without_definitions_still_have_known_users(self):
+        names = self.data["files"]["app/names.py"]
+        self.assertTrue(names["read"])
+        self.assertEqual([u["path"] for u in names["importers"]], ["app/use.py"])
+        self.assertFalse(self.data["files"]["app/style.css"]["read"])
 
     def test_the_number_of_a_pull_request_can_be_the_id(self):
         with Snapshot(self.db) as snapshot:
@@ -171,7 +190,7 @@ class Trace(unittest.TestCase):
             code = main(["trace", "--repo", str(self.repo.path), "--db", self.db,
                          "--out", str(page), "--kb", str(kb)])
         self.assertEqual(code, 0)
-        self.assertIn("2 条需求", out.getvalue())
+        self.assertIn("3 条需求", out.getvalue())
         self.assertIn('"predicted":[{"name":"prd-9","files":["app/view.py"]}]',
                       page.read_text(encoding="utf-8"))
 

@@ -105,10 +105,11 @@ def _name_by_merge(repo: str, commit: str, pattern: re.Pattern, commits: list[di
     for line in merges.splitlines():
         sha, parents, subject = line.split("\x02", 2)
         branch = _MERGE_RE.match(subject)
-        text = branch[1] if branch else subject if sha in main_line else ""
+        text = branch[1] if branch else ""
         own = requirement_of(text, pattern)
-        if not own and branch and sha in main_line and subject.startswith("Merge pull"):
-            text = f"Merge {branch[0].split()[3]}"  # its number may be the id
+        if not own and sha in main_line:
+            # "into" names the branch that took the commits in.
+            text = re.sub(r" into '?[^\s']+'?", "", subject)
             own = requirement_of(text, pattern)
         if not own or len(parents := parents.split()) != 2:
             continue
@@ -232,7 +233,8 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         authors = dict(zip(analysed, pool.map(lambda p: _authors(repo, commit, p), analysed)))
 
     importers = _imports(snapshot)
-    files = {path: {"kind": _kind(path), "now": path in present, "read": path in authors,
+    files = {path: {"kind": _kind(path), "now": path in present, "read": path in authors or (
+                        path.endswith(".py") and present.get(path) == "ok"),
                     "defs": [], "importers": [
                         {"path": user, "names": sorted(names), "test": _kind(user) == "test"}
                         for user, names in sorted(importers.get(path, {}).items())]}
