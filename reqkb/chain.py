@@ -174,6 +174,11 @@ class _Reader:
     def __init__(self, project: Project, entries: Found | None = None) -> None:
         self.project, self.entries = project, entries or Found()
         self.models = _find_models(project)
+        self.classes: dict[str, list[Key]] = defaultdict(list)
+        for path, file in project.files.items():
+            for index, (_, node, _) in enumerate(file.definitions):
+                if isinstance(node, ast.ClassDef):
+                    self.classes[node.name].append((path, index))
         self.uses = 0  # of tables, however often the same
 
     def model(self, value: Value) -> Key | None:
@@ -359,7 +364,20 @@ class _Reader:
             "classmethod" in kinds or not self.project.is_function(value)
             or not any(self.project.is_class(v) for v in self.project.eval(call.func.value, path)))\
             if isinstance(call.func, ast.Attribute) else in_class
-        return skipped(call, function, bool(bound))
+        return skipped(call, function, bool(bound), self._differ)
+
+    def _differ(self, one: str, other: str) -> bool:
+        """Whether two members, ``Mode.FAST`` and ``Mode.SAFE``, are
+        written with different constants in the one class of that name."""
+        values = []
+        for member in (one, other):
+            owner, _, name = member.partition(".")
+            found = self.classes.get(owner, ())
+            given = self.project.class_of(found[0]).attributes.get(name, ()) if len(found) == 1 else ()
+            if len(given) != 1 or not isinstance(given[0][0], ast.Constant):
+                return False
+            values.append(given[0][0].value)
+        return values[0] != values[1]
 
     @staticmethod
     def _is_plain(node: ast.expr) -> bool:

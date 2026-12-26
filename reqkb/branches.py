@@ -6,6 +6,7 @@ to what ``save(x, notify=False)`` does under ``if notify:``.
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 
 from .values import FUNCTIONS, tail
 
@@ -17,13 +18,22 @@ _BLOCKS = ("body", "orelse", "finalbody")
 
 
 class _Name(str):
-    """A member of a class, ``Mode.FAST``: known by its name only."""
+    """A member of a class, ``Mode.FAST``."""
 
 
-def skipped(call: ast.Call, function: ast.AST, bound: bool) -> frozenset[int]:
+class _Known(dict):
+    """Parameters by name, and what tells two members of a class apart."""
+
+    differ: Callable[[str, str], bool]
+
+
+def skipped(call: ast.Call, function: ast.AST, bound: bool,
+            differ: Callable[[str, str], bool]) -> frozenset[int]:
     """Lines of ``function`` that ``call`` cannot reach. ``bound``: its
-    first parameter is not among the arguments."""
-    known = _given(call, function, bound)
+    first parameter is not among the arguments. ``differ``: whether
+    ``Mode.FAST`` and ``Mode.SAFE`` are certain to be two values."""
+    known = _Known(_given(call, function, bound))
+    known.differ = differ
     if not known:
         return frozenset()
     found: set[int] = set()
@@ -71,7 +81,7 @@ def _given(call: ast.Call, function: ast.AST, bound: bool) -> dict[str, object]:
             if value is not UNKNOWN and name in names - changed}
 
 
-def _block(body: list[ast.stmt], known: dict, found: set[int]) -> bool:
+def _block(body: list[ast.stmt], known: _Known, found: set[int]) -> bool:
     """Adds what cannot run; whether nothing after the block runs."""
     for at, part in enumerate(body):
         ended = isinstance(part, (ast.Return, ast.Raise, ast.Continue, ast.Break))
@@ -106,7 +116,7 @@ def _add(parts: list[ast.stmt], found: set[int], after: int) -> None:
         found.update(range(max(part.lineno, after + 1), part.end_lineno + 1))
 
 
-def _value(node: ast.expr, known: dict) -> object:
+def _value(node: ast.expr, known: _Known) -> object:
     """True, False or ``UNKNOWN`` for a condition."""
     if isinstance(node, ast.BoolOp):
         stop = isinstance(node.op, ast.Or)
@@ -122,30 +132,41 @@ def _value(node: ast.expr, known: dict) -> object:
     return UNKNOWN if value is UNKNOWN or isinstance(value, _Name) else bool(value)
 
 
-def _operand(node: ast.expr, known: dict) -> object:
+def _operand(node: ast.expr, known: _Known) -> object:
     return known.get(node.id, UNKNOWN) if isinstance(node, ast.Name) else _constant(node)
 
 
-def _compared(op: ast.cmpop, left: object, right: ast.expr, known: dict) -> object:
+def _compared(op: ast.cmpop, left: object, right: ast.expr, known: _Known) -> object:
     if isinstance(op, (ast.In, ast.NotIn)):
         if not isinstance(right, (ast.Tuple, ast.List, ast.Set)):
             return UNKNOWN
-        found = [_same(left, _operand(part, known)) for part in right.elts]
+        found = [_same(left, _operand(part, known), known) for part in right.elts]
         same = True if True in found else UNKNOWN if UNKNOWN in found else False
-    elif isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)):
-        same = _same(left, _operand(right, known))
+    elif isinstance(op, (ast.Eq, ast.NotEq)):
+        same = _same(left, _operand(right, known), known)
+    elif isinstance(op, (ast.Is, ast.IsNot)):
+        same = _identical(left, _operand(right, known), known)
     else:
         return UNKNOWN
     return UNKNOWN if same is UNKNOWN else same != isinstance(op, (ast.NotIn, ast.NotEq, ast.IsNot))
 
 
-def _same(left: object, right: object) -> object:
+def _same(left: object, right: object, known: _Known) -> object:
     if left is UNKNOWN or right is UNKNOWN:
         return UNKNOWN
     if isinstance(left, _Name) and isinstance(right, _Name):
-        # Two members of one class; of two classes nothing is known.
-        return left == right if left == right or \
-            left.rpartition(".")[0] == right.rpartition(".")[0] else UNKNOWN
+        return True if left == right else False if known.differ(left, right) else UNKNOWN
     if isinstance(left, _Name) or isinstance(right, _Name):
-        return False if left is None or right is None else UNKNOWN
+        return UNKNOWN  # Mode.FAST may be the very text, or None
     return left == right
+
+
+def _identical(left: object, right: object, known: _Known) -> object:
+    same = _same(left, right, known)
+    if same is not True or isinstance(left, _Name):
+        return same
+    # 1 == True, but it is another object. Of equal numbers and texts
+    # only the interpreter knows.
+    if any(value is None or isinstance(value, bool) or value is ... for value in (left, right)):
+        return left is right
+    return UNKNOWN

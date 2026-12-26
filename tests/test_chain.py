@@ -87,9 +87,22 @@ class Branches(unittest.TestCase):
 
     def test_a_use_in_the_function_itself(self):
         self.assertEqual(self.sure(
-            "def save(mode=Mode.FAST):\n    if mode is not Mode.FAST and mode is not None:\n"
+            "def save(mode='fast'):\n    if mode != 'fast' and mode is not None:\n"
             "        db.execute('INSERT INTO log VALUES (2)')\n",
-            "save()", "save(None)", "save(Mode.SAFE)", "save(x)"), [False, False, True, True])
+            "save()", "save(None)", "save('safe')", "save(x)"), [False, False, True, True])
+
+    def test_members_of_a_class(self):
+        mode = "class Mode(Enum):\n    FAST = 1\n    SAFE = 2\n    USUAL = 1\n    NEW = make()\n"
+        save = "def save(mode=Mode.FAST):\n    if mode == Mode.FAST:\n        log()\n"
+        calls = ("save()", "save(Mode.SAFE)", "save(Mode.USUAL)", "save(Mode.NEW)")
+        self.assertEqual(self.sure(mode + save, *calls), [True, False, True, True])
+        # Nothing is known of a class from elsewhere.
+        self.assertEqual(self.sure(save, *calls), [True] * 4)
+
+    def test_being_the_same_object_is_more_than_being_equal(self):
+        self.assertEqual(self.sure(
+            "def save(flag):\n    if flag is True:\n        return\n    log()\n",
+            "save(1)", "save(True)", "save(None)"), [True, False, True])
 
     def test_a_parameter_given_another_value(self):
         self.assertEqual(self.sure(
