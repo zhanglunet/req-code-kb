@@ -48,6 +48,7 @@ python -m reqkb results --report junit.xml --commit <提交号> --runtime "Pytho
 - 表是建表语句当时的样子，不合并后面的 `ALTER TABLE`。Python 字符串里的 SQL 不识别。
 
 **没有收录**：直接构造的 `click.Command(...)`、argparse、typer、HTTP 路由、ORM 模型、事件和配置文件。
+网站的接口和它们用到的表，用[接口调用链](chain.md)查。
 快照会按导入列出可能有这类接口的框架和文件数，提醒查不到不等于没有。
 
 ## 完整性计数

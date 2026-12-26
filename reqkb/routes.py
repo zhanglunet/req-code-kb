@@ -1,0 +1,472 @@
+"""HTTP endpoints of Flask, FastAPI and Django projects.
+
+Each has its method, its whole path with the prefixes of what it is
+mounted in, and the function that answers it. A part of the path only
+known at run time is ``<dynamic>``; an endpoint whose router is mounted
+nowhere the code shows is kept and marked.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+
+from .interfaces import DYNAMIC
+from .sqltables import HOLE
+from .values import Key, Project, SourceFile, tail
+
+VERBS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+ANY = "ANY"
+_APPS = {"flask.Flask()", "fastapi.FastAPI()", "starlette.applications.Starlette()"}
+_GROUPS = {"flask.Blueprint()", "fastapi.APIRouter()", "fastapi.routing.APIRouter()"}
+_PACKAGES = {"flask", "fastapi", "starlette"}
+_VIEWSET = {"list": ("get", False), "create": ("post", False), "retrieve": ("get", True),
+            "update": ("put", True), "partial_update": ("patch", True),
+            "destroy": ("delete", True)}
+_MAX_DEPTH = 12
+Site = tuple[str, int]  # (path, index of the call that made an app or router)
+
+
+@dataclass
+class Route:
+    method: str
+    url: str
+    framework: str
+    handler: Key | None  # None if it is not in the project or unknown
+    path: str  # where it is declared
+    line: int
+    # Other functions running with it: Depends of its routers.
+    around: list[tuple[Key, int, str]] = field(default_factory=list)
+    unknown: list[str] = field(default_factory=list)
+    site: Site | None = None  # what it is declared on, until its path is whole
+
+
+@dataclass
+class _Mount:
+    parent: Site
+    prefix: str | None  # None if none is given
+    dependencies: list[tuple[Key, int, str]]
+
+
+class _Finder:
+    def __init__(self, project: Project) -> None:
+        self.project = project
+        self.routes: list[Route] = []
+        self.mounts: dict[Site, list[_Mount]] = defaultdict(list)
+        self.unclear: set[tuple[str, int]] = set()  # declarations not made out
+
+    # --- helpers -------------------------------------------------------
+
+    def text(self, node: ast.expr | None, path: str) -> str | None:
+        """A text argument; None if there is none."""
+        if node is None or isinstance(node, ast.Constant) and node.value is None:
+            return None
+        found = self.project.texts(node, path)
+        return found[0].replace(HOLE, DYNAMIC) if found and len(found) == 1 else DYNAMIC
+
+    def keyword(self, call: ast.Call, name: str) -> ast.expr | None:
+        return next((k.value for k in call.keywords if k.arg == name), None)
+
+    def argument(self, call: ast.Call, at: int, name: str) -> ast.expr | None:
+        return call.args[at] if len(call.args) > at else self.keyword(call, name)
+
+    def sites(self, node: ast.expr, path: str) -> dict[Site, str]:
+        """The apps and routers an expression may be, with their type."""
+        found = {}
+        for value in self.project.eval(node, path):
+            if value.kind == "ext" and value.name in _APPS | _GROUPS and value.path:
+                found[value.key] = value.name
+            elif value.kind == "instance" and value.path in self.project.files:
+                # class ApiRouter(APIRouter), made where it is assigned
+                inside, outside = self.project.bases(value.key)
+                # The repository may be the framework's own.
+                outside = {f"{name}()" for name in outside} | {
+                    kind for kind in _APPS | _GROUPS for key in inside
+                    if kind.endswith(f".{self.project.qualname(key)}()")}
+                if kind := next(iter(sorted(outside & (_APPS | _GROUPS))), None):
+                    made, where = self.project.alias(node, path)
+                    if isinstance(made, ast.Call):
+                        found[where, self.project.files[where].call_index[made]] = kind
+        return found
+
+    def functions(self, node: ast.expr | None, path: str) -> list[Key]:
+        return sorted(v.key for v in self.project.eval(node, path) if v.kind == "def")
+
+    def dependencies(self, call: ast.Call, path: str) -> list[tuple[Key, int, str]]:
+        listed = self.keyword(call, "dependencies")
+        if not isinstance(listed, (ast.List, ast.Tuple)):
+            return []
+        return [(key, part.lineno, path) for part in listed.elts
+                if isinstance(part, ast.Call) and part.args
+                for key in self.functions(part.args[0], path)]
+
+    def methods(self, node: ast.expr | None) -> list[str] | None:
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            return [e.value.upper() if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                    else DYNAMIC for e in node.elts]
+        return None if node is None else [DYNAMIC]
+
+    # --- Flask and FastAPI ----------------------------------------------
+
+    def web(self, file: SourceFile) -> None:
+        if not self._about(file):
+            return
+        path = file.path
+        for _, node, _ in file.definitions:
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute):
+                    self._decorated(node, decorator, file)
+        for call in file.calls:
+            if not isinstance(call.func, ast.Attribute):
+                continue
+            name = call.func.attr
+            if name in ("include_router", "register_blueprint", "mount"):
+                self._mounted(call, name, path)
+            elif name in ("add_url_rule", "add_api_route") and call.args:
+                if not (sites := self.sites(call.func.value, path)):
+                    self.unclear.add((path, call.lineno))
+                for site, kind in sites.items():
+                    view = self.argument(call, 2, "view_func") if name == "add_url_rule" \
+                        else self.argument(call, 1, "endpoint")
+                    self._add(site, kind, call, self.argument(call, 0, "rule"), view, path)
+
+    def _about(self, file: SourceFile) -> bool:
+        """Whether a file may declare routes: spares looking further."""
+        return any(isinstance(c.func, ast.Attribute) and c.func.attr in (
+            *VERBS, "route", "api_route", "websocket", "include_router", "register_blueprint",
+            "mount", "add_url_rule", "add_api_route") for c in file.calls)
+
+    def _decorated(self, node: ast.AST, call: ast.Call, file: SourceFile) -> None:
+        name = call.func.attr
+        if name not in (*VERBS, "route", "api_route", "websocket"):
+            return
+        key = file.path, file.index[node]
+        where = self.argument(call, 0, "path") or self.keyword(call, "rule")
+        sites = self.sites(call.func.value, file.path)
+        if not sites and name in ("route", "api_route") and file.names.modules & _PACKAGES:
+            self.unclear.add((file.path, call.lineno))
+        for site, kind in sites.items():
+            if name in VERBS:
+                methods = [name.upper()]
+            elif name == "websocket":
+                methods = ["WS"]
+            else:
+                methods = self.methods(self.keyword(call, "methods")) or ["GET"]
+            self._declare(site, kind, methods, where, key, file.path, call)
+
+    def _add(self, site: Site, kind: str, call: ast.Call, where: ast.expr | None,
+             view: ast.expr | None, path: str) -> None:
+        methods = self.methods(self.keyword(call, "methods"))
+        if made := self._as_view(view, path):
+            for method, key in self._class_methods(made, methods):
+                self._declare(site, kind, [method], where, key, path, call)
+            return
+        keys = self.functions(view, path)
+        self._declare(site, kind, methods or ["GET"], where, keys[0] if len(keys) == 1 else None,
+                      path, call)
+
+    def _declare(self, site: Site, kind: str, methods: list[str], where: ast.expr | None,
+                 handler: Key | None, path: str, call: ast.Call) -> None:
+        own = self.text(where, path) or ""
+        for method in dict.fromkeys(methods):
+            route = Route(method, own, "Flask" if kind.startswith("flask") else "FastAPI",
+                          handler, path, call.lineno, self.dependencies(call, path), site=site)
+            self.routes.append(route)
+
+    def _mounted(self, call: ast.Call, name: str, path: str) -> None:
+        child = self.argument(call, 1, "app") if name == "mount" else \
+            self.argument(call, 0, "router" if name == "include_router" else "blueprint")
+        if child is None:
+            return
+        prefix = self.text(
+            self.argument(call, 0, "path") if name == "mount" else
+            self.keyword(call, "prefix" if name == "include_router" else "url_prefix"), path)
+        parents, children = self.sites(call.func.value, path), self.sites(child, path)
+        if name != "mount" and not (parents and children):
+            self.unclear.add((path, call.lineno))
+        for parent in parents:
+            for site in children:
+                if site != parent:
+                    self.mounts[site].append(
+                        _Mount(parent, prefix, self.dependencies(call, path)))
+
+    def _prefixes(self, site: Site, depth: int = 0,
+                  ) -> Iterator[tuple[str, list[tuple[Key, int, str]], bool]]:
+        """(prefix, dependencies, whether an app was reached) for each
+        way a router is mounted."""
+        path, index = site
+        call = self.project.files[path].calls[index]
+        name = next((v.name for v in self.project.eval(call.func, path) if v.kind == "ext"), "")
+        own = self.text(self.keyword(call, "url_prefix") or self.keyword(call, "prefix"), path)
+        around = self.dependencies(call, path)
+        mounts = self.mounts.get(site, ())
+        if f"{name}()" in _APPS and not mounts:
+            yield "", around, True
+            return
+        if not mounts or depth > _MAX_DEPTH:
+            yield own or "", around, False
+            return
+        flask = name.startswith("flask")
+        for mount in mounts:
+            for before, more, reached in self._prefixes(mount.parent, depth + 1):
+                # Registering a blueprint replaces its prefix, a router
+                # keeps its own behind it.
+                here = (own if mount.prefix is None else mount.prefix) or "" if flask \
+                    else (mount.prefix or "") + (own or "")
+                yield before.rstrip("/") + here if flask else before + here, \
+                    [*more, *mount.dependencies, *around], reached
+
+    def finish(self) -> list[Route]:
+        """The routes with their whole paths."""
+        found = []
+        for route in self.routes:
+            if route.site is None:
+                found.append(route)
+                continue
+            for prefix, around, reached in self._prefixes(route.site):
+                url = prefix.rstrip("/") + "/" + route.url.lstrip("/") if route.url else prefix
+                found.append(Route(
+                    route.method, url or "/", route.framework, route.handler, route.path,
+                    route.line, [*around, *route.around],
+                    [] if reached else ["没有找到它挂在哪个应用下，路径可能不全"]))
+        return found
+
+    # --- classes as views -------------------------------------------------
+
+    def _as_view(self, node: ast.expr | None, path: str) -> Key | None:
+        """The class of ``View.as_view()``, wrapped in decorators or not."""
+        for _ in range(_MAX_DEPTH):
+            if isinstance(node, ast.Name):
+                node, path = self.project.alias(node, path)
+            if not isinstance(node, ast.Call):
+                return None
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "as_view":
+                found = [v.key for v in self.project.eval(node.func.value, path)
+                         if self.project.is_class(v)]
+                return found[0] if len(found) == 1 else None
+            node = node.args[0] if node.args else None
+        return None
+
+    def _class_methods(self, key: Key, only: Iterable[str] | None = None,
+                       ) -> list[tuple[str, Key]]:
+        found = [(verb.upper(), method) for verb in VERBS
+                 if (method := self.project.method(key, verb))]
+        if only:
+            found = [(verb, method) for verb, method in found if verb in only]
+        # Without any of its own the class inherits them, or answers
+        # all in one function.
+        return found or [(ANY, self.project.method(key, "dispatch_request") or key)]
+
+    # --- Django ------------------------------------------------------------
+
+    def django(self) -> None:
+        """Every ``urlpatterns``, from the root or from those that no
+        other includes."""
+        places = [path for path, file in self.project.files.items()
+                  if "urlpatterns" in file.names.module_bindings()]
+        roots = [value.path for path, file in self.project.files.items()
+                 if "ROOT_URLCONF" in file.names.module_bindings()
+                 for text in self.project.texts(ast.Name("ROOT_URLCONF", ast.Load()), path) or ()
+                 for value in self.project.lookup(text, path)
+                 if value.kind == "module" and value.path in places]
+        self._included: set[str] = set()
+        listed = {}
+        for path in places:
+            listed[path] = list(self._patterns(path))
+        for start in dict.fromkeys(roots or [p for p in places if p not in self._included]):
+            self._reached = {start}
+            self._walk(listed, start, "", 0)
+
+    def _patterns(self, path: str) -> Iterator[ast.expr]:
+        file = self.project.files[path]
+        for part in ast.walk(file.tree):
+            if isinstance(part, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                targets = part.targets if isinstance(part, ast.Assign) else [part.target]
+                if any(isinstance(t, ast.Name) and t.id == "urlpatterns" for t in targets):
+                    yield from self._items(part.value, path)
+        for call in file.calls:
+            for argument in call.args[1:2]:
+                if tail(call.func) in ("path", "re_path", "url"):
+                    self._included |= {p for p, _ in self._include(argument, path) if p}
+
+    def _items(self, node: ast.expr | None, path: str, depth: int = 0) -> Iterator[ast.expr]:
+        if depth > _MAX_DEPTH or node is None:
+            return
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for part in node.elts:
+                yield from self._items(part, path, depth + 1) \
+                    if isinstance(part, ast.Starred) else (part,)
+        elif isinstance(node, ast.Starred):
+            yield from self._items(node.value, path, depth + 1)
+        elif isinstance(node, ast.BinOp):
+            yield from self._items(node.left, path, depth + 1)
+            yield from self._items(node.right, path, depth + 1)
+        elif isinstance(node, ast.Call) and node.args:  # format_suffix_patterns(...)
+            yield from self._items(node.args[0], path, depth + 1)
+        elif isinstance(node, ast.Attribute) and node.attr == "urls":
+            yield node
+        elif isinstance(node, ast.Name):
+            target, where = self.project.alias(node, path)
+            if target is not node and where == path:
+                yield from self._items(target, path, depth + 1)
+
+    def _include(self, node: ast.expr, path: str) -> list[tuple[str | None, ast.expr | None]]:
+        """What ``include(...)`` takes in: a module, or a list here."""
+        if not (isinstance(node, ast.Call) and tail(node.func) == "include" and node.args):
+            return []
+        given = node.args[0]
+        if isinstance(given, ast.Tuple) and given.elts:
+            given = given.elts[0]
+        if texts := self.project.texts(given, path):
+            return [(v.path, None) for t in texts for v in self.project.lookup(t, path)
+                    if v.kind == "module"]
+        if modules := [v.path for v in self.project.eval(given, path) if v.kind == "module"]:
+            return [(module, None) for module in modules]
+        return [(None, given)]
+
+    def _walk(self, listed: dict[str, list[ast.expr]], path: str, prefix: str, depth: int,
+              items: Iterable[ast.expr] | None = None) -> None:
+        if depth > _MAX_DEPTH:
+            return
+        for item in listed.get(path, ()) if items is None else items:
+            if isinstance(item, ast.Attribute) and item.attr == "urls":
+                self._viewsets(item, path, prefix)
+                continue
+            if not (isinstance(item, ast.Call) and tail(item.func) in ("path", "re_path", "url")
+                    and len(item.args) + len(item.keywords) > 1):
+                continue
+            own = self.text(self.argument(item, 0, "route"), path) or ""
+            if tail(item.func) != "path":
+                own = _plain_path(own)
+            view = self.argument(item, 1, "view")
+            whole = prefix + own
+            if view is None:
+                continue
+            if inside := self._include(view, path):
+                for module, given in inside:
+                    if module:
+                        self._walk(listed, module, whole, depth + 1)
+                    elif isinstance(given, ast.Attribute) and given.attr == "urls":
+                        self._viewsets(given, path, whole)
+                    else:
+                        self._walk(listed, path, whole, depth + 1, self._items(given, path))
+                continue
+            if isinstance(view, ast.Attribute) and view.attr == "urls":
+                continue  # admin.site.urls: made by the framework
+            if made := self._as_view(view, path):
+                for method, key in self._class_methods(made):
+                    self._django(method, whole, key, path, item)
+                continue
+            keys = [k for k in self.functions(view, path)]
+            while isinstance(view, ast.Call) and not keys and view.args:
+                view = view.args[0]
+                keys = self.functions(view, path)
+            if len(keys) == 1:
+                for method in self._allowed(keys[0]):
+                    self._django(method, whole, keys[0], path, item)
+            else:
+                self._django(ANY, whole, None, path, item)
+
+    def _django(self, method: str, url: str, key: Key | None, path: str, node: ast.AST) -> None:
+        self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, node.lineno))
+
+    def _allowed(self, key: Key) -> list[str]:
+        """The methods the decorators of a view let through."""
+        node = self.project.node(key)
+        for decorator in node.decorator_list:
+            call = decorator if isinstance(decorator, ast.Call) else None
+            name = tail(call.func if call else decorator)
+            if name in ("require_http_methods", "api_view"):
+                if call and call.args:
+                    return self.methods(call.args[0]) or [ANY]
+                return ["GET"]
+            if name in ("require_POST", "require_GET"):
+                return [name.removeprefix("require_")]
+            if name == "require_safe":
+                return ["GET", "HEAD"]
+        return [ANY]
+
+    def _viewsets(self, node: ast.Attribute, path: str, prefix: str) -> None:
+        """``router.urls`` of Django REST framework."""
+        router, where = self.project.alias(node.value, path)
+        name = ast.unparse(node.value).rpartition(".")[2]
+        if not isinstance(router, ast.Call) or not tail(router.func).endswith("Router"):
+            return
+        for call in self.project.files[where].calls:
+            if not (isinstance(call.func, ast.Attribute) and call.func.attr == "register"
+                    and tail(call.func.value) == name and len(call.args) > 1):
+                continue
+            base = prefix + (self.text(call.args[0], where) or "").strip("^$/") + "/"
+            for value in self.project.eval(call.args[1], where):
+                if not self.project.is_class(value):
+                    continue
+                shown = False
+                for action, (verb, one) in _VIEWSET.items():
+                    if key := self.project.method(value.key, action):
+                        shown = True
+                        self._django(verb.upper(), base + ("<pk>/" if one else ""), key, where, call)
+                for owner in self.project.bases(value.key)[0]:
+                    for index in self.project.class_of(owner).methods.values():
+                        self._action((owner[0], index), base, where, call)
+                outside = self.project.bases(value.key)[1]
+                if not shown or any(base.endswith("ModelViewSet") for base in outside):
+                    self._django(ANY, base, value.key, where, call)
+
+    def _action(self, key: Key, base: str, path: str, call: ast.Call) -> None:
+        for decorator in getattr(self.project.node(key), "decorator_list", ()):
+            if isinstance(decorator, ast.Call) and tail(decorator.func) == "action":
+                detail = self.keyword(decorator, "detail")
+                one = isinstance(detail, ast.Constant) and detail.value is True
+                url = self.text(self.keyword(decorator, "url_path"), key[0]) \
+                    or self.project.node(key).name
+                for method in self.methods(self.keyword(decorator, "methods")) or ["GET"]:
+                    self._django(method, f"{base}{'<pk>/' if one else ''}{url}/", key, path, call)
+
+
+def _plain_path(pattern: str) -> str:
+    """A regular expression of ``re_path`` written as ``path`` would:
+    ``^users/(?P<id>[0-9]+)/$`` is ``users/<id>/``."""
+    out, at = "", 0
+    pattern = pattern.removeprefix("^").removesuffix("$")
+    while at < len(pattern):
+        if pattern[at] == "\\" and at + 1 < len(pattern):
+            out += pattern[at + 1] if not pattern[at + 1].isalnum() else pattern[at:at + 2]
+            at += 2
+        elif pattern[at] == "(":
+            start, depth, in_set = at, 0, False
+            while at < len(pattern):
+                if pattern[at] == "\\":
+                    at += 1
+                elif in_set or pattern[at] == "[":
+                    in_set = pattern[at] != "]"
+                elif pattern[at] in "()":
+                    depth += 1 if pattern[at] == "(" else -1
+                at += 1
+                if not depth:
+                    break
+            group = pattern[start:at]
+            named = re.match(r"\(\?P<(\w+)>", group)
+            # May the value hold a slash?
+            kind = "path:" if re.search(r"(?<!\\)\.[*+]", group) else ""
+            out += f"<{kind}{named[1] if named else 'arg'}>"
+        else:
+            out += pattern[at]
+            at += 1
+    return out
+
+
+def find_routes(project: Project, is_test: Callable[[str], bool],
+                ) -> tuple[list[Route], list[tuple[str, int]]]:
+    """All endpoints, by path, then where others are declared in a way
+    that cannot be followed. Those in tests are left out."""
+    finder = _Finder(project)
+    for path, file in project.files.items():
+        if not is_test(path):
+            finder.web(file)
+    finder.django()
+    unique = {(r.method, r.url, r.handler, r.path, r.line): r for r in finder.finish()}
+    return sorted((r for r in unique.values() if not is_test(r.path)),
+                  key=lambda r: (r.url, r.method, r.path, r.line)), sorted(finder.unclear)

@@ -1,0 +1,379 @@
+"""From an endpoint to its functions, SQL and tables."""
+
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(__file__)]
+
+from test_trace import Repo
+
+from reqkb import chain
+from reqkb.cli import main
+from reqkb.sqltables import HOLE, looks_like_sql, tables_in
+
+
+def found(files: dict[str, str]) -> dict[str, dict[str, list[str]]]:
+    """{"GET /posts": {"post": ["read"]}} for the files given."""
+    data = chain.chains_of(files)
+    return {f"{r['method']} {r['url']}": {
+        name: sorted(t["how"] - {"mention"} or t["how"]) for name, t in chain.tables_of(data, r).items()}
+        for r in data["routes"]}
+
+
+class SqlTables(unittest.TestCase):
+    def check(self, sql: str, *expected: tuple[str, str]) -> None:
+        self.assertEqual(tables_in(sql), list(expected), sql)
+
+    def test_statements(self):
+        self.check("SELECT p.id FROM post p JOIN user u ON p.author = u.id",
+                   ("post", "read"), ("user", "read"))
+        self.check("INSERT INTO post (title) VALUES (?)", ("post", "write"))
+        self.check("UPDATE post SET title = ? WHERE id = ?", ("post", "write"))
+        self.check("DELETE FROM post WHERE id IN (SELECT id FROM old)",
+                   ("post", "write"), ("old", "read"))
+        self.check("CREATE TABLE IF NOT EXISTS log (id int)", ("log", "schema"))
+        self.check("insert into a select * from b on conflict do update set x = 1",
+                   ("a", "write"), ("b", "read"))
+        self.check("select 1 from a, b as c, (select 2 from d) e where x",
+                   ("a", "read"), ("b", "read"), ("d", "read"))
+
+    def test_what_is_no_table(self):
+        self.check("WITH x AS (SELECT * FROM a), y (k) AS (SELECT 1 FROM x) SELECT * FROM x, y",
+                   ("a", "read"))
+        self.check("SELECT extract(year FROM ts) FROM t WHERE a IS DISTINCT FROM b", ("t", "read"))
+        self.check("SELECT * FROM generate_series(1, 2)")
+        self.check("SELECT 'from x' FROM a -- from y\nFOR UPDATE", ("a", "read"))
+
+    def test_names(self):
+        self.check('SELECT * FROM public."Big one"', ("public.Big one", "read"))
+        self.check(f"SELECT * FROM log_{HOLE}", ("<dynamic>", "read"))
+
+    def test_prose_is_not_sql(self):
+        self.assertTrue(looks_like_sql("\n  -- all\n  select 1"))
+        self.assertFalse(looks_like_sql("Selected from the list"))
+
+
+class Flask(unittest.TestCase):
+    APP = {
+        "app/__init__.py": (
+            "from flask import Flask\n"
+            "from app import blog\n"
+            "def create_app():\n"
+            "    app = Flask(__name__)\n"
+            "    app.register_blueprint(blog.bp, url_prefix='/blog')\n"
+            "    return app\n"),
+        "app/db.py": "def get_db():\n    return connect()\n",
+        "app/blog.py": (
+            "from flask import Blueprint\n"
+            "from .db import get_db\n"
+            "bp = Blueprint('blog', __name__)\n"
+            "@bp.route('/')\n"
+            "def index():\n"
+            "    return get_db().execute('SELECT * FROM post').fetchall()\n"
+            "def get_post(id):\n"
+            "    return get_db().execute('SELECT * FROM post JOIN user').fetchone()\n"
+            "@bp.route('/<int:id>/update', methods=('GET', 'POST'))\n"
+            "def update(id):\n"
+            "    get_post(id)\n"
+            "    get_db().execute('UPDATE post SET title = ?', (1,))\n")}
+
+    def test_endpoints_to_tables(self):
+        self.assertEqual(found(self.APP), {
+            "GET /blog/": {"post": ["read"]},
+            "GET /blog/<int:id>/update": {"post": ["read", "write"], "user": ["read"]},
+            "POST /blog/<int:id>/update": {"post": ["read", "write"], "user": ["read"]}})
+
+    def test_each_step_has_its_place(self):
+        data = chain.chains_of(self.APP)
+        route = next(r for r in data["routes"] if r["method"] == "POST")
+        self.assertEqual((route["path"], route["line"]), ("app/blog.py", 9))
+        step = data["steps"][route["handler"]]
+        self.assertEqual((step["name"], step["line"], step["end"]), ("update", 9, 12))
+        called = {data["steps"][c["to"]]["name"]: c["line"] for c in step["calls"]}
+        self.assertEqual(called, {"get_post": 11, "get_db": 12})
+        self.assertEqual(step["sql"], [{"line": 12, "text": "UPDATE post SET title = ?"}])
+
+    def test_a_file_with_only_relative_imports(self):
+        self.assertEqual(found({
+            "app/__init__.py": "from flask import Flask\napp = Flask(__name__)\n",
+            "app/views.py": "from . import app\n@app.get('/x')\ndef x(): pass\n"}), {"GET /x": {}})
+
+    def test_a_blueprint_mounted_nowhere_is_kept_and_marked(self):
+        data = chain.chains_of({"app/__init__.py": "", "app/blog.py": (
+            "from flask import Blueprint\nbp = Blueprint('b', __name__, url_prefix='/b')\n"
+            "@bp.get('/x')\ndef x(): pass\n")})
+        self.assertEqual(data["routes"][0]["url"], "/b/x")
+        self.assertIn("没有找到它挂在哪个应用下", data["routes"][0]["unknown"][0])
+
+    def test_views_as_classes(self):
+        self.assertEqual(found({"app.py": (
+            "from flask import Flask\nfrom flask.views import MethodView\n"
+            "app = Flask(__name__)\n"
+            "class Items(MethodView):\n"
+            "    def get(self): self.db.execute('SELECT * FROM item')\n"
+            "    def post(self): self.db.execute('INSERT INTO item VALUES (1)')\n"
+            "app.add_url_rule('/items', view_func=Items.as_view('items'))\n")}),
+            {"GET /items": {"item": ["read"]}, "POST /items": {"item": ["write"]}})
+
+    def test_a_declaration_that_cannot_be_followed_is_told(self):
+        data = chain.chains_of({"app.py": (
+            "from flask import Blueprint\n"
+            "def register(bp: Blueprint, rule, view):\n"
+            "    bp.add_url_rule(rule, view_func=view)\n")})
+        self.assertEqual(data["unclear"], [["app.py", 3]])
+        self.assertIn("app.py:3", chain.summary(data))
+
+    def test_models_and_relations(self):
+        models = (
+            "from flask_sqlalchemy import SQLAlchemy\n"
+            "import sqlalchemy as sa\nimport sqlalchemy.orm as so\n"
+            "db = SQLAlchemy()\n"
+            "followers = sa.Table('followers', db.metadata)\n"
+            "class BlogUser(db.Model):\n"
+            "    id = db.Column(db.Integer, primary_key=True)\n"
+            "    name = db.Column(db.String)\n"
+            "    followers: so.WriteOnlyMapped['BlogUser'] = so.relationship(secondary=followers)\n"
+            "    def rename(self, name): self.name = name\n"
+            "    def follow(self, user): self.followers.add(user)\n"
+            "@login.user_loader\n"
+            "def load(id): return db.session.get(BlogUser, id)\n")
+        app = (
+            "from flask import Flask\nfrom flask_login import current_user\nimport sqlalchemy as sa\n"
+            "from models import BlogUser, db\napp = Flask(__name__)\n"
+            "@app.get('/all')\ndef all(): return db.session.scalars(sa.select(BlogUser)).all()\n"
+            "@app.get('/count')\ndef count():\n"
+            "    return db.session.scalar(sa.select(sa.func.count(BlogUser.id)))\n"
+            "@app.post('/new')\ndef new():\n    user = BlogUser()\n    db.session.add(user)\n"
+            "@app.post('/name')\ndef name(): current_user.rename('x')\n"
+            "@app.post('/follow')\ndef follow(): current_user.follow(None)\n"
+            "@app.post('/gone')\ndef gone():\n"
+            "    db.session.execute(sa.delete(BlogUser).where(BlogUser.id == 1))\n")
+        self.assertEqual(found({"models.py": models, "app.py": app}), {
+            "GET /all": {"blog_user": ["read"]},
+            "GET /count": {"blog_user": ["read"]},
+            "POST /new": {"blog_user": ["write"]},
+            "POST /name": {"blog_user": ["write"]},
+            "POST /follow": {"blog_user": ["mention"], "followers": ["write"]},
+            "POST /gone": {"blog_user": ["write"]}})
+
+
+class FastAPI(unittest.TestCase):
+    FILES = {
+        "app/__init__.py": "",
+        "app/main.py": (
+            "from fastapi import FastAPI, APIRouter, Depends\n"
+            "from app import items\nfrom app.config import settings\nfrom app.deps import admin\n"
+            "api = APIRouter()\n"
+            "api.include_router(items.router, prefix='/items')\n"
+            "app = FastAPI()\n"
+            "app.include_router(api, prefix=settings.PREFIX, dependencies=[Depends(admin)])\n"),
+        "app/config.py": "class Settings:\n    PREFIX: str = '/api'\nsettings = Settings()\n",
+        "app/deps.py": (
+            "from typing import Annotated\nfrom fastapi import Depends\nfrom sqlmodel import Session\n"
+            "from app.models import User\n"
+            "def session() -> Session: ...\n"
+            "SessionDep = Annotated[Session, Depends(session)]\n"
+            "def current(db: SessionDep) -> User:\n    return db.get(User, 1)\n"
+            "CurrentUser = Annotated[User, Depends(current)]\n"
+            "def admin(user: CurrentUser): return user\n"),
+        "app/models.py": (
+            "from sqlmodel import SQLModel\n"
+            "class ItemIn(SQLModel):\n    name: str\n"
+            "class Item(SQLModel, table=True):\n    id: int\n"
+            "class User(SQLModel, table=True):\n    id: int\n"),
+        "app/repo.py": (
+            "from sqlmodel import Session, select\nfrom app.models import Item\n"
+            "class ItemRepo:\n"
+            "    def __init__(self, db: Session): self.db = db\n"
+            "    def save(self, item: Item): self.db.add(item)\n"
+            "    def all(self): return self.db.exec(select(Item)).all()\n"),
+        "app/items.py": (
+            "from fastapi import APIRouter, Depends\nfrom app.models import ItemIn, Item\n"
+            "from app.repo import ItemRepo\nfrom app.deps import SessionDep\n"
+            "router = APIRouter()\n"
+            "def repo(db: SessionDep) -> ItemRepo: return ItemRepo(db)\n"
+            "@router.get('')\ndef listed(items: ItemRepo = Depends(repo)):\n    return items.all()\n"
+            "@router.post('/{id}')\ndef put(id: int, body: ItemIn, items: ItemRepo = Depends(repo)):\n"
+            "    items.save(Item.model_validate(body))\n")}
+
+    def test_injected_parts_and_prefixes(self):
+        self.assertEqual(found(self.FILES), {
+            "GET /api/items": {"item": ["read"], "user": ["read"]},
+            "POST /api/items/{id}": {"item": ["write"], "user": ["read"]}})
+
+    def test_newer_syntax_is_read(self):
+        files = self.FILES | {"app/deps.py": self.FILES["app/deps.py"]
+                              + "def f():\n    try: pass\n    except KeyError, ValueError:\n        pass\n"}
+        data = chain.chains_of(files)
+        self.assertEqual(data["unread"], [])
+        data = chain.chains_of(files | {"app/broken.py": "def (:\n"})
+        self.assertEqual(data["unread"], ["app/broken.py"])
+
+
+class Django(unittest.TestCase):
+    FILES = {
+        "site1/__init__.py": "", "site1/settings.py": "ROOT_URLCONF = 'site1.urls'\n",
+        "site1/urls.py": (
+            "from django.urls import include, path\nfrom django.contrib import admin\n"
+            "urlpatterns = [path('admin/', admin.site.urls), path('shop/', include('shop.urls'))]\n"),
+        "shop/__init__.py": "",
+        "shop/urls.py": (
+            "from django.urls import path\nfrom shop import views\n"
+            "urlpatterns = [path('<int:id>/', views.detail), path('all/', views.All.as_view())]\n"
+            "urlpatterns += [path('buy/', views.buy)]\n"),
+        "shop/models.py": (
+            "from django.db import models\n"
+            "class Tag(models.Model):\n    name = models.TextField()\n"
+            "class Good(models.Model):\n    tags = models.ManyToManyField(Tag)\n"
+            "class Order(models.Model):\n    good = models.ForeignKey(Good, models.CASCADE)\n"
+            "    class Meta:\n        db_table = 'orders'\n"),
+        "shop/views.py": (
+            "from django.shortcuts import get_object_or_404\nfrom django.views import View\n"
+            "from django.views.decorators.http import require_POST\n"
+            "from functools import wraps\nfrom shop.models import Good, Order, Tag\n"
+            "def counted(f):\n    @wraps(f)\n    def wrapper(request):\n"
+            "        Tag.objects.create(name='x')\n        return f(request)\n    return wrapper\n"
+            "def detail(request, id):\n"
+            "    good = get_object_or_404(Good, id=id)\n    good.order_set.filter(id=1).delete()\n"
+            "    good.tags.clear()\n"
+            "class All(View):\n    def get(self, request):\n"
+            "        for good in Good.objects.all():\n            good.save()\n"
+            "@require_POST\n@counted\ndef buy(request):\n"
+            "    order, made = Order.objects.get_or_create(id=1)\n    order.save()\n")}
+
+    def test_urls_views_and_models(self):
+        self.assertEqual(found(self.FILES), {
+            "ANY /shop/<int:id>/": {"shop_good": ["read"], "orders": ["write"],
+                                    "shop_good_tags": ["write"], "shop_tag": ["mention"]},
+            "GET /shop/all/": {"shop_good": ["read", "write"]},
+            "POST /shop/buy/": {"orders": ["write"], "shop_tag": ["write"]}})
+
+    def test_regular_expressions_as_paths(self):
+        data = chain.chains_of(self.FILES | {"shop/urls.py": (
+            "from django.urls import re_path\nfrom shop import views\nurlpatterns = [\n"
+            "    re_path(r'^good/(?P<id>[0-9]{1,(3)}|[)x])/v1\\.0/$', views.detail),\n"
+            "    re_path(r'^any/(.*)$', views.buy)]\n")})
+        self.assertEqual([r["url"] for r in data["routes"]],
+                         ["/shop/any/<path:arg>", "/shop/good/<id>/v1.0/"])
+        for asked, handler in (("/shop/good/3/v1.0/", "detail"), ("/shop/any/a/b", "buy")):
+            route, = chain.look_up(data, asked)["routes"]
+            self.assertEqual(data["steps"][route["handler"]]["name"], handler)
+
+    def test_viewsets(self):
+        self.assertEqual(found({
+            "api/__init__.py": "", "api/models.py": "from django.db import models\n"
+            "class Dog(models.Model): pass\n",
+            "api/urls.py": (
+                "from django.urls import include, path\nfrom rest_framework.routers import DefaultRouter\n"
+                "from api.views import Dogs\nrouter = DefaultRouter()\nrouter.register('dogs', Dogs)\n"
+                "urlpatterns = [path('v1/', include(router.urls))]\n"),
+            "api/views.py": (
+                "from rest_framework.viewsets import ViewSet\n"
+                "from rest_framework.decorators import action\nfrom api.models import Dog\n"
+                "class Dogs(ViewSet):\n"
+                "    def list(self, request): return Dog.objects.all()\n"
+                "    def destroy(self, request, pk): Dog.objects.get(pk=pk).delete()\n"
+                "    @action(detail=True, methods=['post'])\n"
+                "    def bark(self, request, pk): pass\n")}),
+            {"GET /v1/dogs/": {"api_dog": ["read"]}, "DELETE /v1/dogs/<pk>/": {"api_dog": ["read", "write"]},
+             "POST /v1/dogs/<pk>/bark/": {}})
+
+
+class Unsure(unittest.TestCase):
+    """What the source does not settle is said, not guessed."""
+
+    def one(self, body: str, more: str = "") -> tuple[dict, dict]:
+        data = chain.chains_of({"app.py": (
+            f"from flask import Flask\napp = Flask(__name__)\n{more}\n"
+            f"@app.get('/')\ndef view(thing, db):\n    {body}\n")})
+        return data, data["steps"][data["routes"][0]["handler"]]
+
+    def test_calls_that_lead_nowhere_known(self):
+        more = "class Repo:\n    def store(self): pass\n    def get(self): pass\n"
+        _, step = self.one("thing.store(); thing.get(); thing.other()", more)
+        self.assertEqual([(u["what"], u["common"]) for u in step["unknown"]],
+                         [("thing.store()", False), ("thing.get()", True)])
+
+    def test_sql_made_at_run_time(self):
+        data, step = self.one("db.execute(f'SELECT * FROM log_{thing}')")
+        self.assertEqual(list(data["tables"]), ["<dynamic>"])
+        self.assertEqual(step["sql"][0]["text"], "SELECT * FROM log_<dynamic>")
+        _, step = self.one("db.execute(thing.sql)")
+        self.assertIn("运行时才知道", step["unknown"][0]["what"])
+
+        data, step = self.one("db.execute('SELECT * FROM a'); db.execute(thing)")
+        self.assertEqual((list(data["tables"]), len(step["unknown"])), (["a"], 1))
+
+    def test_only_passed_on_is_not_certain(self):
+        more = "def job(db): db.execute('DELETE FROM old')\n"
+        data, _ = self.one("thing.later(job)", more)
+        self.assertFalse(chain.tables_of(data, data["routes"][0])["old"]["sure"])
+        self.assertIn("不一定走到", chain.render(data, chain.look_up(data, "/")))
+
+    def test_a_method_only_declared_leads_to_the_subclasses(self):
+        more = ("class Base:\n    def run(self): raise NotImplementedError\n"
+                "class Real(Base):\n    def run(self): self.db.execute('SELECT 1 FROM t')\n"
+                "def made() -> Base: ...\n")
+        data, _ = self.one("made().run()", more)
+        self.assertEqual(chain.tables_of(data, data["routes"][0])["t"]["sure"], False)
+
+    def test_circles_end(self):
+        more = "def a(): return b()\ndef b(): return a()\nq = 'x'\nq = q.strip()\n"
+        data, _ = self.one("a().x; db.execute(q)", more)
+        self.assertIn("a", {s["name"] for s in data["steps"]})
+
+
+class Command(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        Repo(self.root).commit("start", Flask.APP)
+
+    def run_cli(self, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["chain", *args, "--repo", str(self.root)])
+        return code, out.getvalue()
+
+    def test_from_an_endpoint(self):
+        code, out = self.run_cli("POST /blog/3/update")
+        self.assertEqual(code, 0)
+        self.assertIn("get_post  app/blog.py:7（第 11 行调用）", out)
+        self.assertIn("SQL 第 12 行：UPDATE post SET title = ?", out)
+        self.assertIn("涉及的表：post（读、写），user（读）", out)
+        self.assertNotIn("GET", out)
+
+    def test_from_a_table_or_a_function(self):
+        self.assertIn("用到它的接口：2 个", self.run_cli("user")[1])
+        self.assertIn("用到它的接口：3 个", self.run_cli("app/db.py:get_db")[1])
+        self.assertEqual(self.run_cli("nothing")[0], 2)
+
+    def test_all_and_json(self):
+        self.assertIn("3 个接口，其中 3 个查到了数据表", self.run_cli()[1])
+        answer = json.loads(self.run_cli("post", "--json")[1])
+        self.assertEqual([r["how"] for r in answer["found"][0]["routes"]],
+                         [["read"], ["read", "write"], ["read", "write"]])
+
+    def test_the_page_holds_the_data_safely(self):
+        Repo(self.root).commit("more", {"app/blog.py": Flask.APP["app/blog.py"]
+                                        + "# </script><b>\ndef end(): '</script>'\n"
+                                        + "@bp.get('/e')\ndef e(): end()\n"})
+        page = self.root / "chain.html"
+        self.assertEqual(self.run_cli("--out", str(page))[0], 0)
+        html = page.read_text(encoding="utf-8")
+        data = re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S)[1]
+        self.assertEqual(len(json.loads(data)["routes"]), 4)
+        self.assertEqual(html.count("</script>"), 2)
+        self.assertNotRegex(html, r"(?:src|href)=\"https?:")
+
+
+if __name__ == "__main__":
+    unittest.main()

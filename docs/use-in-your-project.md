@@ -56,6 +56,8 @@ reqkb impact PRD-31                # 需求：要解决什么，改了哪些代�
 用别的写法就加 `--id`，例如 `--id 'JOB-\d+'`。没有需求编号、但每个改动都走 PR 的项目，
 可以用 PR 号代替：`--id '#\d+'`，再查 `reqkb impact '#54'`。
 
+Python 网站还可以查一个接口经过哪些函数、读写哪些表，见[接口调用链](chain.md)。
+
 想马上看网页，运行 `reqkb trace --out map.html`，用浏览器打开 `map.html`。别把它提交进仓库。
 
 想让 AI 改代码前自己查，在项目的 `CLAUDE.md` 或 `AGENTS.md` 里加一段：

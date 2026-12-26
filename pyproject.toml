@@ -21,7 +21,7 @@ reqkb = "reqkb.cli:main"
 packages = ["reqkb"]
 
 [tool.setuptools.package-data]
-reqkb = ["trace.html"]
+reqkb = ["chain.html", "trace.html"]
 
 [tool.setuptools.dynamic]
 version = {attr = "reqkb.__version__"}

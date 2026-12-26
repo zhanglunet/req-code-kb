@@ -61,6 +61,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -q "$GITHUB_WORKSPACE"
           cd "$RUNNER_TEMP"
           venv/bin/reqkb impact reqkb/trace.py --repo "$GITHUB_WORKSPACE" --id '#\d+'
+          venv/bin/reqkb chain --repo "$GITHUB_WORKSPACE" --out chain.html
       - uses: ./
         with:
           id: '#\d+'
