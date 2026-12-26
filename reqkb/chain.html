@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>接口调用链</title>
+<title>调用链</title>
 <style>
 :root { color-scheme: light dark;
   --bg: #f8fafc; --card: #fff; --ink: #0f172a; --muted: #5b6b80; --line: #e2e8f0;
@@ -25,7 +25,7 @@ main > * { overflow: auto; min-width: 0; }
 #side { border-right: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; overflow: hidden; }
 #code { border-left: 1px solid var(--line); background: var(--card); }
 .tools { padding: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
-#q { font: inherit; color: inherit; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; }
+#q, #kind { font: inherit; color: inherit; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; }
 .tabs { display: flex; gap: 6px; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 .tabs button { flex: 1; text-align: center; padding: 4px; border-radius: 8px; border: 1px solid var(--line); }
@@ -66,12 +66,13 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
-<header><h1>接口调用链</h1><p id="about"></p><p id="beside"></p></header>
+<header><h1>调用链</h1><p id="about"></p><p id="beside"></p></header>
 <main>
-  <section id="side" aria-label="接口和数据表">
+  <section id="side" aria-label="起点和数据表">
     <div class="tools">
-      <input id="q" type="search" placeholder="搜接口、表名、函数名或需求" aria-label="搜索">
+      <input id="q" type="search" placeholder="搜接口、任务、命令、表名、函数名或需求" aria-label="搜索">
       <div class="tabs"><button id="t-routes" type="button">接口</button><button id="t-tables" type="button">数据表</button></div>
+      <select id="kind" aria-label="起点类型" hidden></select>
     </div>
     <div id="list"></div>
   </section>
@@ -84,8 +85,11 @@ a { color: var(--accent); }
 const D = JSON.parse(document.getElementById("data").textContent);
 const $ = id => document.getElementById(id);
 const HOW = {read: "读", write: "写", schema: "改结构", mention: "提到"};
-const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现"};
-const SURE = new Set(["call", "depends", "decorator"]);
+const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", group: "命令组，先执行"};
+const KINDS = {http: "接口", schedule: "定时任务", task: "后台任务", message: "消息消费", command: "命令"};
+const kinds = Object.keys(KINDS).filter(k => D.routes.some(r => r.kind === k));
+const NOUN = kinds.every(k => k === "http") ? "接口" : "起点";
+const SURE = new Set(["call", "depends", "decorator", "async", "group"]);
 
 // Text goes in as text: names and SQL are written by others.
 function el(tag, props, ...kids) {
@@ -122,7 +126,7 @@ function reqBlock(entries, changed, passed) {
 const reqWords = entries => (entries || []).map(r => ["name", "title", "goal"].map(k => D.requirements[r.key][k] || "").join(" "));
 const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
 const starts = r => [...(r.handler == null ? [] : [{to: r.handler, line: r.line, path: r.path, way: "call"}]),
-  ...r.around.map(a => ({...a, way: "depends"}))];
+  ...r.around.map(a => ({way: "depends", ...a}))];
 
 // Every step an endpoint may run, and whether that is certain.
 function reach(route) {
@@ -154,23 +158,25 @@ const leads = new Set(D.steps.flatMap((s, i) => s.tables.length || s.unknown.som
 const hows = e => ["read", "write", "schema"].filter(h => e.how.has(h)).concat(e.how.size === 1 && e.how.has("mention") ? ["mention"] : []);
 const tableTags = (name, e) => hows(e).map(h => el("span", {class: `tag ${h}${e.sure ? "" : " maybe"}`, title: e.sure ? null : "不一定走到"}, `${HOW[h]} ${name}`));
 
-let tab = "routes", current = null;
+let tab = "routes", current = null, kind = "";
 function drawList() {
   const words = $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = text => words.every(w => text.toLowerCase().includes(w));
   $("t-routes").setAttribute("aria-pressed", tab === "routes"); $("t-tables").setAttribute("aria-pressed", tab === "tables");
+  $("kind").hidden = tab !== "routes" || kinds.length < 2;
   let items;
   if (tab === "routes") {
-    items = D.routes.map((r, i) => [r, i]).filter(([r, i]) => has([r.method, r.url, r.path, ...tables[i].keys(), ...reqWords(r.requirements),
+    items = D.routes.map((r, i) => [r, i]).filter(([r, i]) => (!kind || r.kind === kind) && has([r.method, KINDS[r.kind], r.url, r.trigger, r.path, ...tables[i].keys(), ...reqWords(r.requirements),
       ...(words.length ? [...reached[i].keys()].map(s => D.steps[s].name) : [])].join(" ")))
       .map(([r, i]) => el("button", {"aria-current": current === "r" + i, click: () => go("r" + i)},
         el("span", {class: "verb"}, r.method), " ", urlText(r.url),
+        r.trigger ? el("div", null, el("small", null, r.trigger)) : "",
         el("div", null, el("small", null, tables[i].size ? "表：" + [...tables[i].keys()].join("、") : "没有查到表"))));
   } else {
     items = Object.entries(D.tables).filter(([name, t]) => has([name, t.model, ...reqWords(t.requirements)].join(" "))).map(([name, t]) => {
       const n = tables.filter(m => m.has(name)).length;
       return el("button", {"aria-current": current === "t" + name, click: () => go("t" + name)}, name,
-        el("div", null, el("small", null, `${t.model ? "模型 " + t.model + " · " : ""}${n} 个接口用到`)));
+        el("div", null, el("small", null, `${t.model ? "模型 " + t.model + " · " : ""}${n} 个${NOUN}用到`)));
     });
   }
   $("list").replaceChildren(...(items.length ? items : [el("p", {class: "empty"}, "没有符合的结果")]));
@@ -232,9 +238,10 @@ function drawRoute(i) {
   const r = D.routes[i], tags = [...tables[i]].flatMap(([name, e]) => tableTags(name, e)), seen = new Set();
   $("chain").replaceChildren(el("h2", null, el("span", {class: "verb"}, r.method), " ", urlText(r.url)),
     el("small", null, r.framework, "，声明在 ", place(r.path, r.line)),
+    r.trigger ? el("p", null, r.kind === "schedule" ? "运行时间：" : "来自：", el("code", null, r.trigger)) : "",
     ...r.unknown.map(text => el("p", {class: "note"}, text)),
     el("h3", null, "涉及的表"), el("div", null, tags.length ? tags : el("span", {class: "muted"}, "没有查到")),
-    ...reqBlock(r.requirements, "改过这个接口", "没改过接口本身，只改过它会走到的函数"),
+    ...reqBlock(r.requirements, `改过这个${KINDS[r.kind]}`, `没改过${KINDS[r.kind]}本身，只改过它会走到的函数`),
     el("h3", null, "点函数看代码，点箭头展开"),
     el("ul", {class: "tree"}, starts(r).map(s => treeNode(s, [], 0, seen))));
   const first = $("chain").querySelector(".name");
@@ -249,17 +256,17 @@ function drawTable(name) {
     el("small", null, t.model ? `模型 ${t.model}` : "只在 SQL 里出现，没有找到模型", t.path ? ["，定义在 ", place(t.path, t.line)] : "",
       t.derived ? "，表名按框架的规则推出" : ""),
     ...reqBlock(t.requirements, "改过读写它的代码，或它的模型", "没改过这些代码，只是改过的函数会走到它"),
-    el("h3", null, `用到它的接口：${rows.length} 个`),
+    el("h3", null, `用到它的${NOUN}：${rows.length} 个`),
     el("ul", {class: "tree"}, rows.map(([r, i]) => el("li", {class: "step"},
       el("button", {class: "name", click: () => go("r" + i)}, el("span", {class: "verb"}, r.method), " ", urlText(r.url)), el("div", null, tableTags("", tables[i].get(name)))))));
   $("code").replaceChildren();
 }
 function drawEmpty() {
   const notes = [];
-  if (D.unclear.length) notes.push(`有 ${D.unclear.length} 处接口声明看不懂，没有收录：${D.unclear.map(p => p.join(":")).join("、")}`);
+  if (D.unclear.length) notes.push(`有 ${D.unclear.length} 处声明看不懂，没有收录：${D.unclear.map(p => p.join(":")).join("、")}`);
   if (D.unread.length) notes.push(`有 ${D.unread.length} 个 Python 文件读不了：${D.unread.join("、")}`);
-  $("chain").replaceChildren(el("h2", null, D.routes.length ? "在左边选一个接口或一张表" : "没有找到接口"),
-    el("p", {class: "muted"}, D.routes.length ? "可以从接口往下看到函数、SQL 和表，也可以从表反查接口。" : "目前只认 Flask、FastAPI 和 Django 的接口。"),
+  $("chain").replaceChildren(el("h2", null, D.routes.length ? `在左边选一个${NOUN}或一张表` : "没有找到接口、任务或命令"),
+    el("p", {class: "muted"}, D.routes.length ? `可以从${NOUN}往下看到函数、SQL 和表，也可以从表反查${NOUN}。` : "目前只认 Flask、FastAPI 和 Django 的接口，以及常见库的定时任务、后台任务、消息消费和命令。"),
     ...notes.map(text => el("p", {class: "note"}, text)));
   $("code").replaceChildren();
 }
@@ -277,10 +284,13 @@ function draw() {
   $("chain").scrollTop = 0;
   drawList();
 }
-$("about").textContent = `${D.routes.length} 个接口，${D.steps.length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
+$("about").textContent = `${kinds.map(k => `${D.routes.filter(r => r.kind === k).length} 个${KINDS[k]}`).join("、") || "0 个接口"}，${D.steps.length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
   + "。只看源码推出，没有运行程序；虚线框表示不一定走到。";
 if (D.trace_page) $("beside").append(el("a", {href: D.trace_page}, Object.keys(D.capabilities || {}).length ? "看需求图谱" : "看每条需求改了哪些代码"));
 $("q").addEventListener("input", drawList);
+$("t-routes").textContent = NOUN;
+$("kind").append(el("option", {value: ""}, "全部类型"), ...kinds.map(k => el("option", {value: k}, KINDS[k])));
+$("kind").addEventListener("change", () => { kind = $("kind").value; drawList(); });
 $("t-routes").addEventListener("click", () => { tab = "routes"; drawList(); });
 $("t-tables").addEventListener("click", () => { tab = "tables"; drawList(); });
 addEventListener("hashchange", draw);

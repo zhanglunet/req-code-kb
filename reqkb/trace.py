@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import affected
 from .atoms import IMPLEMENTATION, TEST, Snapshot, SnapshotError, _git
 from .chain import build_chains
+from .entries import COMMAND, HTTP, KINDS, MESSAGE
 
 DEFAULT_PATTERN = r"(?<![A-Za-z])(?:PRD|REQ)[-_ ]?\d+"
 _TEMPLATE = os.path.join(os.path.dirname(__file__), "trace.html")
@@ -329,9 +330,15 @@ def mark_chains(repo: str, chains: dict, pattern: str) -> dict:
 def _served(snapshot: Snapshot, chains: dict, files: dict[str, dict],
             entries: list[str]) -> dict[str, str]:
     """Files of a website that no import leads to, with what loads them."""
-    if not chains["routes"]:
+    if all(route["kind"] in (COMMAND, MESSAGE) and route["framework"] != "Django"
+           for route in chains["routes"]):
         return {}
-    found = {route["path"]: "网站接口" for route in chains["routes"] if route["path"] in files}
+    found = {route["path"]: "网站接口" for route in chains["routes"]
+             if route["kind"] == HTTP and route["path"] in files}
+    for route in chains["routes"]:  # a worker loads the files of its tasks
+        if route["framework"] in ("Celery", "Dramatiq", "RQ") and route["handler"] is not None \
+                and (path := chains["steps"][route["handler"]]["path"]) in files:
+            found.setdefault(path, KINDS[route["kind"]])
     modules = {path.removesuffix(".py").replace("/", "."): path for path, file in files.items()
                if file["now"] and file["kind"] == "code" and path.endswith(".py")}
     if any(route["framework"] == "Django" for route in chains["routes"]):

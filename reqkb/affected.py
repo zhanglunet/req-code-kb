@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, certain, reach, tables_of
+from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, certain, noun, reach, tables_of
 
 Wrote = dict[str, dict[int, str]]  # path -> line -> requirement that last wrote it
 
@@ -109,7 +109,8 @@ class Affected:
                         using[access["table"]] |= sure
             if via or using or number in declared:
                 found.append({
-                    "route": number, **{k: route[k] for k in ("method", "url", "path", "line")},
+                    "route": number,
+                    **{k: route[k] for k in ("method", "url", "kind", "path", "line")},
                     "changed": number in declared or bool(self._own(route) & steps),
                     "sure": number in declared or any(reached[at][1] for at in via)
                             or any(using.values()),
@@ -167,7 +168,7 @@ class Affected:
             uses = [(access["how"], sure) for at, (_, sure) in reached.items()
                     for access in self.steps[at]["tables"] if access["table"] == name]
             if uses:
-                users.append({**{k: route[k] for k in ("method", "url", "path", "line")},
+                users.append({**{k: route[k] for k in ("method", "url", "kind", "path", "line")},
                               "how": in_order({how for how, _ in uses}),
                               "sure": any(sure for _, sure in uses)})
         return {"name": name, **{k: table[k] for k in ("model", "path", "line", "requirements")},
@@ -198,6 +199,7 @@ def for_page(data: dict) -> dict:
                            for name, table in sorted(tables_of(data, route).items())}}
 
     return {
+        "noun": noun(data),
         "routes": [endpoint(route) for route in data["routes"]],
         "requirements": {key: view.requirement(key) for key in data["requirements"]},
         "files": {path: [{k: entry[k] for k in ("route", "sure", "via", "tables")}

@@ -49,6 +49,7 @@ from .render import (
 )
 from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
+from .entries import KINDS
 from .trace import DEFAULT_PATTERN, is_shallow, mark_chains, render_html, trace
 from .treesitter import EXTENSIONS, OptionalLanguageError
 from .verify import VERDICTS, Reviews, record
@@ -538,7 +539,7 @@ def cmd_trace(args) -> int:
     print(f"已写入：{args.out}（用浏览器打开）")
     if args.chain:
         print(f"已写入：{args.chain}（两个网页放在一起，可以互相跳转）" if beside
-              else "没有找到接口，不写调用链网页。目前只认 Flask、FastAPI 和 Django 的接口。")
+              else "没有找到接口、任务或命令，不写调用链网页。")
     return 0
 
 
@@ -578,6 +579,9 @@ def cmd_chain(args) -> int:
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
             fh.write(chain.render_html(data))
+    summary = chain.summary(data)
+    if args.kind:  # the page has a choice of its own
+        data = data | {"routes": [r for r in data["routes"] if r["kind"] == args.kind]}
     if args.q:
         answer = chain.look_up(data, args.q)
         if args.json:
@@ -587,7 +591,7 @@ def cmd_chain(args) -> int:
     elif args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
-        print(chain.summary(data), end="")
+        print(summary, end="")
         if data["routes"] and not shallow:
             print(f"标出了 {len(data['requirements'])} 条相关需求。" if data.get("requirements") else
                   "这些代码对不上需求编号。编号的写法可以用 --id 指定。")
@@ -775,7 +779,7 @@ def main(argv=None) -> int:
     p_trace = sub.add_parser("trace", help="web page: code changed for each requirement")
     p_trace.add_argument("--out", default="trace.html", help="写到哪个网页文件")
     p_trace.add_argument("--chain", default="",
-                         help="另外写一个接口调用链的网页，和上面的网页互相跳转")
+                         help="另外写一个调用链的网页，和上面的网页互相跳转")
     p_trace.set_defaults(func=cmd_trace)
 
     p_impact = sub.add_parser("impact", help="requirements and users of a file or function")
@@ -784,15 +788,18 @@ def main(argv=None) -> int:
     p_impact.set_defaults(func=cmd_impact)
 
     p_chain = sub.add_parser(
-        "chain", help="from an HTTP endpoint to its functions, SQL and tables")
+        "chain", help="from an endpoint, a task or a command to its functions, SQL and tables")
     p_chain.add_argument("q", nargs="?", default="",
-                         help="接口（/posts 或 \"POST /posts\"）、表名或函数名；不写就列出全部接口")
+                         help="接口（/posts 或 \"POST /posts\"）、任务名、命令名、表名或函数名；"
+                              "不写就全部列出")
     p_chain.add_argument("--repo", default=".", help="本地路径或 URL，默认当前目录")
     p_chain.add_argument("--commit", default="HEAD")
     p_chain.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
     p_chain.add_argument("--id", default="",
                          help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
     p_chain.add_argument("--out", default="", help="写成一个可点开的网页")
+    p_chain.add_argument("--kind", choices=list(KINDS), default="",
+                         help="只看一类起点：" + "，".join(f"{k} {v}" for k, v in KINDS.items()))
     p_chain.add_argument("--json", action="store_true", help="输出 JSON")
     p_chain.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
     p_chain.set_defaults(func=cmd_chain)

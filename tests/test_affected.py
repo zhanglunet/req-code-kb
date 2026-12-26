@@ -100,7 +100,7 @@ class Affected(unittest.TestCase):
         self.assertEqual(found("PRD-11"), ({}, {}))
         text = self.run_cli("impact", "PRD-1")[1]
         self.assertIn("没改过接口本身，但改过的函数会被这些接口走到：1 个\n  GET /posts（经过 load）", text)
-        self.assertIn("没有查到它涉及的接口和表", self.run_cli("impact", "PRD-11")[1])
+        self.assertIn("没有查到它涉及的接口、任务、命令和表", self.run_cli("impact", "PRD-11")[1])
 
     def test_a_table(self):
         answer = self.ask("post")
