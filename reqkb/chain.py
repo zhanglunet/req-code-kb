@@ -293,10 +293,10 @@ class _Reader:
                 for other in self._overrides(key):
                     self._lead(step, other, line, OVERRIDE)
         method = isinstance(node.func, ast.Attribute)
-        before, uses = len(step.accesses), self.uses
+        uses = self.uses
         self._orm(node, name, values, path, step)
         if name in _SQL_CALLS and not any(project.is_function(v) for v in values):
-            self._sql(node, name, line, path, step, before)
+            self._sql(node, name, line, path, step)
         elif method and name in project.callable_names and all(
                 # Something another package made, which may hand back
                 # what the project gave it: auth.current_user().revoke()
@@ -426,8 +426,7 @@ class _Reader:
         return key[0] not in self.project.files or any(
             base.startswith("django.") for base in self.project.bases(key)[1])
 
-    def _sql(self, node: ast.Call, name: str, line: int, path: str, step: Step,
-             before: int) -> None:
+    def _sql(self, node: ast.Call, name: str, line: int, path: str, step: Step) -> None:
         given = node.args[0] if node.args else next(
             (k.value for k in node.keywords if k.arg in ("sql", "query", "statement")), None)
         texts = self.project.texts(given, path) or []
@@ -441,7 +440,7 @@ class _Reader:
         if not found and name.startswith("execute") and given is not None:
             # A query built from models has said its tables already.
             values = self.project.eval(given, path)
-            if not values and not step.accesses[:before] and not (
+            if not values and not (
                     texts and not any(HOLE in t for t in texts)):
                 step.unknown.append((line, f"{ast.unparse(node.func)[:60]}(…) 的 SQL 要运行时才知道", False))
 

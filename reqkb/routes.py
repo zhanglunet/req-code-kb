@@ -9,6 +9,7 @@ nowhere the code shows is kept and marked.
 from __future__ import annotations
 
 import ast
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
@@ -111,7 +112,7 @@ class _Finder:
     # --- Flask and FastAPI ----------------------------------------------
 
     def web(self, file: SourceFile) -> None:
-        if not file.names.modules or not self._about(file):
+        if not self._about(file):
             return
         path = file.path
         for _, node, _ in file.definitions:
@@ -339,7 +340,7 @@ class _Finder:
                 continue
             own = self.text(self.argument(item, 0, "route"), path) or ""
             if tail(item.func) != "path":
-                own = own.removeprefix("^")
+                own = _plain_path(own)
             view = self.argument(item, 1, "view")
             whole = prefix + own
             if view is None:
@@ -423,6 +424,38 @@ class _Finder:
                     or self.project.node(key).name
                 for method in self.methods(self.keyword(decorator, "methods")) or ["GET"]:
                     self._django(method, f"{base}{'<pk>/' if one else ''}{url}/", key, path, call)
+
+
+def _plain_path(pattern: str) -> str:
+    """A regular expression of ``re_path`` written as ``path`` would:
+    ``^users/(?P<id>[0-9]+)/$`` is ``users/<id>/``."""
+    out, at = "", 0
+    pattern = pattern.removeprefix("^").removesuffix("$")
+    while at < len(pattern):
+        if pattern[at] == "\\" and at + 1 < len(pattern):
+            out += pattern[at + 1] if not pattern[at + 1].isalnum() else pattern[at:at + 2]
+            at += 2
+        elif pattern[at] == "(":
+            start, depth, in_set = at, 0, False
+            while at < len(pattern):
+                if pattern[at] == "\\":
+                    at += 1
+                elif in_set or pattern[at] == "[":
+                    in_set = pattern[at] != "]"
+                elif pattern[at] in "()":
+                    depth += 1 if pattern[at] == "(" else -1
+                at += 1
+                if not depth:
+                    break
+            group = pattern[start:at]
+            named = re.match(r"\(\?P<(\w+)>", group)
+            # May the value hold a slash?
+            kind = "path:" if re.search(r"(?<!\\)\.[*+]", group) else ""
+            out += f"<{kind}{named[1] if named else 'arg'}>"
+        else:
+            out += pattern[at]
+            at += 1
+    return out
 
 
 def find_routes(project: Project, is_test: Callable[[str], bool],

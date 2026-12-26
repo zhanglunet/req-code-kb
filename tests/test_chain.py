@@ -100,6 +100,11 @@ class Flask(unittest.TestCase):
         self.assertEqual(called, {"get_post": 11, "get_db": 12})
         self.assertEqual(step["sql"], [{"line": 12, "text": "UPDATE post SET title = ?"}])
 
+    def test_a_file_with_only_relative_imports(self):
+        self.assertEqual(found({
+            "app/__init__.py": "from flask import Flask\napp = Flask(__name__)\n",
+            "app/views.py": "from . import app\n@app.get('/x')\ndef x(): pass\n"}), {"GET /x": {}})
+
     def test_a_blueprint_mounted_nowhere_is_kept_and_marked(self):
         data = chain.chains_of({"app/__init__.py": "", "app/blog.py": (
             "from flask import Blueprint\nbp = Blueprint('b', __name__, url_prefix='/b')\n"
@@ -250,6 +255,17 @@ class Django(unittest.TestCase):
             "GET /shop/all/": {"shop_good": ["read", "write"]},
             "POST /shop/buy/": {"orders": ["write"], "shop_tag": ["write"]}})
 
+    def test_regular_expressions_as_paths(self):
+        data = chain.chains_of(self.FILES | {"shop/urls.py": (
+            "from django.urls import re_path\nfrom shop import views\nurlpatterns = [\n"
+            "    re_path(r'^good/(?P<id>[0-9]{1,(3)}|[)x])/v1\\.0/$', views.detail),\n"
+            "    re_path(r'^any/(.*)$', views.buy)]\n")})
+        self.assertEqual([r["url"] for r in data["routes"]],
+                         ["/shop/any/<path:arg>", "/shop/good/<id>/v1.0/"])
+        for asked, handler in (("/shop/good/3/v1.0/", "detail"), ("/shop/any/a/b", "buy")):
+            route, = chain.look_up(data, asked)["routes"]
+            self.assertEqual(data["steps"][route["handler"]]["name"], handler)
+
     def test_viewsets(self):
         self.assertEqual(found({
             "api/__init__.py": "", "api/models.py": "from django.db import models\n"
@@ -291,6 +307,9 @@ class Unsure(unittest.TestCase):
         self.assertEqual(step["sql"][0]["text"], "SELECT * FROM log_<dynamic>")
         _, step = self.one("db.execute(thing.sql)")
         self.assertIn("运行时才知道", step["unknown"][0]["what"])
+
+        data, step = self.one("db.execute('SELECT * FROM a'); db.execute(thing)")
+        self.assertEqual((list(data["tables"]), len(step["unknown"])), (["a"], 1))
 
     def test_only_passed_on_is_not_certain(self):
         more = "def job(db): db.execute('DELETE FROM old')\n"
