@@ -101,6 +101,12 @@ class Branches(unittest.TestCase):
         # Nothing is known of a class from elsewhere.
         self.assertEqual(self.sure(save, *calls), [True] * 4)
 
+    def test_a_dataclass_hands_on_only_some_arguments(self):
+        box = ("from dataclasses import InitVar, dataclass\n@dataclass\nclass Box:\n"
+               "    name: str\n    notify: InitVar[bool] = False\n"
+               "    def __post_init__(self, notify):\n        if notify:\n            log()\n")
+        self.assertEqual(self.sure(box, "Box('', True)"), [True])
+
     def test_being_the_same_object_is_more_than_being_equal(self):
         self.assertEqual(self.sure(
             "def save(flag):\n    if flag is True:\n        return\n    log()\n",

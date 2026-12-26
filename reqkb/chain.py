@@ -358,6 +358,8 @@ class _Reader:
 
     def _skips(self, call: ast.Call, value: Value, key: Key, path: str) -> frozenset[int]:
         _, function, in_class = self.project.files[key[0]].definitions[key[1]]
+        if function.name == "__post_init__":
+            return frozenset()  # a dataclass hands on only its InitVar fields
         kinds = {tail(d) for d in function.decorator_list}
         bound = in_class and "staticmethod" not in kinds
         if bound and "classmethod" not in kinds and self.project.is_function(value):
