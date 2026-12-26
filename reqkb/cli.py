@@ -489,9 +489,11 @@ def _trace(args, *, cached: bool = False) -> dict:
             print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
                   file=sys.stderr)
         elif cached:
-            with open(saved + ".tmp", "w", encoding="utf-8") as fh:
+            # Its own name for each writer: two questions can come at once.
+            handle, part = tempfile.mkstemp(dir=os.path.dirname(saved) or ".", suffix=".tmp")
+            with open(handle, "w", encoding="utf-8") as fh:
                 json.dump({"from": made_from, "trace": data}, fh, ensure_ascii=False)
-            os.replace(saved + ".tmp", saved)
+            os.replace(part, saved)
         return data
     finally:
         if tmp:

@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -80,6 +81,24 @@ class Impact(unittest.TestCase):
         self.assertEqual(answer["related"],
                          [{"from": "PRD-32", "to": "PRD-31", "why": "exports first"}])
         self.assertEqual(self.ask("PRD-32")["state"], "off")
+
+    def test_code_outside_the_program(self):
+        self.repo.commit("PRD-33 tool", {"lib/unused.py": "def useful():\n    return 1\n"})
+        self.repo.commit("PRD-34 words", {"docs/34.md": "# PRD-34\n"})
+        self.use_map()
+        for query, state in {"lib/unused.py": "apart", "useful": "apart", "PRD-33": "apart",
+                             "PRD-34": "nil", "docs/34.md": None, "test_plan": None}.items():
+            with self.subTest(query):
+                self.assertEqual(self.ask(query)["state"], state)
+
+    def test_questions_at_the_same_time(self):
+        script = [sys.executable, "-m", "reqkb", "impact", "save", "--repo", str(self.root)]
+        where = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        running = [subprocess.Popen(script, cwd=where, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE) for _ in range(4)]
+        for process in running:
+            self.assertEqual((process.communicate()[1], process.returncode), (b"", 0))
+        self.assertEqual(list((self.root / ".reqkb").glob("*.tmp")), [])
 
     def test_an_unclear_question(self):
         self.repo.commit("again", {"app/other.py": "def save():\n    return 2\n"})

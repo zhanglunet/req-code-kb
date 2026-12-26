@@ -7,7 +7,7 @@ from .atoms import SnapshotError
 from .trace import key_of
 
 STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好了，但程序没用到",
-          "nil": "不含程序代码"}
+          "apart": "代码在程序包外面，不知道怎么运行", "nil": "不含程序代码"}
 LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。"
 _MOST = 20  # shown per list
 
@@ -63,10 +63,12 @@ class _View:
         """How the program gets to any of these; None if not known."""
         if not self.outline:
             return None
-        found = [self.files[p] for p in paths if self.files[p]["program"]
-                 and self.files[p]["kind"] == "code"]
-        return "on" if any(f["way"] for f in found) else "alone" if any(
-            f["alone"] for f in found) else "off" if found else "nil"
+        code = [f for p in paths if (f := self.files[p])["now"] and f["read"]
+                and f["kind"] == "code"]
+        for state, holds in (("on", "way"), ("alone", "alone"), ("off", "program")):
+            if any(f[holds] for f in code):
+                return state
+        return "apart" if code else "nil"
 
     def users(self, uses: list[tuple[dict, str]]) -> dict[str, list[dict]]:
         """Users with what they use, one entry for each file they are in."""
@@ -88,7 +90,8 @@ class _View:
         uses = [(u, d["name"]) for d in file["defs"] for u in d["users"]]
         return self._answer(
             "file", path=path, exists=file["now"], about=file["about"],
-            state=self.state([path]), requirements=[self.brief(k) for k in self.keys(path)],
+            state=self.state([path]) if file["kind"] == "code" and file["read"] else None,
+            requirements=[self.brief(k) for k in self.keys(path)],
             unnamed_commits=sum(not c["req"] for c in self.changed.get(path, [])),
             analysed=file["read"],
             used_by=self.users(uses + [(u, "") for u in file["importers"]]))
@@ -100,7 +103,8 @@ class _View:
         inside = sorted({n for line in found["inside"] for n in lines
                          if lines[n]["line"] <= line <= lines[n]["end"] and n != name})
         return self._answer(
-            "definition", path=path, name=name, line=found["line"], state=self.state([path]),
+            "definition", path=path, name=name, line=found["line"],
+            state=self.state([path]) if file["kind"] == "code" else None,
             requirements=[self.brief(k) for k in found["reqs"]], same_file=inside,
             used_by=self.users([(u, name) for u in found["users"]]))
 
