@@ -28,9 +28,14 @@ _WRITTEN = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs"
 _BUILT = {"dist", "lib", "build", "out", "output", "es", "esm", "cjs"}
 _ONE_OF = {"find", "findLast", "at", "pop", "shift", "get"}
 _SOME_OF = {"filter", "slice", "concat", "reverse", "sort", "toSorted", "values", "splice"}
+# What gives back the function it is given, more or less.
+_SAME_FUNCTION = {"useCallback", "useEvent", "useEffectEvent", "useMemoizedFn", "useEventCallback", "debounce",
+                  "throttle", "useDebouncedCallback", "useThrottleFn", "useDebounceFn", "memo", "forwardRef",
+                  "observer"}
 # Methods of a list that call what they are given with its elements.
 EACH = {"map", "forEach", "some", "every", "filter", "find", "findIndex", "findLast", "flatMap"}
-CONFIG_RE = re.compile(r"(?:^|/)(?:package|[tj]sconfig[\w.-]*|vercel)\.json$|(?:^|/)wrangler\.[\w.]+$|\.prisma$")
+CONFIG_RE = re.compile(r"(?:^|/)(?:package|[tj]sconfig[\w.-]*|vercel)\.json$|(?:^|/)wrangler\.[\w.]+$|"
+                       r"\.prisma$|\.html?$")
 _JSONC_RE = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/|,(?=\s*(?:/\*.*?\*/\s*|//[^\n]*\n\s*)*[}\]])',
                        re.S)
 
@@ -438,6 +443,9 @@ class TsProject:
             for base in self.definition((path, node[1])).get("bases", ()):
                 for value in self.eval(path, base):
                     yield value._replace(kind="inst") if value.kind == "def" else value
+        elif kind == "...":
+            for value in self.eval(path, node[1]):
+                yield from self.element(value, None)
         elif kind == "of":
             for value in self.eval(path, node[1]):
                 if value.kind == "def":
@@ -473,6 +481,8 @@ class TsProject:
                 last = value.name.rpartition(".")[2]
                 if value.name in (":Object.freeze", ":Object.assign", ":structuredClone") and node[2]:
                     yield from self.eval(path, node[2][0])
+                elif last in _SAME_FUNCTION and node[2]:
+                    yield from self.eval(path, node[2][0])
                 elif last == "inject" and node[2] and (made := [
                         v for v in self.eval(path, node[2][0]) if v.kind == "def"]):
                     yield from (v._replace(kind="inst") for v in made)
@@ -484,6 +494,9 @@ class TsProject:
                     yield from self.element(whole, None)
                 elif value.name in _SOME_OF:
                     yield whole
+                elif value.name == "flatMap" and node[2]:
+                    for each in self.eval(path, node[2][0]):
+                        yield from self.returned(each)
             else:
                 yield from self.returned(value)
 
@@ -539,6 +552,9 @@ class TsProject:
             return [at] if target and (at := self.exported(target, node[2])) else None
         if kind in ("?", "||"):
             return [(path, part) for part in (node[1] if kind == "?" else node[1:])]
+        if kind == "...":
+            return [(at, part) for at, n in self.origins(path, node[1], given)
+                    if (listed := self.node(at, n))[0] == "a" for part in listed[1]] or None
         if kind not in (".", "x"):
             return None
         name = node[2]

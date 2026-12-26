@@ -20,9 +20,10 @@ from typing import NamedTuple
 
 from .atoms import Snapshot, SnapshotError
 from .branches import skipped
-from .entries import ASYNC, HTTP, KINDS, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
+from .entries import ASYNC, HTTP, KINDS, PAGE, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
     find_entries, task_of
 from .interfaces import DYNAMIC
+from .requests import ENDPOINT, connect
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
 from .values import FRAMEWORK_MODELS, FUNCTIONS, Key, Project, Value, tail
@@ -37,12 +38,14 @@ CALL, DEPENDS, DECORATOR, REFERENCE, OVERRIDE = "call", "depends", "decorator", 
 GROUP = "group"  # of commands
 CANDIDATES = "candidates"  # one of several functions, all of them given
 BEFORE, MIDDLEWARE = "before", "middleware"  # of a request
+EVENT, RENDER, REQUEST = "event", "render", "request"  # in a front end
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
         OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
         PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行",
-        CANDIDATES: "可能是这几个里的一个", BEFORE: "先执行", MIDDLEWARE: "中间件，先执行"}
+        CANDIDATES: "可能是这几个里的一个", BEFORE: "先执行", MIDDLEWARE: "中间件，先执行",
+        EVENT: "操作时执行", RENDER: "页面里的组件", REQUEST: "发请求"}
 UNLIKELY = "按传入的参数走不到这里，不一定执行"
-_SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE}
+_SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
               "read_sql_query", "exec_driver_sql", "mogrify", "iterate", "query", "sql", "SQL"}
@@ -62,7 +65,7 @@ _SESSION_RE = re.compile(r"(?:^|[._])(?:session|sess|db|conn|connection|s)(?:\(\
 _COMMON = {name for kind in (dict, list, set, str, bytes, re.Match, io.TextIOWrapper)
            for name in dir(kind)}
 _SHOWN_SQL = 1500
-KNOWN = ("目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，"
+KNOWN = ("目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，React、Vue 和 Next.js 的页面，"
          "以及常见库的定时任务、后台任务、消息消费和命令（docs/chain.md）。")
 
 
@@ -603,7 +606,7 @@ def build_chains(snapshot: Snapshot) -> dict:
     texts, copies = _texts(snapshot)
     data = chains_of(texts, copies)
     if {*SCRIPTS} & {*snapshot.info["languages"]}:
-        _add_scripts(data, snapshot)
+        connect(data, _add_scripts(data, snapshot), snapshot.lines)
     return data | {
         "not_enabled": _not_enabled(data, snapshot),
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
@@ -618,8 +621,9 @@ def _not_enabled(data: dict, snapshot: Snapshot) -> list[str]:
     return [name for name in SCRIPTS if name in names and (name == "typescript" or not data["routes"])]
 
 
-def _add_scripts(data: dict, snapshot: Snapshot) -> None:
-    """The chains of JavaScript and TypeScript, after those of Python."""
+def _add_scripts(data: dict, snapshot: Snapshot) -> dict[int, list[dict]]:
+    """The chains of JavaScript and TypeScript, after those of Python;
+    gives the requests that steps send."""
     from .tschain import script_chains  # needs the names above
 
     modules, settings = snapshot.scripts()
@@ -643,6 +647,7 @@ def _add_scripts(data: dict, snapshot: Snapshot) -> None:
     data["unclear"] += [list(place) for place in found["unclear"]]
     data["unread"] += sorted(row["path"] for row in rows if row["path"] not in modules
                              and row["reason"] != "duplicate" and row["status"] == "error")
+    return {at + start: requests for at, requests in found["sent"].items()}
 
 
 def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> dict:
@@ -823,7 +828,13 @@ def summary(data: dict) -> str:
     with_tables = sum(1 for route in routes if tables_of(data, route))
     counts = "、".join(f"{kinds[kind]} 个{word}" for kind, word in KINDS.items() if kinds[kind])
     lines = [f"{counts or '0 个接口'}，其中 {with_tables} 个查到了数据表；"
-             f"经过 {len(data['steps'])} 个函数，涉及 {len(data['tables'])} 张表。"]
+             f"经过 {sum(s.get('kind') != ENDPOINT for s in data['steps'])} 个函数，涉及 {len(data['tables'])} 张表。"]
+    if sent := data.get("requests"):
+        if sent["matched"] or sent["unmatched"]:
+            lines.append(f"页面发出的请求：{sent['matched']} 处对上了后端接口，{len(sent['unmatched'])} 处没有对上"
+                         + ("：" if sent["unmatched"] else "。"))
+            lines += [f"  {r['path']}:{r['line']}  {request_text(r)}（{r['why']}）" for r in sent["unmatched"][:20]]
+            lines += [f"  …… 还有 {len(sent['unmatched']) - 20} 处"] if len(sent["unmatched"]) > 20 else []
     if data["unclear"]:
         lines.append(f"有 {len(data['unclear'])} 处声明看不懂，没有收录："
                      + "、".join(f"{path}:{line}" for path, line in data["unclear"][:5])
@@ -840,6 +851,10 @@ def summary(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def request_text(request: dict) -> str:
+    return f"{request['method']} {request['url']}".replace(DYNAMIC, "〈运行时确定〉")
+
+
 def look_up(data: dict, query: str) -> dict:
     """The endpoints, tables or functions a question names."""
     query = query.strip()
@@ -852,10 +867,10 @@ def look_up(data: dict, query: str) -> dict:
 
     named = [r for r in data["routes"] if r["kind"] != HTTP
              and query in (r["url"], f"{r['method']} {r['url']}")]
-    routes = [r for r in data["routes"] if r["url"] == url and fits(r) and r["kind"] == HTTP] \
+    routes = [r for r in data["routes"] if r["url"] == url and fits(r) and r["kind"] in (HTTP, PAGE)] \
         or [r for r in named if query != r["url"] or "/" in url]
     if not routes and url.startswith("/"):
-        web = [r for r in data["routes"] if r["kind"] == HTTP]
+        web = [r for r in data["routes"] if r["kind"] in (HTTP, PAGE)]
         matched = [(literal, r) for r in web if fits(r)
                    and (literal := _matches(r["url"], url)) is not None]
         closest = max((literal for literal, _ in matched), default=0)
@@ -994,12 +1009,14 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     for text in route["unknown"]:
         yield f"  ? {text}"
     leads = _leading(data)
+    neither = "不碰数据表，也不发请求" if data.get("requests") else "不碰数据表"
     shown: set[int] = set()
 
-    def walk(at: int, line: str, way: str, depth: int,
+    def walk(at: int, line: str, way: str, event: str, depth: int,
              without: frozenset[int] | None = frozenset()) -> Iterator[str]:
         step, pad = data["steps"][at], "  " * depth
-        note = f"  [{WAYS[way]}]" if WAYS[way] else "" if without is not None else f"  [{UNLIKELY}]"
+        said = f"{event}时" if event and way == EVENT else f"{event}时{WAYS[way]}" if event else WAYS[way]
+        note = f"  [{said}]" if said else "" if without is not None else f"  [{UNLIKELY}]"
         here = Reached(None, True, without or frozenset())
         yield f"{pad}→ {step['name']}  {step['path']}:{step['line']}{line}{note}" + (
             f"  [{'、'.join(data['requirements'][k]['name'] for k in step['reqs'][:4])}"
@@ -1016,20 +1033,23 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
                 "" if here.runs(access) else f"  [{UNLIKELY}]")
         for item in (item for item in step["unknown"] if not item["common"]):
             yield f"{pad}    ? 第 {item['line']} 行查不到去向：{item['what']}"
+        for request in step.get("unmatched", ()):
+            yield f"{pad}    ? 第 {request['line']} 行的请求没有对上接口：{request_text(request)}（{request['why']}）"
         rest = [call for call in step["calls"] if call["to"] not in leads]
         for call in step["calls"]:
             if call["to"] in leads:
-                yield from walk(call["to"], f"（第 {call['line']} 行调用）", call["way"], depth + 1,
+                yield from walk(call["to"], f"（第 {call['line']} 行）" if call["way"] in (
+                    REQUEST, RENDER) else f"（第 {call['line']} 行调用）", call["way"], call.get("event", ""), depth + 1,
                                 led_to(call, here.skipped))
         if rest:
-            yield f"{pad}    另外用到 {len(rest)} 个不碰数据表的函数"
+            yield f"{pad}    另外用到 {len(rest)} 个{neither}的函数"
         if common := sum(item["common"] for item in step["unknown"]):
             yield f"{pad}    另有 {common} 处查不到去向的调用，像是字典、列表等自带的方法"
 
     if route["handler"] is not None:
-        yield from walk(route["handler"], "", CALL, 1)
+        yield from walk(route["handler"], "", CALL, "", 1)
     for item in route["around"]:
-        yield from walk(item["to"], f"（{item['path']}:{item['line']} 声明）", item["way"], 1)
+        yield from walk(item["to"], f"（{item['path']}:{item['line']} 声明）", item["way"], item.get("event", ""), 1)
     tables = tables_of(data, route)
     yield "  涉及的表：" + ("，".join(f"{name}（{_how(t)}）" for name, t in sorted(tables.items()))
                        or "没有查到")
@@ -1039,13 +1059,13 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
 
 
 def _leading(data: dict) -> set[int]:
-    """Steps from which a table or something unknown is reached."""
+    """Steps from which a table, an endpoint or something unknown is reached."""
     callers = defaultdict(list)
     for i, step in enumerate(data["steps"]):
         for call in step["calls"]:
             callers[call["to"]].append(i)
-    found = {i for i, step in enumerate(data["steps"]) if step["tables"]
-             or any(not item["common"] for item in step["unknown"])}
+    found = {i for i, step in enumerate(data["steps"]) if step["tables"] or step.get("kind") == ENDPOINT
+             or step.get("unmatched") or any(not item["common"] for item in step["unknown"])}
     waiting = list(found)
     for at in waiting:
         new = set(callers[at]) - found

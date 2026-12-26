@@ -3,7 +3,7 @@
 `chain` 从程序的一个起点往下查：它经过哪些函数，执行哪些 SQL，读写哪些表。每一步都有文件和行号。
 反过来，也能从一张表或一个函数查到会用到它的起点。
 
-起点可以是网站的接口，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。支持 Python、TypeScript 和 JavaScript。
+起点可以是网站的接口、[前端的页面](#前端)，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。支持 Python、TypeScript 和 JavaScript。
 Python 的接口认 Flask、FastAPI 和 Django（含 Django REST framework 的常见写法），默认安装就能用。
 TypeScript 和 JavaScript 认常见框架，也认自己判断路径的写法，要先[启用](#别的语言)。
 只读源码，不运行程序，不连数据库，也不调用大模型。
@@ -30,7 +30,7 @@ reqkb chain --out chain.html         # 可以点开的网页
 | `--commit` | 看哪个提交的代码，默认 `HEAD`。没有提交的改动不算 |
 | `--out` | 写成网页 |
 | `--id` | 提交里需求编号的写法，用正则表达式，默认认 `PRD-12` 和 `REQ-12`，也可以写在 `reqkb.json` 里 |
-| `--kind` | 只看一类起点：`http` 接口，`schedule` 定时任务，`task` 后台任务，`message` 消息消费，`command` 命令。网页里有同样的选项 |
+| `--kind` | 只看一类起点：`page` 页面，`http` 接口，`schedule` 定时任务，`task` 后台任务，`message` 消息消费，`command` 命令。网页里有同样的选项 |
 | `--language` | Python 以外要分析的语言，可以写多次，也可以写在 `reqkb.json` 里 |
 | `--json` | 输出 JSON，给程序和 AI 工具用 |
 | `--repo-url` | 网页里链接用的仓库地址，默认从 `origin` 得到 |
@@ -124,6 +124,41 @@ if (m && request.method === "PUT") return save(m[1]);     // PUT /api/notes/{par
 - 条件可以隔着函数：先由一个函数给路径分类，再按分类交给不同函数，也能对上。
 - 有的条件说到了路径，但看不懂。它里面有回应请求的代码时，会列出位置，不猜路径。
 
+## 前端
+
+前端用 TypeScript 或 JavaScript 写时，页面也是起点：从页面查到按钮和组件，再到它们发出的请求、后端的接口和表。
+后端可以是 TypeScript、JavaScript 或 Python，和前端在同一个仓库里就能对上。启用方法[同上](#别的语言)。
+
+```bash
+reqkb chain --kind page              # 列出页面
+reqkb chain /user                    # 一个页面（同名的接口也会列出）
+reqkb chain "DELETE /api/users/3"    # 一个接口
+reqkb chain users                    # 一张表：哪些接口和页面会用到
+```
+
+![左边选页面，中间从组件和请求展开到接口、函数和表](images/chain-frontend.png)
+
+| 内容 | 认得的写法 |
+| --- | --- |
+| 页面 | React Router 的 `<Route>` 和路由表，Vue Router 的路由表，Next.js 的 `app` 和 `pages` 目录，带 `<script src>` 的 HTML 文件，以及调用 `createRoot` 或 `createApp` 的启动文件 |
+| 组件 | React 和 Vue（`.vue` 文件），包括 `lazy` 和 `import()` 按需加载的 |
+| 操作 | `onClick`、`@click`、`addEventListener` 等，写成“点击“保存”时” |
+| 请求 | `fetch`、axios、ky、ofetch、jQuery、Angular 的 `HttpClient`，以及项目自己包了一层或几层的函数 |
+
+- 请求按方法和路径对应接口，路径里的参数按位置比：`/users/${id}` 对应 `/users/{id}`。
+- 请求标在写出地址的那一行。例如 `api.get("/users")`，标在调用它的地方，不标在 `api.get` 里面。
+- 有一段路径要运行时才知道，又可能是几个接口时，标“可能是这几个里的一个”，最多列 8 个。
+- 对不上的请求单独列出来，写明位置和原因，不猜。命令行最多列 20 处，网页和 `--json` 里有全部：
+
+| 原因 | 意思 |
+| --- | --- |
+| 有这个路径的接口，但方法对不上 | 例如接口只有 `GET`，请求用了 `PUT` |
+| 没有找到对应的后端接口 | 后端没有，或者用了这里不认得的写法 |
+| 路径里有一段要运行时才知道，定不下是哪个接口 | 对得上的太多 |
+| 这个仓库里没有找到后端接口 | 后端在别的仓库 |
+| 地址要运行时才知道 | 例如对象存储给的上传地址 |
+| 像是静态文件、请求的是别的网站 | 不经过这个项目的接口 |
+
 ## 相关需求
 
 提交里写了需求编号时，调用链会标出每个函数是为哪些需求写的，也能从需求查到接口和表。
@@ -187,6 +222,14 @@ TypeScript 和 JavaScript：
 - 类型写成 `any`、又看不出是什么的对象。项目里有同名方法时会标为“查不到去向”。
 - 按域名分开的接口。同一个路径在两个域名下做不同的事时，会列成两条，不写域名。
 - 单独 `.sql` 文件里的查询，以及 Sequelize、Objection 等其他库。
+
+前端：
+
+- Svelte、Angular 的模板和路由、Nuxt、TanStack Router、React Router 的文件路由，以及模板引擎生成的页面。
+- 链接、图片、`location.href` 和表单 `action` 打开的地址，WebSocket，以及用生成的客户端代码或 tRPC 发的请求。
+- 一个变量可能是 8 种以上的组件或函数时不展开，例如很长的插件列表。
+- 存在变量里、后来才改的地址，例如 `ref("")`，当作运行时才知道。
+- 页面里的条件：只有管理员看得到的按钮，也会列在这个页面下。
 
 ## 准确程度
 
@@ -258,6 +301,29 @@ TypeScript 和 JavaScript：
   跳过了登录检查，结果仍列出登录检查要读的表。
 - 这 24 个里没有发现漏掉的表。documenso 的多数功能走 tRPC，所以大部分没有收录。
 - Koa、Fastify、itty-router，以及 Drizzle、Mongoose、Knex 和 Supabase 只用自己写的小例子测过，没有在真实项目上验证。
+
+### 前端的页面和请求
+
+2026-12-26 在前后端都公开、放在同一个仓库里的项目上运行：
+
+| 项目 | 前端写法 | 页面 | 对上接口的请求 | 没对上的 | 页面能走到的接口 |
+| --- | --- | --- | --- | --- | --- |
+| cloudflare_temp_email | Vue 和 React，axios | 8 | 247 | 3 | 143 个里的 133 |
+| umami | Next.js，自己包的 `useApi()` | 64 | 166 | 13 | 217 个里的 172 |
+| DoulorCloud | React Router，自己包的 `request()` | 49 | 557 | 6 | 670 个里的 535 |
+| calends | React，自己包的 `api()` | 3 | 114 | 5 | 141 个里的 90 |
+| ovid | React，`fetch` | 1 | 40 | 1 | 47 个里的 27 |
+| sharemylogin | React Router，`fetch` | 3 | 7 | 0 | 7 个里的 5 |
+
+同样由 Claude 读源码核对，没有别人复核：
+
+- 随机抽了 82 处对上的请求，看它的方法、地址和接口。没有对错的。ovid 有 3 处只对到范围更大的 `/api/{path:*}`，
+  没有对到它里面更具体的那一条，其中 2 处已修正。
+- 页面走不到的接口，用文字搜索在前端代码里找它们的路径。cloudflare_temp_email 没有漏。
+  calends 漏了 11 个，因为页面放在很长的模块列表里，超过了 8 种。ovid 漏了 1 个，它发请求的函数是从参数传进来的。
+  DoulorCloud 剩下的看了 4 组，前端写了函数但没有地方调用。umami 剩下的没有逐个核对。
+- 没对上的请求多数是真的不经过本项目的接口，例如上传到对象存储、读取语言文件、检查新版本。
+- documenso 用 tRPC，页面的请求一处也没有对上。
 
 ### 相关需求
 

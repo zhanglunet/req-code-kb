@@ -55,7 +55,7 @@ from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 9
+FORMAT_VERSION = 11
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
@@ -478,6 +478,8 @@ def _read_configs(records: dict[str, FileRecord], blobs: _Blobs, configs: dict[s
     while waiting:
         for path in waiting:
             text = decode_text(blobs.read(records[path].blob))[0]
+            if path.endswith((".html", ".htm")) and not re.search(r"<script\b[^>]*\bsrc\b", text, re.I):
+                continue  # no page of a front end, but maybe one of many of a manual
             configs[path] = read_config(text)
             # For the call chains, which look at it again.
             records[path].content = zlib.compress(text.encode("utf-8", "surrogatepass"))

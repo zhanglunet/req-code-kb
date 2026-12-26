@@ -26,8 +26,8 @@ reqkb impact PRD-31 --json                     # 需求
 
 - 退出码 2 就是 `unclear`。
 - 网站的后端（Python，以及启用后的 TypeScript 和 JavaScript）还可以用 `reqkb chain "POST /posts" --json` 查一个接口经过的函数、SQL 和表，用 `reqkb chain <表名> --json`
-  反查哪些接口读写一张表。`kind` 说明起点是接口（`http`）、定时任务（`schedule`）、后台任务（`task`）、消息消费（`message`）还是命令（`command`），
-  可以用 `--kind` 只看一类；`way` 为 `async` 表示只是投递到后台。`sure` 为 `false` 表示不一定走到，`unknown` 列出查不到去向的调用。
+  反查哪些接口读写一张表。`kind` 说明起点是前端页面（`page`）、接口（`http`）、定时任务（`schedule`）、后台任务（`task`）、消息消费（`message`）还是命令（`command`），
+  可以用 `--kind` 只看一类；`way` 为 `async` 表示只是投递到后台。`sure` 为 `false` 表示不一定走到，`unknown` 列出查不到去向的调用，`unmatched` 列出没有对上接口的请求和原因。
   `reqkb impact` 的结果里，`endpoints` 是会受影响的接口，查需求时还有 `tables`；`changed` 为 `true` 是改过它，
   为 `false` 是只经过。`reqkb impact <表名> --json` 列出读写一张表的接口和相关需求。见[调用链](chain.md)。
 - 查的是最近一次提交，你还没提交的改动不在里面。

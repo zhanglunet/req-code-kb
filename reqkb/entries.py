@@ -20,9 +20,10 @@ from .sqltables import HOLE
 from .values import FUNCTIONS, Key, Project, SourceFile, Value, tail
 
 HTTP, SCHEDULE, TASK, MESSAGE, COMMAND = "http", "schedule", "task", "message", "command"
-KINDS = {HTTP: "接口", SCHEDULE: "定时任务", TASK: "后台任务", MESSAGE: "消息消费", COMMAND: "命令"}
+PAGE = "page"  # of a front end
+KINDS = {PAGE: "页面", HTTP: "接口", SCHEDULE: "定时任务", TASK: "后台任务", MESSAGE: "消息消费", COMMAND: "命令"}
 # Shown where an endpoint has its method.
-LABELS = {SCHEDULE: "定时", TASK: "任务", MESSAGE: "消息", COMMAND: "命令"}
+LABELS = {PAGE: "页面", SCHEDULE: "定时", TASK: "任务", MESSAGE: "消息", COMMAND: "命令"}
 # How a function is handed over; everything else is a call as usual.
 ASYNC, PREPARED, CALL = "async", "prepared", "call"
 # Methods of a task that send it to a worker, and those that only prepare it.

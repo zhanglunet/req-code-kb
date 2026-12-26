@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, noun, reach, spread, tables_of
+from .requests import ENDPOINT
 
 Wrote = dict[str, dict[int, str]]  # path -> line -> requirement that last wrote it
 
@@ -27,7 +28,8 @@ def mark(data: dict, wrote: Wrote, requirements: dict[str, dict]) -> dict:
     steps = data["steps"]
     # A line belongs to the innermost function around it.
     inner: dict[tuple[str, int], int] = {}
-    for at in sorted(range(len(steps)), key=lambda i: steps[i]["line"] - steps[i]["end"]):
+    functions = [i for i, step in enumerate(steps) if step.get("kind") != ENDPOINT]
+    for at in sorted(functions, key=lambda i: steps[i]["line"] - steps[i]["end"]):
         inner.update({(steps[at]["path"], line): at
                       for line in range(steps[at]["line"], steps[at]["end"] + 1)})
     own = defaultdict(set)

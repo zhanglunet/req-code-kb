@@ -6,15 +6,18 @@ a table; here the functions in between are followed.
 
 from __future__ import annotations
 
+import re
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
-from .chain import _SHOWN_SQL, _SURE, CALL, CANDIDATES, REFERENCE, Table
-from .entries import COMMAND
+from .chain import _SHOWN_SQL, _SURE, CALL, CANDIDATES, EVENT, REFERENCE, RENDER, Table
+from .entries import COMMAND, PAGE
 from .interfaces import DYNAMIC
 from .sqltables import HOLE, tables_in
 from .tsproject import EACH, TsProject, Value, read_config
+from .tspages import Pages
+from .tsrequests import Requests
 from .tsroutes import Asked, Finder, Place
 from .tsread import TsModule
 from .tstables import Tables
@@ -23,6 +26,7 @@ from .tstables import Tables
 _RUNS = EACH | {"reduce", "sort", "then", "catch", "finally", "transaction", "$transaction", "batch",
                 "waitUntil", "setTimeout", "setInterval", "setImmediate", "nextTick", "run", "Promise",
                 "from", "call", "apply", "replace", "queueMicrotask", "after"}
+_RENDERS = {"createApp", "createSSRApp", "createElement", "h"}
 # Methods that JavaScript's own types have as well.
 _COMMON = {name for kind in (
     "at concat entries every fill filter find findIndex findLast flat flatMap forEach includes indexOf "
@@ -45,11 +49,13 @@ class _Step:
     tables: dict[tuple[str, str, str], set[int]] = field(default_factory=dict)
     sql: list[tuple[int, str]] = field(default_factory=list)
     unknown: dict[tuple[int, str, bool], None] = field(default_factory=dict)
+    events: dict[Place, str] = field(default_factory=dict)  # that a call waits for
 
 
 class _Reader:
-    def __init__(self, project: TsProject, finder: Finder, tables: Tables) -> None:
-        self.project, self.finder, self.tables = project, finder, tables
+    def __init__(self, project: TsProject, finder: Finder, tables: Tables, pages: Pages) -> None:
+        self.project, self.finder, self.tables, self.pages = project, finder, tables, pages
+        self._event: str | None = None  # what the lines being read wait for
         # Functions written where they are used, by the one around them.
         self.inner: dict[str, dict[int, list[int]]] = {}
         self.roots = {(p.path, p.unit) for r in finder.routes for p in (r.handler, *(
@@ -92,7 +98,11 @@ class _Reader:
 
     def read(self, place: Place) -> _Step:
         path, step = place.path, _Step()
+        if place.unit == 0 and path.endswith(".vue"):
+            for unit, line, way, event in self.pages.template(path):
+                self._lead(step, unit, line, way, event=event)
         for index in self.units(path, place.unit):
+            self._event = self.pages.event(path, index)
             for number, line, via, called in self.project.modules[path].units[index]["uses"]:
                 if place.asked is not None:
                     if not (place.start <= line <= place.end) or not self.finder.fits(
@@ -100,6 +110,7 @@ class _Reader:
                                 path, index, line, place.end + 1):
                         continue
                 self._use(step, place, number, line, via, called)
+        self._event = None
         step.calls.pop(place, None)
         return step
 
@@ -115,19 +126,33 @@ class _Reader:
         return step
 
     def _lead(self, step: _Step, to: tuple[str, int], line: int, way: str,
-              asked: Asked | None = None) -> None:
+              asked: Asked | None = None, event: str = "") -> None:
         at = Place(*to)
+        if self._event is not None and way in (CALL, RENDER):
+            way, event = EVENT, self._event
         if asked is not None and any(r.about for r in self.finder.regions(*to)):
             at = Place(*to, 0, _ALL, asked)  # it looks at the same request
         old = step.calls.get(at)
         if old is None or old[1] not in _SURE and way in _SURE:
             step.calls[at] = line, way
+            step.events.pop(at, None)
+            if event:
+                step.events[at] = event
+        elif event and way == EVENT == old[1] and event not in step.events.get(at, ""):
+            step.events[at] = "、".join([*filter(None, [step.events.get(at)]), event])
 
     def _use(self, step: _Step, place: Place, number: int, line: int, via: str, called: str) -> None:
         path, project = place.path, self.project
         node = project.node(path, number)
-        if via in ("base", "decorator"):
+        if via in ("base", "decorator") or (path, number) in self.pages.routed:
             return
+        if (path, number) in self.pages.mentions:
+            way, event = self.pages.mentions[path, number]
+            for unit in () if self.pages.handed_in(path, number) else self._units(project.eval(path, number)):
+                if not self._within(place, unit):
+                    self._lead(step, unit, line, way, event=event)
+            if via == "reference":
+                return
         if via == "reference":
             if node[0] == ".":
                 for value in project.eval(path, node[1]):  # a getter
@@ -138,15 +163,18 @@ class _Reader:
                                        line, CALL)
             if node[0] in ("d", "i", ".", "v"):
                 units = self._units(project.eval(path, number))
-                for unit in units if len(units) == 1 else ():
+                for unit in units if len(units) == 1 and not self.pages.handed_in(path, number) else ():
                     if not self._within(place, unit):
                         self._lead(step, unit, line, REFERENCE)
             return
         if node[0] not in ("c", "new", "j"):
             return
         if node[0] == "j":
-            for unit in self._units(project.eval(path, node[1])):
-                self._lead(step, unit, line, CALL)
+            for unit in self.pages.component(path, node[1]):
+                self._lead(step, unit, line, RENDER)
+            for part in node[2].values():
+                for unit, event in self._written(path, part):
+                    self._lead(step, unit, line, EVENT if event else CALL, event=event)
             return
         callee = project.node(path, node[1])
         values = project.eval(path, node[1])
@@ -156,7 +184,8 @@ class _Reader:
                       for v in project.member(value._replace(kind="inst"), "constructor")} \
                 | {v for v in values if v.kind == "ext"}
         units = [u for u in self._units(values)]
-        given = callee[0] == "v" and project.modules[path].variables[callee[1]][3]
+        given = callee[0] == "v" and project.modules[path].variables[callee[1]][3] \
+            or self.pages.handed_in(path, node[1])
         if not given:  # what is passed in counts where it is passed
             for unit in units:
                 if not self._within(place, unit):
@@ -170,6 +199,14 @@ class _Reader:
                 for unit in handed if runs and len(handed) == 1 else ():
                     if not self._within(place, unit):
                         self._lead(step, unit, line, CALL)
+        if not units or re.match(r"use[A-Z]", called):  # useQuery({ queryFn: () => ... })
+            for part in node[2]:
+                for unit, event in self._written(path, part):
+                    if not self._within(place, unit):
+                        self._lead(step, unit, line, EVENT if event else CALL, event=event)
+        if called in _RENDERS and node[2] and not units:
+            for unit in self.pages.component(path, node[2][0]):
+                self._lead(step, unit, line, RENDER)
         found = False
         if not units or any(v.kind == "ext" for v in values):
             for how, table in self.tables.uses(path, number, called) if node[0] == "c" else ():
@@ -186,6 +223,18 @@ class _Reader:
                 v.kind in ("ext", "list", "of list", "fn") for v in values) and called in self.names \
                 and callee[0] == ".":
             step.unknown[line, f"{self._shown(path, node[1])}()", called in _COMMON] = None
+
+    def _written(self, path: str, number: int, depth: int = 0) -> Iterator[tuple[tuple[str, int], str]]:
+        """The functions written out in an object, with the event."""
+        node = self.project.node(path, number)
+        for name, part in node[1].items() if node[0] == "o" and depth < 4 else ():
+            inner = self.project.node(path, part)
+            if inner[0] == "o":
+                yield from self._written(path, part, depth + 1)
+            elif inner[0] in ("d", "f"):
+                event = self.pages.named(name)
+                yield from ((u, event) for u in self._units(self.project.eval(path, part)) if u[0] == path
+                            and self.project.modules[path].units[u[1]]["parent"] is not None)
 
     def _within(self, place: Place, unit: tuple[str, int]) -> bool:
         return unit[0] == place.path and unit[1] in self.units(place.path, place.unit)
@@ -218,7 +267,9 @@ def script_chains(modules: dict[str, TsModule], settings: dict[str, str], copies
     tables = Tables(project, settings)
     finder = Finder(project, tables, settings)
     finder.find()
-    reader = _Reader(project, finder, tables)
+    pages = Pages(project, finder, settings, texts)
+    finder.routes += pages.find()
+    reader = _Reader(project, finder, tables, pages)
     steps: dict[Place, _Step] = {}
 
     def follow(places: Iterable[Place]) -> None:
@@ -264,6 +315,7 @@ def script_chains(modules: dict[str, TsModule], settings: dict[str, str], copies
             kept.append(place)
         number[place] = same[key]
         waiting += step.calls
+    sent = _sent(project, finder, pages, reader, steps, number)
     used = {name for place in kept for name, _, _ in steps[place].tables}
     for route in finder.routes:
         routes.append({
@@ -278,7 +330,30 @@ def script_chains(modules: dict[str, TsModule], settings: dict[str, str], copies
         "steps": [_shape(project, finder, place, steps[place], number, texts) for place in kept],
         "tables": {name: tables.known.get(name) or tables.known.get(name.rpartition(".")[2])
                    or Table(name) for name in sorted(used)},
-        "unclear": sorted(finder.unclear)}
+        "unclear": sorted(finder.unclear), "sent": sent}
+
+
+def _sent(project: TsProject, finder: Finder, pages: Pages, reader: _Reader, steps: dict[Place, _Step],
+          number: dict[Place, int]) -> dict[int, list[dict]]:
+    """The requests of what pages lead to, by step."""
+    waiting = [p for r in finder.routes if r.kind == PAGE for p in (r.handler, *(a[0] for a in r.around)) if p]
+    if not waiting:
+        return {}
+    requests = Requests(project, finder)
+    seen, found = set(waiting), {}
+    for place in waiting:
+        new = [to for to in steps[place].calls if to not in seen]
+        seen.update(new)
+        waiting += new
+        if place not in number or number[place] in found:
+            continue
+        own = found[number[place]] = []
+        for unit in reader.units(place.path, place.unit):
+            for one in requests.sent((place.path, unit)):
+                if place.asked is None or place.start <= one.line <= place.end:
+                    own.append({"line": one.line, "methods": list(one.methods), "urls": list(one.urls),
+                                "event": pages.event(place.path, unit) or ""})
+    return {at: own for at, own in found.items() if own}
 
 
 def _touches(starts: Iterable[Place], steps: dict[Place, _Step]) -> bool:
@@ -316,7 +391,8 @@ def _shape(project: TsProject, finder: Finder, place: Place, step: _Step, number
     return {
         "name": finder.name(place.path, place.unit), "path": place.path, "line": start, "end": max(start, end),
         "code": "\n".join(lines[start - 1:end]),
-        "calls": [{"to": number[to], "line": line, "way": way} for to, (line, way) in
+        "calls": [{"to": number[to], "line": line, "way": way} | (
+            {"event": step.events[to]} if to in step.events else {}) for to, (line, way) in
                   sorted(step.calls.items(), key=lambda item: item[1][0])],
         "tables": [{"line": min(at), "how": how, "table": table, "by": by}
                    | ({"lines": sorted(at)} if len(at) > 1 else {})

@@ -484,7 +484,8 @@ class Finder:
         for at, n in self.project.origins(path, number):
             node = self.project.node(at, n)
             if node[0] == "a":
-                found += [(at, p) for p in node[1]]
+                found += [one for p in node[1] for one in (
+                    self.project.origins(at, p) if self.project.node(at, p)[0] == "..." else [(at, p)])]
             elif node[0] == "new" and node[2]:
                 found += self._elements(at, node[2][0])
         return found

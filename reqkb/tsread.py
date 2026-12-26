@@ -13,6 +13,7 @@ first. A type stands for a value of that type.
     . node name | x node node                    property, element
     c node [node, ...] line | new, the same      call; ``new Name(...)``
     o {name: node} [spread, ...] | a [node, ...] object, array
+    ... node                                     what a list in a list holds
     ? [node, ...] | + node node                  one of several; joined
     && node node | || node node | not node       as in a condition, and
     eq node node | ne node node                  whether two are the same
@@ -547,7 +548,7 @@ class _Reader:
         if kind in ("assignment_pattern", "object_assignment_pattern"):
             given = self.expression(pattern.child_by_field_name("right"), scope, this)
             self.bind(pattern.child_by_field_name("left"), scope,
-                      given if value is None else self.add("?", [value, given]), type_, this)
+                      given if value is None else self.add("||", value, given), type_, this)
         elif kind == "array_pattern":
             at = 0
             for part in pattern.children[1:-1]:
@@ -907,7 +908,7 @@ class _Reader:
                     found[self.text(part.child_by_field_name("name")).strip("\"'")] = of(part)
             return self.add("o", found, spread)
         if kind == "array":
-            return self.add("a", [of(c.named_child(0) if c.type == "spread_element" else c)
+            return self.add("a", [self.add("...", of(c.named_child(0))) if c.type == "spread_element" else of(c)
                                   for c in node.named_children if c.type != "comment"])
         if kind == "await_expression":
             return of(node.named_child(0))
@@ -916,7 +917,7 @@ class _Reader:
         if kind == "binary_expression":
             sign = node.child_by_field_name("operator").type
             if sign == "??":
-                return self.add("?", [field_of("left"), field_of("right")])
+                return self.add("||", field_of("left"), field_of("right"))
             if sign in ("||", "&&", "===", "==", "!==", "!="):
                 return self.add({"=": "eq", "!": "ne"}.get(sign[0], sign),
                                 field_of("left"), field_of("right"))
@@ -947,6 +948,12 @@ class _Reader:
                     given[self.text(part.named_child(0))] = of(value)
             what = self.add("s", text) if name.type == "identifier" and text[:1].islower() \
                 else of(name)
+            if kind == "jsx_element":
+                inside = _inside(node)
+                given["#children"] = self.add("a", [of(c) for c in inside if c.type != "jsx_text"])
+                if any(name.startswith("on") for name in given):  # what is written on a button
+                    said = " ".join(self.text(c).strip() for c in inside if c.type in ("jsx_text", "string"))
+                    given["#text"] = self.add("s", " ".join(said.replace('"', "'").split()).strip("' ")[:40])
             return self.add("j", what, given, name.end_point.row + 1)
         return self.add("u")
 
@@ -1080,3 +1087,18 @@ def _unescaped(text: str) -> str:
 
 def read_module(parsed: ParsedCode) -> TsModule:
     return _Reader(parsed).read(parsed.root)
+
+
+def _inside(node) -> list:
+    """The elements and texts right inside an element, also those that
+    code in it picks."""
+    found, work = [], node.named_children[:0:-1]
+    while work:
+        part = work.pop()
+        if part.type in ("jsx_element", "jsx_self_closing_element", "jsx_text"):
+            found.append(part)
+        elif part.type == "string":
+            found.append(part)
+        elif part.type != "jsx_closing_element" and len(found) < 500:
+            work += reversed(part.named_children)
+    return found
