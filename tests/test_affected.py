@@ -142,9 +142,29 @@ class Affected(unittest.TestCase):
                  for page in (out, beside)]
         self.assertEqual(pages[0]["chain_page"], "sub%20dir/chain.html")
         self.assertEqual(pages[1]["trace_page"], "../map.html")
-        self.assertEqual(pages[0]["web"]["routes"], ["GET /ping", "GET /posts"])
+        self.assertEqual(pages[0]["web"]["routes"], [
+            {"url": "GET /ping", "handler": "app/views.py:ping", "tables": {"log": ["write"]}},
+            {"url": "GET /posts", "handler": "app/views.py:posts",
+             "tables": {"log": ["write"], "post": ["read"]}}])
         self.assertNotIn("chains", pages[0])  # no source in this page
         self.assertEqual(pages[1]["routes"][1]["requirements"][0]["key"], "PRD-2")
+
+    def test_the_map_leads_on_to_endpoints_and_tables(self):
+        path = self.root / "goals.json"
+        path.write_text(json.dumps({
+            "entries": {}, "capabilities": [{"id": "p", "name": "Posts", "about": ""}],
+            "requirements": {"PRD-1": {"capability": "p", "goal": "Load fast"}}}), encoding="utf-8")
+        out, beside = self.root / "m.html", self.root / "c.html"
+        self.run_cli("trace", "--map", str(path), "--out", str(out), "--chain", str(beside))
+        page, chains = (json.loads(re.search(
+            r'<script id="data" type="application/json">(.*?)</script>',
+            p.read_text(encoding="utf-8"), re.S)[1]) for p in (out, beside))
+        self.assertEqual(page["outline"]["problems"], [])  # the source may be left out
+        self.assertEqual(page["files"]["app/store.py"]["way"], ["app/views.py", "app/store.py"])
+        self.assertEqual(chains["capabilities"], {"p": "Posts"})
+        self.assertEqual(chains["requirements"]["PRD-1"], {
+            "name": "PRD-1", "title": "limit posts", "goal": "Load fast", "capability": "p"})
+        self.assertNotIn("goal", chains["requirements"]["PRD-2"])
 
     def test_a_shallow_clone_names_no_requirement(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,6 +174,32 @@ class Affected(unittest.TestCase):
                 main(["chain", "/posts", "--repo", tmp + "/c"])
         self.assertNotIn("PRD-", out.getvalue())
         self.assertIn("浅克隆", err.getvalue())
+
+
+class Loaded(unittest.TestCase):
+    def test_files_a_framework_loads_are_reached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Repo(Path(tmp)).commit("PRD-1 site", {
+                "manage.py": "import os\nos.environ['DJANGO_SETTINGS_MODULE'] = 'site1.settings'\n",
+                "site1/settings.py": "ROOT_URLCONF = 'site1.urls'\nMIDDLEWARE = ['site1.mid.Login']\n",
+                "site1/urls.py": "from django.urls import path\nfrom site1 import views\n"
+                                 "urlpatterns = [path('a/', views.a)]\n",
+                "site1/views.py": "def a(request): pass\n", "site1/mid.py": "class Login: pass\n",
+                "site1/migrations/0001_first.py": "X = 1\n",
+                "site1/management/commands/tidy.py": "class Command: pass\n",
+                "site1/unused.py": "def nobody(): pass\n",
+                "reqkb.json": json.dumps({"entries": {"site1/management/commands/tidy.py": "Tidy"},
+                                          "capabilities": [], "requirements": {}})})
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["trace", "--repo", tmp, "--out", tmp + "/t.html"])
+            page = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>',
+                                        Path(tmp, "t.html").read_text(encoding="utf-8"), re.S)[1])
+        self.assertEqual({p.removeprefix("site1/"): page["outline"]["entries"].get(f["way"][0])
+                          if f["way"] else None for p, f in page["files"].items()
+                          if p.startswith("site1/")}, {
+            "settings.py": "按名字加载", "urls.py": "网站接口", "views.py": "网站接口",
+            "mid.py": "按名字加载", "migrations/0001_first.py": "数据库迁移",
+            "management/commands/tidy.py": "Tidy", "unused.py": None})
 
 
 class NoWeb(unittest.TestCase):

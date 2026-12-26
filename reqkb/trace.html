@@ -49,6 +49,7 @@ li details { margin: 0; font-size: 13px; } li summary { margin: 0; }
 .graph { position: relative; display: grid; gap: 0 56px; padding: 14px; align-items: start; min-width: 820px; }
 .graph svg { position: absolute; inset: 0; pointer-events: none; }
 .graph path { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.5; }
+.graph path.dash { stroke-dasharray: 5 5; }
 .graph path.hot { stroke: var(--accent); stroke-opacity: 1; stroke-width: 2.5; }
 .graph.busy .node:not(.hot) { opacity: .35; }
 .col { position: relative; display: grid; gap: 8px; } .col > h3 { margin: 0; }
@@ -153,8 +154,9 @@ function graph(columns, edges, widths) {
   svg.setAttribute("aria-hidden", "true");
   const root = el("div", {class: "graph", style: `grid-template-columns:${widths}`}, svg, columns.map(c => el("div", {class: "col"}, el("h3", null, c.title),
     c.nodes.map(n => { const b = el("div", {class: `node ${n.state || ""} ${n.me ? "me" : ""}`}, n.kids); boxes.set(n.id, b); return b; }))));
-  for (const [a, b] of edges) if (boxes.has(a) && boxes.has(b)) {
+  for (const [a, b, dash] of edges) if (boxes.has(a) && boxes.has(b)) {
     const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    if (dash) line.classList.add("dash");
     svg.append(line); lines.push([a, b, line]);
   }
   root.draw = () => {
@@ -184,8 +186,10 @@ function ends(paths) {
   for (const p of paths) {
     const f = D.files[p], way = f.way.length ? f.way : f.alone;
     if (!way.length) { last.set("off", {id: "off", state: "off", kids: ["没有入口", small("运行程序时走不到，只有测试或同类文件在用")]}); edges.push([p, "off"]); continue; }
-    const start = way[0], end = "run " + start;
-    last.set(end, {id: end, state: f.way.length ? "on" : "alone", kids: [O.entries[start] || "单独运行", small(base(start))]});
+    const start = way[0], name = O.entries[start], end = "run " + (name || start);
+    const from = last.get(end)?.from || new Set();
+    from.add(start);
+    last.set(end, {id: end, from, state: f.way.length ? "on" : "alone", kids: [name || "单独运行", small(from.size > 1 ? `${from.size} 个文件` : base(start))]});
     if (way.length < 3) { edges.push([p, end]); continue; }
     const by = way.at(-2), id = "via " + by;
     via.set(id, {id, state: fileState(D.files[by]), kids: [el("a", {href: fileHref(by), class: "path", title: way.join(" → ")}, base(by)), small(D.files[by].about)]});
@@ -218,14 +222,16 @@ function mapPage() {
   const goals = rs => el("ul", {class: "goals"}, rs.map(r => el("li", {class: state(r)}, link(reqHref(r.key), goal(r)), " ", el("small", {style: "white-space:nowrap"}, r.name))));
   const order = Object.keys(STATES), sorted = rs => rs.sort((a, b) => order.indexOf(state(a)) - order.indexOf(state(b)));
   return [el("h1", null, "需求和代码图谱"),
-    el("p", {class: "muted"}, `${D.repo.replace("https://github.com/", "")}，截至 ${D.date}。${all.length} 条需求归成 ${O.capabilities.length} 项业务能力。点能力看它的图，点需求看它落在哪些代码上。`),
+    el("p", {class: "muted"}, `${D.repo.replace("https://github.com/", "")}，截至 ${D.date}。${all.length} 条需求${rest.length ? `，其中 ${all.length - rest.length} 条` : ""}归成 ${O.capabilities.length} 项业务能力。点能力看它的图，点需求看它落在哪些代码${W ? "、接口和表" : ""}上。`),
     off ? el("p", {class: "note"}, `${all.length} 条需求里，${off} 条的代码写好了，但按导入关系看，运行程序时走不到。`) : "",
     legend(all),
+    tableOverview(),
+    W ? el("h2", null, "每项能力的需求") : "",
     el("div", {class: "cards"}, O.capabilities.map(c => {
       const rs = sorted(inCapability(c.id));
       return el("section", {class: "card"}, el("h2", null, link("#/c/" + encodeURIComponent(c.id), c.name)), el("p", {class: "muted"}, c.about), goals(rs), near(c.id));
-    }), rest.length ? el("section", {class: "card"}, el("h2", null, "还没归类"), goals(sorted(rest))) : ""),
-    el("p", {class: "muted"}, el("br"), "业务能力和“要解决什么”是读仓库里的设计文档后归纳的，出处在每条需求的页面里。" + STATIC),
+    }), rest.length ? el("section", {class: "card"}, el("h2", null, "还没归类"), rest.length > 12 ? el("details", null, el("summary", null, `${rest.length} 条需求`), goals(sorted(rest))) : goals(sorted(rest))) : ""),
+    el("p", {class: "muted"}, el("br"), "业务能力和“要解决什么”是读仓库里的文档和提交后归纳的，出处在每条需求的页面里。" + STATIC),
     O.problems.length ? el("details", null, el("summary", null, `图谱文件里有 ${O.problems.length} 处对不上现在的仓库，没有画出来`), list(O.problems.map(p => li(p)))) : ""];
 }
 function capabilityPage(id) {
@@ -239,6 +245,7 @@ function capabilityPage(id) {
   const inside = new Set(rs.map(r => r.key));
   const linked = rs.flatMap(r => relations(r.key).filter(x => x.from === r.key || !inside.has(x.from)));
   return [el("p", null, link("#/", "图谱")), el("h1", null, c.name), el("p", {class: "muted"}, c.about), legend(rs),
+    (g => g ? [el("h2", null, "从需求到接口和表"), g, el("h2", null, "从需求到代码文件")] : "")(webGraph(rs.map(r => r.key), 3)),
     graph(columns, [...rs.flatMap(r => program(r).map(p => [r.key, p])), ...edges], widths(columns)),
     el("p", {class: "muted"}, "鼠标停在一格上，只亮和它连着的。" + STATIC),
     linked.length ? [el("h2", null, "这些需求之间，以及和别的需求"), relationList(linked)] : ""];
@@ -265,7 +272,7 @@ function requirementMap(r) {
   const columns = [{title: "本条需求", nodes: [{id: r.key, me: true, state: state(r), kids: [goal(r), small(r.name)]}]},
     {title: "代码文件：做什么", nodes: paths.map(fileNode)}, ...tail].filter(c => c.nodes.length);
   return [a.goal ? [el("h2", null, "要解决什么"), el("p", null, a.goal, "。"),
-      el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "归纳自 ", D.files[a.source] ? fileLink(a.source) : a.source)] : "",
+      el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "归纳自 ", !a.source ? "提交标题" : D.files[a.source] ? fileLink(a.source) : a.source)] : "",
     el("h2", null, "落在哪些代码上"), el("p", null, el("span", {class: "state " + state(r)}, STATES[state(r)])),
     paths.length ? [graph(columns, [...paths.map(p => [r.key, p]), ...edges], widths(columns)), el("p", {class: "muted"}, STATIC)]
       : el("p", {class: "muted"}, state(r) === "apart" ? "它的代码不在程序包里，也没有自己的入口，见下面的文件。" : "它改的是文档、网站、配置或插件清单，见下面的文件。"),
@@ -279,7 +286,7 @@ const WEB_LIMIT = "接口和表按源码推出，没有运行程序。中间件�
 const chainLink = (to, text) => D.chain_page ? el("a", {href: D.chain_page + "#" + encodeURIComponent(to), class: "path"}, text) : el("span", {class: "path"}, text);
 const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
 const unsure = x => x.sure ? "" : el("span", {class: "tag"}, "不一定走到");
-const endpoint = x => li(row([chainLink("r" + x.route, urlText(W.routes[x.route])), " ", unsure(x)],
+const endpoint = x => li(row([chainLink("r" + x.route, urlText(W.routes[x.route].url)), " ", unsure(x)],
   x.via.length ? "经过 " + some(x.via, 4) : (x.tables || []).length ? "用到表 " + x.tables.join("、") : "声明在这里"));
 const tableRow = t => li(row([chainLink("t" + t.name, t.name), " ", unsure(t)],
   [t.model ? "改过模型" : "", t.how.map(h => HOW[h]).join("、")].filter(Boolean).join(" · ")));
@@ -288,11 +295,61 @@ function split(items, make, changed, passed) {
   return [own.length ? [el("h3", null, `${changed}：${own.length} 个`), list(own.map(make))] : "",
     rest.length ? el("details", rest.length > 12 ? null : {open: ""}, el("summary", null, `${passed}：${rest.length} 个`), list(rest.map(make))) : ""];
 }
+// --- the map on to endpoints and tables ---
+// Addresses with one handler are drawn once.
+const handlers = W ? group(W.routes.map((r, i) => ({...r, i})), r => r.handler || r.url) : new Map();
+const endpointNode = id => {
+  const all = handlers.get(id), name = all[0].handler.split(":").at(-1);
+  return {id: "e " + id, kids: [chainLink("r" + all[0].i, urlText(all[0].url)),
+    small([name, all.length > 1 ? `共 ${all.length} 个地址` : ""].filter(Boolean).join("，"))]};
+};
+const tableNode = name => ({id: "t " + name, kids: [chainLink("t" + name, name)]});
+// ``most``: how many endpoints each requirement is only on the way to are drawn.
+function webGraph(keys, most, me) {
+  const left = [], ends = new Set(), tables = new Set(), edges = new Map();
+  const join = (a, b, dash) => { const k = a + "\n" + b, old = edges.get(k); edges.set(k, [a, b, dash && (!old || old[2])]); };
+  let hidden = 0;
+  for (const key of keys) {
+    const w = W && W.requirements[key];
+    if (!w) continue;
+    const r = reqs.get(key), mine = new Map(w.tables.filter(t => t.changed || me).map(t => [t.name, t]));
+    left.push({id: key, me, kids: [me ? (O ? goal(r) : r.title) : link(reqHref(key), goal(r)), small(r.name)]});
+    const own = new Set(), passed = new Set(), reached = new Set();
+    for (const x of w.routes) (x.changed ? own : passed).add(W.routes[x.route].handler || W.routes[x.route].url);
+    own.forEach(id => passed.delete(id));
+    const shown = me || !own.size ? [...passed].slice(0, most) : [];
+    hidden += passed.size - shown.length;
+    for (const id of [...own, ...shown]) {
+      ends.add(id); join(key, "e " + id, !own.has(id));
+      for (const r of handlers.get(id)) for (const t of Object.keys(r.tables)) if (mine.has(t)) {
+        reached.add(t); tables.add(t); join("e " + id, "t " + t, !mine.get(t).changed);
+      }
+    }
+    for (const t of mine.keys()) if (!reached.has(t)) { tables.add(t); join(key, "t " + t); }
+  }
+  if (!left.length) return "";
+  const columns = [{title: me ? "本条需求" : "需求：要解决什么", nodes: left}, {title: "接口", nodes: [...ends].map(endpointNode)},
+    {title: "数据表", nodes: [...tables].sort().map(tableNode)}].filter(c => c.nodes.length);
+  return [graph(columns, [...edges.values()], ["minmax(0,1.1fr)", "minmax(0,1.4fr)", "minmax(0,.8fr)"].slice(0, columns.length).join(" ")),
+    el("p", {class: "muted"}, "实线是改过，虚线是只经过。", me ? "" : "表只画改过读写代码或模型的。", hidden ? `另有 ${hidden} 处只经过的接口没画，在需求页的列表里。` : "")];
+}
+function tableOverview() {
+  const edges = [], tables = new Set();
+  for (const c of W ? O.capabilities : []) {
+    const own = new Set(inCapability(c.id).flatMap(r => (W.requirements[r.key] || {tables: []}).tables.filter(t => t.changed).map(t => t.name)));
+    for (const t of own) { tables.add(t); edges.push([c.id, "t " + t]); }
+  }
+  if (!edges.length) return "";
+  const nodes = O.capabilities.filter(c => edges.some(e => e[0] === c.id)).map(c => ({id: c.id, kids: [link("#/c/" + encodeURIComponent(c.id), c.name), small(c.about)]}));
+  return [el("h2", null, "业务能力和数据表"), el("p", {class: "muted"}, "连线表示这项能力的需求改过读写这张表的代码，或者表的模型。鼠标停在一格上，只亮和它连着的。"),
+    graph([{title: "业务能力", nodes}, {title: "数据表", nodes: [...tables].sort().map(tableNode)}], edges, "minmax(0,1fr) minmax(0,1fr)")];
+}
+
 function webOfRequirement(key) {
   if (!W) return "";
   const w = W.requirements[key];
   return [el("h2", null, "涉及的接口和表"), el("p", {class: "muted"}, WEB_LIMIT),
-    w ? [split(w.routes, endpoint, "改过的接口", "没改过接口本身，但改过的函数会被这些接口走到"),
+    w ? [webGraph([key], 12, true), split(w.routes, endpoint, "改过的接口", "没改过接口本身，但改过的函数会被这些接口走到"),
       split(w.tables, tableRow, "改过读写代码或模型的表", "没改过读写代码，只是改过的函数会走到的表")]
       : el("p", {class: "muted"}, "没有查到。它现在留下的代码不在接口会走到的函数里。")];
 }
@@ -325,9 +382,9 @@ function requirementPage(key) {
   return [el("h1", null, `${r.name}　${r.title}`),
     el("p", {class: "muted"}, `${first(r)} 到 ${latest(r)} · ${r.commits.length} 个提交 · ${files.length} 个文件`),
     O ? requirementMap(r) : "",
+    webOfRequirement(key),
     el("h2", null, "改了哪些代码"),
     el("p", {class: "muted"}, "来自写了这个编号的提交或合并记录，是真实改动。函数名是现在的代码里还留着它写的行的那些。"), blocks,
-    webOfRequirement(key),
     el("h2", null, "再改它会波及哪里"),
     el("p", {class: "muted"}, "它写的代码，在它没改过的文件里还被谁用到。" + LIMIT),
     users(used, "没找到。"),

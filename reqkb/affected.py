@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, certain, reach
+from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, certain, reach, tables_of
 
 Wrote = dict[str, dict[int, str]]  # path -> line -> requirement that last wrote it
 
@@ -188,8 +188,17 @@ def in_words(entry: dict) -> str:
 def for_page(data: dict) -> dict:
     """What the page about requirements shows of the chains."""
     view = Affected(data)
+
+    def endpoint(route: dict) -> dict:
+        # Addresses with one handler are one endpoint to a reader.
+        handler = None if route["handler"] is None else data["steps"][route["handler"]]
+        return {"url": f"{route['method']} {route['url']}",
+                "handler": f"{handler['path']}:{handler['name']}" if handler else "",
+                "tables": {name: in_order(table["how"])
+                           for name, table in sorted(tables_of(data, route).items())}}
+
     return {
-        "routes": [f"{route['method']} {route['url']}" for route in data["routes"]],
+        "routes": [endpoint(route) for route in data["routes"]],
         "requirements": {key: view.requirement(key) for key in data["requirements"]},
         "files": {path: [{k: entry[k] for k in ("route", "sure", "via", "tables")}
                          for entry in found]

@@ -74,6 +74,8 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 
 ![接口页面列出相关需求，并把编号标在每个函数旁边](images/chain-requirements.png)
 
+仓库里有[图谱文件](trace.md#图谱)时，图谱会从业务能力和需求一直连到接口和表，调用链网页也会写出每条需求要解决什么。
+
 一条需求和接口、表的关系分两种，分开列：
 
 | | 改过 | 只是经过 |

@@ -109,8 +109,9 @@ const reqTag = (key, faint) => {
   const r = D.requirements[key], props = {class: "tag req" + (faint ? " maybe" : ""), title: r.title};
   return D.trace_page ? el("a", {...props, href: `${D.trace_page}#/r/${encodeURIComponent(key)}`}, r.name) : el("span", props, r.name);
 };
+const capability = id => !id ? "" : D.trace_page ? el("a", {href: `${D.trace_page}#/c/${encodeURIComponent(id)}`}, D.capabilities[id]) : el("small", null, D.capabilities[id]);
 function reqBlock(entries, changed, passed) {
-  const row = (r, more) => el("li", null, reqTag(r.key, !r.sure), " ", D.requirements[r.key].title,
+  const row = (r, more) => el("li", null, reqTag(r.key, !r.sure), " ", D.requirements[r.key].goal || D.requirements[r.key].title, " ", capability(D.requirements[r.key].capability),
     more && r.via.length ? el("small", null, " 改过 " + r.via.slice(0, 4).join("、") + (r.via.length > 4 ? " 等" : "")) : "");
   const own = (entries || []).filter(r => r.changed), rest = (entries || []).filter(r => !r.changed);
   if (!own.length && !rest.length) return D.requirements ? [el("h3", null, "相关需求"), el("p", {class: "muted"}, "提交里没有对得上的编号。")] : [];
@@ -118,7 +119,7 @@ function reqBlock(entries, changed, passed) {
     own.length ? el("details", own.length > 8 ? null : {open: ""}, el("summary", null, `${changed}：${own.length} 条`), el("ul", {class: "reqs"}, own.map(r => row(r)))) : "",
     rest.length ? el("details", own.length ? null : {open: ""}, el("summary", null, `${passed}：${rest.length} 条`), el("ul", {class: "reqs"}, rest.map(r => row(r, r.via)))) : ""].flat();
 }
-const reqWords = entries => (entries || []).map(r => D.requirements[r.key].name + " " + D.requirements[r.key].title);
+const reqWords = entries => (entries || []).map(r => ["name", "title", "goal"].map(k => D.requirements[r.key][k] || "").join(" "));
 const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
 const starts = r => [...(r.handler == null ? [] : [{to: r.handler, line: r.line, path: r.path, way: "call"}]),
   ...r.around.map(a => ({...a, way: "depends"}))];
@@ -278,7 +279,7 @@ function draw() {
 }
 $("about").textContent = `${D.routes.length} 个接口，${D.steps.length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
   + "。只看源码推出，没有运行程序；虚线框表示不一定走到。";
-if (D.trace_page) $("beside").append(el("a", {href: D.trace_page}, "看每条需求改了哪些代码"));
+if (D.trace_page) $("beside").append(el("a", {href: D.trace_page}, Object.keys(D.capabilities || {}).length ? "看需求图谱" : "看每条需求改了哪些代码"));
 $("q").addEventListener("input", drawList);
 $("t-routes").addEventListener("click", () => { tab = "routes"; drawList(); });
 $("t-tables").addEventListener("click", () => { tab = "tables"; drawList(); });
