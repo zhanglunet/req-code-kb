@@ -24,6 +24,8 @@ reqkb impact PRD-31 --json                     # 需求
 | `analysed` | 查文件时才有。`false` 表示没分析过它的调用关系，这时 `used_by` 为空不说明任何事 |
 
 - 退出码 2 就是 `unclear`。
+- Python 网站还可以用 `reqkb chain "POST /posts" --json` 查一个接口经过的函数、SQL 和表，用 `reqkb chain <表名> --json`
+  反查哪些接口读写一张表。`sure` 为 `false` 表示不一定走到，`unknown` 列出查不到去向的调用，见[接口调用链](chain.md)。
 - 查的是最近一次提交，你还没提交的改动不在里面。
 - `used_by` 为空不等于没人用。按名字动态加载的、通过命令行或网络调用的都看不到，删代码前要另外用文本搜索确认。
 - 只有 Python 有 `used_by` 和 `state`。别的语言只能查到为哪些需求改过。

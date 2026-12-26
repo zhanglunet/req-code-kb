@@ -32,7 +32,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 
-from . import __version__, capabilities, impact, pending
+from . import __version__, capabilities, chain, impact, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -537,6 +537,38 @@ def cmd_impact(args) -> int:
     return 2 if answer["kind"] == "unclear" else 0
 
 
+def cmd_chain(args) -> int:
+    args.repo = _repo_root(args.repo)
+    db = args.db or _default_db(args.repo)
+    repo_path, tmp = _repo_local_path(args.repo, history=args.commit != "HEAD")
+    try:
+        build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args))
+        with Snapshot(db) as snapshot:
+            data = chain.build_chains(snapshot)
+    finally:
+        if tmp:
+            subprocess.run(["rm", "-rf", tmp], check=False)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            fh.write(chain.render_html(data))
+    if args.q:
+        answer = chain.look_up(data, args.q)
+        if args.json:
+            print(json.dumps(chain.details(data, answer), ensure_ascii=False, indent=2))
+        else:
+            print(chain.render(data, answer), end="")
+    elif args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        print(chain.summary(data), end="")
+        if not args.out:
+            print(chain.render(data, {"kind": "routes", "routes": data["routes"]},
+                               most=len(data["routes"])), end="")
+    if args.out:
+        print(f"已写入：{args.out}（用浏览器打开）", file=sys.stderr if args.json else sys.stdout)
+    return 2 if args.q and answer["kind"] == "none" else 0
+
+
 def cmd_atoms(args) -> int:
     with Snapshot(args.db) as snapshot:
         found = snapshot.find(args.q, kind=args.kind, limit=args.limit)
@@ -718,6 +750,18 @@ def main(argv=None) -> int:
     p_impact.add_argument("q", help="文件路径、函数名（可写成 路径:函数名）或需求编号")
     p_impact.add_argument("--json", action="store_true", help="输出 JSON，内容不截断")
     p_impact.set_defaults(func=cmd_impact)
+
+    p_chain = sub.add_parser(
+        "chain", help="from an HTTP endpoint to its functions, SQL and tables")
+    p_chain.add_argument("q", nargs="?", default="",
+                         help="接口（/posts 或 \"POST /posts\"）、表名或函数名；不写就列出全部接口")
+    p_chain.add_argument("--repo", default=".", help="本地路径或 URL，默认当前目录")
+    p_chain.add_argument("--commit", default="HEAD")
+    p_chain.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
+    p_chain.add_argument("--out", default="", help="写成一个可点开的网页")
+    p_chain.add_argument("--json", action="store_true", help="输出 JSON")
+    p_chain.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
+    p_chain.set_defaults(func=cmd_chain)
 
     for command in (p_trace, p_impact):
         command.add_argument("--repo", default=".",
