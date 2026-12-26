@@ -568,21 +568,30 @@ class _Finder:
         """Commands of click, Flask and Typer, by their whole name."""
         self.names: dict[_Node, tuple[str, bool]] = {}
         self.parents: dict[_Node, _Node | str] = {}
+        self.groups: set[_Node] = set()  # functions that are a group of click
         listed: list[tuple[_Node, str, int, bool]] = []
+        using = []
         for file in self.files:
             uses = bool(file.names.modules & (CLICK | {"flask"})) or any(
-                tail(call.func) == "command" for call in file.calls)
+                tail(call.func) in ("command", "callback", "group") for call in file.calls)
             if not uses:
                 continue
+            using.append(file)
             for item in _commands(file.definitions, file.names):
                 me = "def", file.path, item.owner
                 self.names[me] = item.name, "name" not in item.missing
                 if item.parent is not None and (above := self._group(item.parent, file.path)):
                     self.parents[me] = above
+                if item.type == "group":
+                    self.groups.add(me)
                 alone = item.details["settings"].get("invoke_without_command") == "True"
                 line = min(d.lineno for d in file.definitions[item.owner][1].decorator_list)
                 listed.append((me, "click", line, item.type == "command" or alone))
-            self._on_objects(file, listed)
+        found = -1
+        while found != len(listed):  # a group found in one file has commands in others
+            found = len(listed)
+            for file in using:
+                self._on_objects(file, listed)
         for file in self.files:
             for call in file.calls:
                 if isinstance(call.func, ast.Attribute) and call.func.attr in (
@@ -655,8 +664,8 @@ class _Finder:
         return " ".join(part for part in reversed(parts) if part), before[::-1]
 
     def _on_objects(self, file: SourceFile, listed: list) -> None:
-        """Commands on a ``Typer()``, or a group of click or Flask made
-        by a call, wherever it was made."""
+        """Commands on a ``Typer()``, or a group of click or Flask, wherever
+        it was made."""
         known = {me for me, *_ in listed}
         for index, (_, node, _) in enumerate(file.definitions):
             me = "def", file.path, index
@@ -666,7 +675,7 @@ class _Finder:
                         and decorator.func.attr in ("command", "callback", "group")):
                     continue
                 above = self._group(decorator.func.value, file.path)
-                if not above or above[0] != "ext":
+                if not above or above[0] != "ext" and above not in self.groups:
                     continue
                 typer = self.of(decorator.func.value, file.path, "typer")
                 if decorator.func.attr == "callback":
@@ -680,8 +689,12 @@ class _Finder:
                     self.names[me] = _command_name(node.name, decorator.args, decorator.keywords,
                                                    file.names)
                 self.parents[me] = above
+                if decorator.func.attr == "group":
+                    self.groups.add(me)
+                alone = self.argument(decorator, -1, "invoke_without_command")
                 listed.append((me, "Typer" if typer else "click", decorator.lineno,
-                               decorator.func.attr == "command"))
+                               decorator.func.attr == "command"
+                               or isinstance(alone, ast.Constant) and alone.value is True))
 
     # --- the whole ----------------------------------------------------------------
 
