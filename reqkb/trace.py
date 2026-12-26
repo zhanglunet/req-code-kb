@@ -226,9 +226,9 @@ def _definitions(snapshot: Snapshot, path: str, authors: dict[int, str],
              "users": users[a["id"]], "inside": sorted(inside[a["id"]])} for a in atoms]
 
 
-def _imports(snapshot: Snapshot) -> dict[str, dict[str, set[str]]]:
-    """Files by the files importing them, with the names taken
-    ("" for the module). Constants are only seen here, as are modules
+def _imports(snapshot: Snapshot) -> dict[str, dict[str, dict[str, bool]]]:
+    """Files by the files importing them, with the names taken ("" for
+    the module) and whether that is only for a type, gone once it runs. Constants are only seen here, as are modules
     imported by their bare name from a directory put on the path."""
     places = {re.sub(r"(?:/__init__)?\.py$", "", row["path"]): row["path"]
               for row in snapshot.files("ok") if row["path"].endswith(".py")}
@@ -251,14 +251,15 @@ def _imports(snapshot: Snapshot) -> dict[str, dict[str, set[str]]]:
         near = [p for p in found if p.rpartition("/")[0] == path.rpartition("/")[0]]
         return (near if len(near) == 1 else found)[0] if len(near) == 1 or len(found) == 1 else None
 
-    importers: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    importers: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(dict))
     for path, module, name in snapshot.imports():
         inner = name and resolve(module + ("" if module.endswith(".") else ".") + name, path)
         place = inner or resolve(module, path)
         if place and places[place] != path:
-            importers[places[place]][path].add("" if inner or not name else name)
-    for path, target, name, _ in snapshot.script_imports():
-        importers[target][path].add(name)
+            importers[places[place]][path]["" if inner or not name else name] = False
+    for path, target, name, only_types in snapshot.script_imports():
+        names = importers[target][path]
+        names[name] = bool(only_types) and names.get(name, True)
     return importers
 
 
@@ -303,12 +304,14 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
                     "defs": [], "about": "",
                  "program": False, "way": [], "alone": [], "importers": [
                         {"path": user, "names": sorted(names), "test": _kind(user) == "test"}
+                        | ({"types": True} if all(names.values()) else {})
                         for user, names in sorted(importers.get(path, {}).items())]}
              for path in sorted(changed | set(analysed))}
     for path in analysed:
         for definition in _definitions(snapshot, path, authors[path], owner):
             definition["users"] = [_user(snapshot, link) for link in definition["users"]]
             files[path]["defs"].append(definition)
+        files[path]["types"] = _only_types(snapshot, path)
         files[path]["about"] = about(snapshot, path, compiled)
     chains = build_chains(snapshot)
     if outline is not None:
@@ -599,12 +602,22 @@ def _has_main(snapshot: Snapshot, path: str) -> bool:
                for line in snapshot.lines(path))
 
 
+def _only_types(snapshot: Snapshot, path: str) -> bool:
+    """Whether there is nothing in a file that could run."""
+    atoms = snapshot.in_file(path)
+    return bool(atoms) and all(a["type"] in ("interface", "type") for a in atoms)
+
+
 def _reach(files: dict[str, dict], entries: list[str]) -> dict[str, list[str]]:
-    """The shortest chain of imports from an entry point to each file."""
+    """The shortest chain of imports from an entry point to each file.
+    One for a type alone loads nothing, so it only leads to a file with
+    nothing but types."""
     imports = defaultdict(list)
     for path, file in files.items():
         for user in file["importers"]:
-            imports[user["path"]].append(path)
+            if file.get("types") or not (user.get("types") or files.get(
+                    user["path"], {}).get("types")):
+                imports[user["path"]].append(path)
     ways = {path: [path] for path in entries}
     waiting = list(entries)
     for path in waiting:

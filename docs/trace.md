@@ -113,6 +113,7 @@ reqkb impact src/lib/save.ts --language typescript --language javascript
 
 **怎么找到被导入的文件。** 看相对路径、`tsconfig.json` 的 `paths` 和 `baseUrl`（包括 `extends`）、`package.json` 的 `imports`，
 以及同一个仓库里别的包。包的入口指向构建后的 `dist` 时，改找它的源码。没有设置时，`@/` 当作 `src/`。经过 `index.ts` 转手导出的会连到真正的定义。
+只为类型写的导入（`import type`，或导入的只是接口、类型）运行时不存在：查影响时照样列出，判断一个文件有没有接进程序时不算。
 
 **怎么找到被调用的方法。** 看写明的类型、变量的初始值、`new`、构造函数的参数和函数的返回值。看不出是哪个类的不列。
 

@@ -46,6 +46,7 @@ class Configs(unittest.TestCase):
                 ".": {"import": "./dist/index.js"}, "./*": "./dist/*.js"}},
             "packages/ui/package.json": {"name": "ui", "main": "main.ts"},
             "plain/package.json": {}})
+        self.assertEqual(places.settings.keys(), {"web"})
         for module, path, expected in (
                 ("./lib/b", "web/src/a.ts", "web/src/lib/b.tsx"),
                 ("./lib", "web/src/a.ts", "web/src/lib/index.ts"),
@@ -206,6 +207,21 @@ class Uses(unittest.TestCase):
             self.assertEqual([(a["qualname"], a["start_line"]) for a in snapshot.in_file("View.vue")
                               if a["type"] != "script"], [("x", 6)])
 
+    def test_a_whole_file_that_is_a_function(self):
+        self.assertEqual(self.links({
+            "send.js": "module.exports = function () {};\n",
+            "use.js": "const send = require('./send');\nfunction go() { send(); }\n"}),
+            {("use.js:go", "send.js:default", "call")})
+
+    def test_settings_under_another_name(self):
+        self.assertEqual(self.links({
+            "package.json": "{}", "tsconfig.json": '{"extends": "./config/compiler"}',
+            "config/compiler.json": '{"extends": "../base.json"}',
+            "base.json": '{"compilerOptions": {"paths": {"%/*": ["./code/*"]}}}',
+            "code/a.ts": "export function a() {}\n",
+            "code/b.ts": "import { a } from '%/a';\nexport function b() { a(); }\n"}),
+            {("code/b.ts:b", "code/a.ts:a", "call")})
+
     def test_a_kept_file_gives_the_same(self):
         self.links({
             "a.ts": "export class A { b() {} }\nexport const c = { d: () => 1 };\n",
@@ -245,6 +261,20 @@ class Uses(unittest.TestCase):
         states = {p: json.loads(self.run_cli("impact", p, "--json"))["state"]
                   for p in ("scripts/seed.ts", "src/unused.ts")}
         self.assertEqual(states, {"scripts/seed.ts": "alone", "src/unused.ts": "alone"})
+        # Taking a type from a file does not run it.
+        self.repo.commit("types", {
+            "src/main.ts": "/** Starts it. */\nimport type { Late } from './late';\nimport { Row } from './rows';\n"
+                           "import { type Other, now } from './now';\n"
+                           "now(null as unknown as Late | Row | Other);\n",
+            "src/late.ts": "import './deep';\nexport class Late {}\n", "src/deep.ts": "export const d = 1;\n",
+            "src/rows.ts": "import type { Late } from './late';\nexport interface Row { a: Late }\n",
+            "src/now.ts": "export type Other = 1;\nexport function now(a: any) {}\n"})
+        states = {p: json.loads(self.run_cli("impact", f"src/{p}.ts", "--json"))
+                  for p in ("late", "deep", "rows", "now")}
+        self.assertEqual({p: a["state"] for p, a in states.items()},
+                         {"late": "off", "deep": "off", "rows": "on", "now": "on"})
+        self.assertEqual([u["path"] for u in states["late"]["used_by"]["code"]],
+                         ["src/main.ts", "src/rows.ts"])
         self.assertIn("Starts it.", self.run_cli("impact", "src/main.ts"))
 
 

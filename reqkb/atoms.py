@@ -27,7 +27,6 @@ import sqlite3
 import subprocess
 import warnings
 import zlib
-from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -52,7 +51,7 @@ from .records import Atom, FileRecord, dump, load, parser_versions, readers
 from .retrieve import split_markdown_sections
 from .testlinks import Command, collect, is_overload, link_uses
 from .treesitter import MODULE, SCRIPTS, load_language, parse_code
-from .tsproject import CONFIG_RE, TsProject, link_modules, read_config
+from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
@@ -458,9 +457,6 @@ def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
     with closing(_Blobs(repo)) as blobs:
         # Best path first, so that of identical files that one is kept.
         for record in sorted(records, key=lambda r: _path_rank(r.path)):
-            if configs is not None and record.reason == "file-type" and CONFIG_RE.search(record.path) \
-                    and record.size <= MAX_MD_BYTES:
-                configs[record.path] = read_config(decode_text(blobs.read(record.blob))[0])
             if record.status != "ok":
                 continue
             if found := (previous or {}).get((record.path, record.blob)):
@@ -469,7 +465,22 @@ def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
             else:
                 _read_atoms(record, blobs.read(record.blob), originals)
                 counts["read"] += 1
+        if configs is not None:
+            _read_configs({r.path: r for r in records if r.reason == "file-type"
+                           and r.size <= MAX_MD_BYTES}, blobs, configs)
     return sorted(records, key=lambda r: r.path), counts
+
+
+def _read_configs(records: dict[str, FileRecord], blobs: _Blobs, configs: dict[str, dict]) -> None:
+    """Takes in the settings of packages and compilers, and those they
+    extend, which may have any name."""
+    waiting = [path for path in records if CONFIG_RE.search(path)]
+    while waiting:
+        for path in waiting:
+            configs[path] = read_config(decode_text(blobs.read(records[path].blob))[0])
+        known = Places(set(), configs)
+        waiting = sorted({p for path in waiting for places in known.above(path)
+                          if (p := next((p for p in places if p in records), None))} - configs.keys())
 
 
 # --- storing ----------------------------------------------------------

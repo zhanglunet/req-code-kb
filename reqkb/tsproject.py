@@ -69,6 +69,8 @@ class Places:
         self.settings: dict[str, list[str]] = defaultdict(list)  # directory -> tsconfig files
         for path, config in sorted(configs.items()):
             home, _, name = path.rpartition("/")
+            if not CONFIG_RE.search(path):
+                continue  # only there as another one extends it
             if name == "package.json":
                 self.homes.add(home)
                 if isinstance(config.get("name"), str):
@@ -171,9 +173,16 @@ class Places:
             if isinstance(paths, dict) else []
         if isinstance(base, str) and root is not None:
             found.append(("*", [f"{root}/*" if root else "*"]))
-        above = config.get("extends")
-        for other in ([above] if isinstance(above, str) else above if isinstance(above, list) else []):
-            if depth > 5 or not isinstance(other, str):
+        for places in self.above(file) if depth <= 5 and not isinstance(paths, dict) else ():
+            if place := next((p for p in places if p in self.configs), None):
+                found += self._paths(place, depth + 1)
+        return found
+
+    def above(self, file: str) -> Iterator[list[str]]:
+        """Where the settings may be that a tsconfig.json extends."""
+        given, home = self.configs[file].get("extends"), file.rpartition("/")[0]
+        for other in given if isinstance(given, list) else [given]:
+            if not isinstance(other, str):
                 continue
             if other.startswith("."):
                 target = _joined(home, other)
@@ -182,12 +191,8 @@ class Places:
                 if name not in self.packages:
                     continue
                 target = _joined(self.packages[name], "." + other[len(name):])
-            for place in (target, f"{target}.json", f"{target}/tsconfig.json"):
-                if place in self.configs:
-                    if not isinstance(paths, dict):
-                        found += self._paths(place, depth + 1)
-                    break
-        return found
+            if target:
+                yield [target, f"{target}.json", f"{target}/tsconfig.json"]
 
     def package(self, name: str, inner: str) -> str | None:
         """A file of another package here. Its settings often name what
@@ -288,12 +293,17 @@ class TsProject:
 
     def imports(self) -> Iterator[tuple[str, str, str, bool]]:
         """Importing file, imported file, name or "", and whether only
-        for its types."""
+        for its types: then the compiler takes the import away."""
         for path, module in self.modules.items():
             for source, names, _, only_types in module.imports:
                 if (target := self.file(source, path)) and target != path:
                     for name in names:
-                        yield path, target, name, only_types
+                        yield path, target, name, only_types or self._is_type(target, name)
+
+    def _is_type(self, path: str, name: str) -> bool:
+        found = self.exported(path, name)
+        keys = self.named(*found) if found else ()
+        return bool(keys) and all(self.definition(k)["type"] in ("interface", "type") for k in keys)
 
     def exported(self, path: str, name: str) -> tuple[str, int] | None:
         """The node for an exported name, and the file it is in."""
@@ -416,13 +426,13 @@ class TsProject:
             if not module.startswith((".", "/")):
                 yield Value("ext", path, -1, module if name == "*" else f"{module}.{name}")
         elif name == "*":
-            if whole := self.modules[target].exports.get("="):
+            if (whole := self.modules[target].exports.get("=")) is not None:
                 yield from self.eval(target, whole)
             else:
                 yield Value("mod", target)
         elif found := self.exported(target, name):
             yield from self.eval(*found)
-        elif whole := self.modules[target].exports.get("="):
+        elif (whole := self.modules[target].exports.get("=")) is not None:
             for value in self.eval(target, whole):
                 yield from self.member(value, name)
 

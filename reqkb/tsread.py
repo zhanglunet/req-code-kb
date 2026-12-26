@@ -327,7 +327,7 @@ class _Reader:
     def imported(self, node) -> None:
         source = self.text(node.child_by_field_name("source"))[1:-1]
         only_types = any(c.type == "type" for c in node.children)
-        names = []
+        names, types = [], []
         clause = next((c for c in node.named_children if c.type == "import_clause"), None)
         for part in clause.named_children if clause is not None else ():
             if part.type == "identifier":
@@ -341,13 +341,16 @@ class _Reader:
                     if item.type == "import_specifier":
                         name = self.text(item.child_by_field_name("name")).strip("\"'")
                         self.link(self.text(item.child_by_field_name("alias")) or name, source, name)
-                        names.append(name)
+                        (types if any(c.type == "type" for c in item.children) else names).append(name)
         required = next((c for c in node.named_children if c.type == "import_require_clause"), None)
         if required is not None:  # import x = require("y")
             source = self.text(required.child_by_field_name("source"))[1:-1]
             self.link(self.text(required.named_child(0)), source, "*")
-        if source:
-            self.module.imports.append([source, names or [""], node.start_point.row + 1, only_types])
+        line = node.start_point.row + 1
+        if source and (names or not types):
+            self.module.imports.append([source, names or [""], line, only_types])
+        if source and types:  # import { type A }
+            self.module.imports.append([source, types, line, True])
 
     def link(self, name: str, source: str, wanted: str) -> None:
         self.links.append([source, wanted])
