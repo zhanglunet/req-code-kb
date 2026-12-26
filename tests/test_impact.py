@@ -135,6 +135,14 @@ class Impact(unittest.TestCase):
         # Nothing of it shows up as a change of the project.
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
 
+    def test_another_python_reads_the_code_again(self):
+        self.ask("PRD-31")
+        with mock.patch("reqkb.records.platform.python_version", return_value="3.99.0"), \
+                mock.patch("reqkb.cli.trace", wraps=cli.trace) as made:
+            self.ask("PRD-31")
+            self.ask("PRD-31")
+        self.assertEqual(made.call_count, 1)
+
     def test_the_map_can_say_how_ids_are_written(self):
         self.repo.commit("JOB-7 rename", {"app/other.py": "X = 1\n"})
         (self.root / "reqkb.json").write_text(json.dumps({"id": r"JOB-\d+"}), encoding="utf-8")

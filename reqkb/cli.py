@@ -38,6 +38,7 @@ from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, 
 from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import decode_text, parse_repo
 from .qa import ask
+from .records import readers
 from .render import (
     manifest_shared_map,
     refresh_manifest_shared,
@@ -473,8 +474,11 @@ def _trace(args, *, cached: bool = False) -> dict:
         commit = subprocess.run(
             ["git", "-C", repo_path, "rev-parse", "--verify", args.commit + "^{commit}"],
             capture_output=True, text=True, check=False).stdout.strip()
-        made_from = [__version__, commit, name, pattern, args.kb, sorted(args.language), outline]
-        if cached and commit and not args.kb:
+        read_by = readers(args.language)
+        made_from = [read_by, commit, name, pattern, sorted(args.language), outline]
+        # Not kept when a parser's version is unknown: it could have changed.
+        cached = cached and bool(commit) and not args.kb and read_by.keys() >= set(args.language)
+        if cached:
             try:
                 with open(saved, encoding="utf-8") as fh:
                     found = json.load(fh)
