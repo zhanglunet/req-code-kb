@@ -222,7 +222,8 @@ class Map(unittest.TestCase):
         cls.repo.commit("PRD-34/T1 page", {"site/a.css": "a {}\n"})
         db = os.path.join(cls.tmp.name, "atoms.db")
         build_snapshot(str(cls.repo.path), db, repo_name="app")
-        cls.snapshot = cls.enterClassContext(Snapshot(db))
+        cls.snapshot = Snapshot(db).__enter__()
+        cls.addClassCleanup(cls.snapshot.__exit__, None, None, None)
 
     @classmethod
     def tearDownClass(cls):
