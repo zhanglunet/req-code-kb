@@ -46,6 +46,26 @@ jobs:
       - name: Build the site
         run: python site/sitegen.py --out "$RUNNER_TEMP/site"
 
+  # What other projects use: the installed command, and the action.
+  use:
+    name: install and action
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install, and run outside the checkout
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q "$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP"
+          venv/bin/reqkb impact reqkb/trace.py --repo "$GITHUB_WORKSPACE" --id '#\d+'
+      - uses: ./
+        with:
+          id: '#\d+'
+          retention-days: 1
+
   blind:
     name: blind test (click)
     runs-on: ubuntu-latest
@@ -58,16 +78,18 @@ jobs:
       # Pre-PR sources, pinned: see tests/test_blind.py.
       - name: Fetch pre-PR click sources
         run: |
-          git init -q "$RUNNER_TEMP/click"
           for case in \
             3896:dd149eb3129d887a22202c3fafa5ceb0e0d7018d \
             3878:2247b35ea1c47c727d7a06e51fa280e12a863ff6 \
             3902:8abb77a8432e03ed14a95f972b44f905279415a7
           do
             pr="${case%:*}" sha="${case#*:}" dest="$RUNNER_TEMP/click-pre${case%:*}"
-            git -C "$RUNNER_TEMP/click" fetch -q --depth 1 https://github.com/pallets/click.git "$sha"
+            # One repository each: git's background upkeep after a shallow fetch
+            # can make the next fetch in the same repository fail.
+            git init -q "$dest.git"
+            git -C "$dest.git" fetch -q --depth 1 https://github.com/pallets/click.git "$sha"
             mkdir "$dest"
-            git -C "$RUNNER_TEMP/click" archive "$sha" | tar -xf - -C "$dest"
+            git -C "$dest.git" archive "$sha" | tar -xf - -C "$dest"
             echo "CLICK_PRE$pr=$dest" >> "$GITHUB_ENV"
           done
       - name: Run blind test

@@ -1,0 +1,51 @@
+name: 需求和代码图谱
+description: 为当前仓库生成需求和代码图谱网页，放进这次运行的 Artifacts，能看仓库的人才能打开
+inputs:
+  map:
+    description: 图谱文件，默认用仓库根目录的 reqkb.json
+    default: ""
+  id:
+    description: 提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12
+    default: ""
+  retention-days:
+    description: 网页保留几天，0 表示按仓库设置
+    default: "0"
+outputs:
+  url:
+    description: 网页的地址，要登录 GitHub
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - name: Generate the page
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        REQKB_MAP: ${{ inputs.map }}
+        REQKB_ID: ${{ inputs.id }}
+        REQKB_DB: ${{ runner.temp }}/reqkb.sqlite
+        REQKB_OUT: ${{ runner.temp }}/requirements-map.html
+      run: |
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+          echo "::error::需要完整历史，请在 actions/checkout 里加 fetch-depth: 0"
+          exit 1
+        fi
+        python3 -m reqkb trace --map "$REQKB_MAP" --id "$REQKB_ID" --db "$REQKB_DB" \
+          --out "$REQKB_OUT" | tee "$RUNNER_TEMP/reqkb.txt"
+    - name: Keep the page
+      id: upload
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{ runner.temp }}/requirements-map.html
+        archive: false
+        retention-days: ${{ inputs.retention-days }}
+    - name: Link the page
+      shell: bash
+      env:
+        PAGE: ${{ steps.upload.outputs.artifact-url }}
+      run: |
+        {
+          echo "[打开需求和代码图谱]($PAGE)"
+          echo
+          grep -v '^已写入' "$RUNNER_TEMP/reqkb.txt"
+        } >> "$GITHUB_STEP_SUMMARY"

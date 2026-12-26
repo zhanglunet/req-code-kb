@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reqkb"
+description = "Which code each requirement changed, and what a change affects"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "ATTRIBUTION.md"]
+dynamic = ["version", "optional-dependencies"]
+
+[project.urls]
+Repository = "https://github.com/zhanglunet/req-code-kb"
+
+[project.scripts]
+reqkb = "reqkb.cli:main"
+
+[tool.setuptools]
+packages = ["reqkb"]
+
+[tool.setuptools.package-data]
+reqkb = ["trace.html"]
+
+[tool.setuptools.dynamic]
+version = {attr = "reqkb.__version__"}
+optional-dependencies.languages = {file = ["requirements-treesitter.txt"]}

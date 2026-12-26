@@ -10,7 +10,12 @@ groups. No whole-repo dumping.
 
 ## 快速开始
 
-默认流程只用 Python 标准库（Python 3.10+）：
+默认流程只用 Python 标准库（Python 3.10+）。在本仓库目录里可以直接用 `python -m reqkb`；
+想在别的项目里用，先装成命令，见[在你的项目里用](docs/use-in-your-project.md)：
+
+```bash
+pipx install git+https://github.com/zhanglunet/req-code-kb
+```
 
 ```bash
 # 1. 给一个需求建最小上下文并沉淀成知识页

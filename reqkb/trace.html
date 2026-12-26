@@ -42,7 +42,7 @@ li details { margin: 0; font-size: 13px; } li summary { margin: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .card h2 { margin: 0; } .card > p { margin: 2px 0 10px; } .card > p.links { margin: 12px 0 0; }
 .goals { border: 0; border-radius: 0; background: none; } .goals li { padding: 6px 0 6px 12px; border: 0; border-left: 4px solid var(--s); margin-top: 6px; }
-.on { --s: #16875a; } .alone { --s: #2f6fde; } .off { --s: #d97706; } .nil { --s: #94a3b8; }
+.on { --s: #16875a; } .alone { --s: #2f6fde; } .off { --s: #d97706; } .nil, .apart { --s: #94a3b8; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 18px; font-size: 14px; }
 .key span::before, .state::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--s); margin-right: 6px; }
 .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
@@ -131,7 +131,7 @@ function users(all, none) {
 }
 // --- the map: capability, requirement, file, how the program gets there ---
 const O = D.outline;
-const STATES = {on: "接进了程序", alone: "只能单独运行", off: "写好了，但程序没用到", nil: "不含程序代码"};
+const STATES = {on: "接进了程序", alone: "只能单独运行", off: "写好了，但程序没用到", apart: "代码在程序包外面，不知道怎么运行", nil: "不含程序代码"};
 const base = path => path.endsWith("/__init__.py") ? path.split("/").slice(-2).join("/") : path.split("/").at(-1);
 const about = key => O.requirements[key] || {goal: "", relations: []};
 const goal = r => about(r.key).goal || r.title;
@@ -139,7 +139,8 @@ const program = r => [...r.files].filter(p => D.files[p].program && D.files[p].k
 const fileState = f => f.way.length ? "on" : f.alone.length ? "alone" : "off";
 function state(r) {
   const found = program(r).map(p => fileState(D.files[p]));
-  return ["on", "alone", "off"].find(s => found.includes(s)) || "nil";
+  return ["on", "alone", "off"].find(s => found.includes(s))
+    || ([...r.files].some(p => D.files[p].now && D.files[p].read && D.files[p].kind === "code") ? "apart" : "nil");
 }
 const count = (rs, s) => rs.filter(r => state(r) === s).length;
 const inCapability = id => [...reqs.values()].filter(r => about(r.key).capability === id);
@@ -224,7 +225,8 @@ function mapPage() {
       const rs = sorted(inCapability(c.id));
       return el("section", {class: "card"}, el("h2", null, link("#/c/" + encodeURIComponent(c.id), c.name)), el("p", {class: "muted"}, c.about), goals(rs), near(c.id));
     }), rest.length ? el("section", {class: "card"}, el("h2", null, "还没归类"), goals(sorted(rest))) : ""),
-    el("p", {class: "muted"}, el("br"), "业务能力和“要解决什么”是 Claude 读仓库里的设计文档后归纳的，出处在每条需求的页面里。" + STATIC)];
+    el("p", {class: "muted"}, el("br"), "业务能力和“要解决什么”是读仓库里的设计文档后归纳的，出处在每条需求的页面里。" + STATIC),
+    O.problems.length ? el("details", null, el("summary", null, `图谱文件里有 ${O.problems.length} 处对不上现在的仓库，没有画出来`), list(O.problems.map(p => li(p)))) : ""];
 }
 function capabilityPage(id) {
   const c = O && O.capabilities.find(c => c.id === id);
@@ -263,10 +265,10 @@ function requirementMap(r) {
   const columns = [{title: "本条需求", nodes: [{id: r.key, me: true, state: state(r), kids: [goal(r), small(r.name)]}]},
     {title: "代码文件：做什么", nodes: paths.map(fileNode)}, ...tail].filter(c => c.nodes.length);
   return [a.goal ? [el("h2", null, "要解决什么"), el("p", null, a.goal, "。"),
-      el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "Claude 归纳自 ", D.files[a.source] ? fileLink(a.source) : a.source)] : "",
+      el("p", {class: "muted"}, c ? ["属于 ", link("#/c/" + encodeURIComponent(c.id), c.name), "。"] : "", "归纳自 ", D.files[a.source] ? fileLink(a.source) : a.source)] : "",
     el("h2", null, "落在哪些代码上"), el("p", null, el("span", {class: "state " + state(r)}, STATES[state(r)])),
     paths.length ? [graph(columns, [...paths.map(p => [r.key, p]), ...edges], widths(columns)), el("p", {class: "muted"}, STATIC)]
-      : el("p", {class: "muted"}, "它改的是文档、网站、配置或插件清单，见下面的文件。"),
+      : el("p", {class: "muted"}, state(r) === "apart" ? "它的代码不在程序包里，也没有自己的入口，见下面的文件。" : "它改的是文档、网站、配置或插件清单，见下面的文件。"),
     el("h2", null, "和哪些需求有关"), relationList(relations(r.key), r.key)];
 }
 const LIMIT = "只列能确定的调用和导入，主要支持 Python。按名字动态调用的看不出来，实际波及面可能更大。";
