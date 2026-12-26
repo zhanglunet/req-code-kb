@@ -39,6 +39,8 @@
 
 ## 命令行里查到什么
 
+![改 failover_audit.py 之前：它为 3 条需求改过，被 3 个代码文件和 8 个测试文件用到](images/figure-problem-light.png)
+
 假设要改 `failover_audit.py`，先查它：
 
 ```bash

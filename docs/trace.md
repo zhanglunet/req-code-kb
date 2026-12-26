@@ -11,6 +11,8 @@
 python -m reqkb trace --repo <仓库路径或 URL> --out trace.html
 ```
 
+![从 Git 提交、Python 代码和 reqkb.json 算出图谱，再用 reqkb impact 和 reqkb trace 查看](images/figure-inside-light.png)
+
 装成命令、在命令行里查一个文件、合并后自动更新网页，见[在你的项目里用](use-in-your-project.md)。
 
 用浏览器打开 `trace.html`。它是单个文件，不联网也能用。仓库要有完整历史，浅克隆会漏掉旧提交。

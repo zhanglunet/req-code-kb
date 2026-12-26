@@ -44,11 +44,17 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 要多放一份，在 `sitegen.py` 的 `DOCS` 里加一行。图片放在 `docs/images/`。
 `llms.txt` 也由这份清单生成，给 AI 工具找文档用。
 
+## 首页的三张图
+
+图写在 `figures.py` 里。README 和 `docs/` 用的是它们的截图，改了图要按
+`tools/figure_images.js` 开头的说明重新生成。
+
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
+| `figures.py` | 首页的三张图：解决什么问题、怎么用、里面怎么工作 |
 | `sources.json` | 知识库来源清单 |
 | `templates/base.html` | 页面骨架 |
 | `templates/style.css` | 全站样式（浅色/深色主题与响应式排版） |

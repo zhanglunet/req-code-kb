@@ -555,6 +555,134 @@ blockquote p { margin: 0; }
   margin: 0;
 }
 
+/* ------------------------------------------------- Home: figures */
+.figs { margin: 40px 0 28px; }
+.figs > h2 { margin: 0 0 16px; font-size: 22px; }
+
+.fig {
+  margin: 0 0 20px;
+  padding: 24px 26px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+.fig h3 { margin: 0 0 6px; font-size: 18px; }
+.fig figcaption { margin-bottom: 20px; }
+.fig figcaption p { margin: 0; color: var(--muted); font-size: 14px; }
+.fig ul, .fig ol { list-style: none; margin: 0; padding: 0; }
+
+.fig-head {
+  margin: 0;
+  height: 28px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.fig-note { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
+
+.fig-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.fig-box strong, .fig-box code { font-size: 14px; color: var(--ink); }
+.fig-box code { padding: 0; border: none; background: none; font-weight: 600; overflow-wrap: anywhere; }
+.fig-box.is-step { border-color: var(--accent); background: var(--accent-soft); }
+.fig-box.is-test { border-color: var(--hop1); background: var(--hop1-soft); }
+.fig-box.is-main { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.fig-box.is-main strong, .fig-box.is-main code { color: var(--accent-ink); }
+.fig-tag { font-size: 12px; color: var(--accent); }
+
+/* Columns of boxes with lines between them. The boxes of a column are
+   equally tall, which is where the ends of the lines are drawn. */
+.fig-row { display: grid; align-items: stretch; }
+.fig-problem { grid-template-columns: 1.3fr 72px 1fr 72px 1fr; }
+.fig-inside { grid-template-columns: 1.1fr 32px 1.1fr 48px 0.9fr 48px 1.1fr; }
+.fig-col { display: flex; flex-direction: column; min-width: 0; }
+.fig-col ul { flex: 1; display: grid; grid-auto-rows: 1fr; }
+.fig-col .fig-box { margin: 5px 0; }
+.fig-col .fig-box.is-main { align-self: center; padding: 18px 14px; }
+.fig-lines { padding-top: 28px; }
+.fig-lines svg { display: block; width: 100%; height: 100%; }
+.fig-lines path {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Steps in a row, an arrow before each but the first. */
+.fig-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
+.fig .fig-steps { margin-bottom: 22px; }
+.fig-steps .fig-box { position: relative; justify-content: flex-start; }
+.fig-steps .fig-tag { margin-top: 4px; }
+.fig-steps .fig-box + .fig-box::before {
+  content: "→";
+  position: absolute;
+  left: -33px;
+  top: 50%;
+  width: 32px;
+  text-align: center;
+  transform: translateY(-50%);
+  font-size: 18px;
+  color: var(--muted);
+}
+
+/* From below the last step back up to the first. */
+.fig .fig-cycle .fig-steps { margin-bottom: 0; }
+.fig-return {
+  position: relative;
+  margin: 8px calc((100% - 96px) / 8) 0;
+  padding: 0 0 6px;
+  border: 1.5px solid var(--muted);
+  border-top: none;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fig-return::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: -4px;
+  border: 5px solid transparent;
+  border-top: none;
+  border-bottom: 7px solid var(--muted);
+}
+
+@media (max-width: 860px) {
+  .fig { padding: 20px 18px; }
+  .fig-problem, .fig-inside { grid-template-columns: minmax(0, 1fr); }
+  .fig-col ul { grid-auto-rows: auto; }
+  .fig-lines { padding: 6px 0; text-align: center; }
+  .fig-lines svg { display: none; }
+  .fig-lines::before { content: "↓"; font-size: 18px; line-height: 1; color: var(--muted); }
+  .fig-steps { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .fig-steps .fig-box + .fig-box::before {
+    content: "↓";
+    left: 0;
+    top: -13px;
+    width: 100%;
+  }
+  .fig-return { margin: 10px 0 0; padding: 0; border: none; }
+  .fig-return::before { content: "↺ "; position: static; border: none; }
+}
+
 /* ------------------------------------------- Home: use it yourself */
 .use-panel { margin-bottom: 28px; }
 .use-panel h2 { margin: 0 0 8px; font-size: 20px; }
