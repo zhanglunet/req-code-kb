@@ -366,20 +366,20 @@ class _Reader:
             # Post.save(post) names all its arguments, post.save() does not.
             bound = not any(self.project.is_class(v)
                             for v in self.project.eval(call.func.value, path))
-        return skipped(call, function, bound, self._differ)
+        return skipped(call, function, bound, self._same)
 
-    def _differ(self, one: str, other: str) -> bool:
-        """Whether two members, ``Mode.FAST`` and ``Mode.SAFE``, are
-        written with different constants in the one class of that name."""
+    def _same(self, one: str, other: str) -> bool | None:
+        """Whether two members, ``Mode.FAST`` and ``Mode.SAFE``, have one
+        value; None unless one class has each name and gives constants."""
         values = []
         for member in (one, other):
             owner, _, name = member.partition(".")
-            found = self.classes.get(owner, ())
-            given = self.project.class_of(found[0]).attributes.get(name, ()) if len(found) == 1 else ()
-            if len(given) != 1 or not isinstance(given[0][0], ast.Constant):
-                return False
-            values.append(given[0][0].value)
-        return values[0] != values[1]
+            if len(found := self.classes.get(owner, ())) != 1:
+                return None
+            given = self.project.class_of(found[0]).attributes.get(name, ())
+            values.append(given[0][0].value if len(given) == 1
+                          and isinstance(given[0][0], ast.Constant) else ast)
+        return True if one == other else None if ast in values else values[0] == values[1]
 
     @staticmethod
     def _is_plain(node: ast.expr) -> bool:

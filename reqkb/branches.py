@@ -24,16 +24,16 @@ class _Name(str):
 class _Known(dict):
     """Parameters by name, and what tells two members of a class apart."""
 
-    differ: Callable[[str, str], bool]
+    same: Callable[[str, str], bool | None]
 
 
 def skipped(call: ast.Call, function: ast.AST, bound: bool,
-            differ: Callable[[str, str], bool]) -> frozenset[int]:
+            same: Callable[[str, str], bool | None]) -> frozenset[int]:
     """Lines of ``function`` that ``call`` cannot reach. ``bound``: its
-    first parameter is not among the arguments. ``differ``: whether
-    ``Mode.FAST`` and ``Mode.SAFE`` are certain to be two values."""
+    first parameter is not among the arguments. ``same``: whether
+    ``Mode.FAST`` and ``Mode.SAFE`` are one value, None if not known."""
     known = _Known(_given(call, function, bound))
-    known.differ = differ
+    known.same = same
     if not known:
         return frozenset()
     found: set[int] = set()
@@ -155,7 +155,7 @@ def _same(left: object, right: object, known: _Known) -> object:
     if left is UNKNOWN or right is UNKNOWN:
         return UNKNOWN
     if isinstance(left, _Name) and isinstance(right, _Name):
-        return True if left == right else False if known.differ(left, right) else UNKNOWN
+        return UNKNOWN if (same := known.same(left, right)) is None else same
     if isinstance(left, _Name) or isinstance(right, _Name):
         return UNKNOWN  # Mode.FAST may be the very text, or None
     return left == right

@@ -96,6 +96,8 @@ class Branches(unittest.TestCase):
         save = "def save(mode=Mode.FAST):\n    if mode == Mode.FAST:\n        log()\n"
         calls = ("save()", "save(Mode.SAFE)", "save(Mode.USUAL)", "save(Mode.NEW)")
         self.assertEqual(self.sure(mode + save, *calls), [True, False, True, True])
+        # Two classes of one name may give two values.
+        self.assertEqual(self.sure(mode + mode + save.replace("==", "!="), "save()"), [True])
         # Nothing is known of a class from elsewhere.
         self.assertEqual(self.sure(save, *calls), [True] * 4)
 
