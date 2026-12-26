@@ -257,7 +257,7 @@ def _imports(snapshot: Snapshot) -> dict[str, dict[str, dict[str, bool]]]:
         place = inner or resolve(module, path)
         if place and places[place] != path:
             importers[places[place]][path]["" if inner or not name else name] = False
-    for path, target, name, only_types in snapshot.script_imports():
+    for path, target, name, only_types, _ in snapshot.script_imports():
         names = importers[target][path]
         names[name] = bool(only_types) and names.get(name, True)
     return importers
@@ -307,11 +307,13 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
                         | ({"types": True} if all(names.values()) else {})
                         for user, names in sorted(importers.get(path, {}).items())]}
              for path in sorted(changed | set(analysed))}
+    # A file with nothing but types can still load others.
+    loading = {path for path, *_, loads in snapshot.script_imports() if loads}
     for path in analysed:
         for definition in _definitions(snapshot, path, authors[path], owner):
             definition["users"] = [_user(snapshot, link) for link in definition["users"]]
             files[path]["defs"].append(definition)
-        files[path]["types"] = _only_types(snapshot, path)
+        files[path]["types"] = path not in loading and _only_types(snapshot, path)
         files[path]["about"] = about(snapshot, path, compiled)
     chains = build_chains(snapshot)
     if outline is not None:

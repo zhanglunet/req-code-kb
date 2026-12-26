@@ -258,6 +258,7 @@ export async function POST() { return sql`INSERT INTO items (id) VALUES (1)`; }
 <button onclick="load(3)">看</button>
 <script src="/app.js"></script>
 """,
+            "web/plain.html": "<p>no script</p>\n",
             "web/app.js": """async function load(id) { await fetch("/api/posts/" + id + "/read", { method: "POST" }); }
 document.getElementById("all").addEventListener("click", () => fetch("/api/posts"));
 """,

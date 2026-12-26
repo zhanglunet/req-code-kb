@@ -55,7 +55,7 @@ from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 11
+FORMAT_VERSION = 12
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
@@ -115,7 +115,7 @@ CREATE TABLE imports (
     module TEXT NOT NULL, name TEXT);
 CREATE TABLE script_imports (
     path TEXT NOT NULL REFERENCES files(path), target TEXT NOT NULL REFERENCES files(path),
-    name TEXT NOT NULL, only_types INTEGER NOT NULL);
+    name TEXT NOT NULL, only_types INTEGER NOT NULL, loads INTEGER NOT NULL);
 CREATE TABLE kept (path TEXT PRIMARY KEY REFERENCES files(path), result BLOB NOT NULL);
 """
 # Atom types a call can lead to; a script entry point has no callable name.
@@ -484,7 +484,7 @@ def _read_configs(records: dict[str, FileRecord], blobs: _Blobs, configs: dict[s
             # For the call chains, which look at it again.
             records[path].content = zlib.compress(text.encode("utf-8", "surrogatepass"))
         known = Places(set(), configs)
-        waiting = sorted({p for path in waiting for places in known.above(path)
+        waiting = sorted({p for path in waiting if path in configs for places in known.above(path)
                           if (p := next((p for p in places if p in records), None))} - configs.keys())
 
 
@@ -653,7 +653,7 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?)", call_rows())
     connection.executemany("INSERT INTO imports VALUES (?, ?, ?, ?)", [
         (r.path, line, module, name) for r in records for module, name, line in r.imports])
-    connection.executemany("INSERT INTO script_imports VALUES (?, ?, ?, ?)",
+    connection.executemany("INSERT INTO script_imports VALUES (?, ?, ?, ?, ?)",
                            sorted(set(project.imports())))
     connection.execute("INSERT INTO meta VALUES ('run', ?)", (json.dumps(sorted(project.places.run())),))
 
@@ -982,9 +982,10 @@ class Snapshot:
             "AND content IS NOT NULL ORDER BY path")}
         return modules, settings
 
-    def script_imports(self) -> list[tuple[str, str, str, int]]:
+    def script_imports(self) -> list[tuple[str, str, str, int, int]]:
         """Of JavaScript and TypeScript: importing file, imported file,
-        name or "" for the module, whether only for its types."""
+        name or "" for the module, whether only for its types, and
+        whether it loads the file even if the name is not used."""
         return [tuple(row) for row in self._db.execute(
             "SELECT * FROM script_imports ORDER BY path, target, name")]
 

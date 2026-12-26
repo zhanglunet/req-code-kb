@@ -320,7 +320,7 @@ _VISITORS = {
 _CALL_NODES = {"call_expression", "new_expression", "command", "invocation"}
 
 
-_VUE_SCRIPT_RE = re.compile(r"^<script\b([^>]*)>(.*?)^</script\s*>", re.S | re.M)
+_VUE_SCRIPT_RE = re.compile(r"^<script\b([^>]*)>(.*?)</script\s*>", re.S | re.M)
 
 
 def vue_scripts(text: str) -> tuple[str, str]:

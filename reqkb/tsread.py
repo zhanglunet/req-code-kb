@@ -332,7 +332,7 @@ class _Reader:
                 and (pattern := around.child_by_field_name("name")).type == "object_pattern":
             names = [name for part in pattern.named_children if (name := js_key(
                 part.child_by_field_name("key") or part.child_by_field_name("left") or part))]
-        self.module.imports.append([self.text(first)[1:-1], names, node.start_point.row + 1, False])
+        self.module.imports.append([self.text(first)[1:-1], names, node.start_point.row + 1, False, True])
 
     def imported(self, node) -> None:
         source = self.text(node.child_by_field_name("source"))[1:-1]
@@ -358,9 +358,10 @@ class _Reader:
             self.link(self.text(required.named_child(0)), source, "*")
         line = node.start_point.row + 1
         if source and (names or not types):
-            self.module.imports.append([source, names or [""], line, only_types])
+            self.module.imports.append([source, names or [""], line, only_types,
+                                        clause is None and required is None])
         if source and types:  # import { type A }
-            self.module.imports.append([source, types, line, True])
+            self.module.imports.append([source, types, line, True, False])
 
     def link(self, name: str, source: str, wanted: str) -> None:
         self.links.append([source, wanted])
@@ -386,7 +387,7 @@ class _Reader:
             if not names:
                 self.module.stars.append(source)
             self.module.imports.append([source, names or ["*"], line,
-                                        any(c.type == "type" for c in node.children)])
+                                        any(c.type == "type" for c in node.children), True])
             return []
         default = any(c.type == "default" for c in node.children)
         found = []

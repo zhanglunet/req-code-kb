@@ -222,6 +222,20 @@ class Uses(unittest.TestCase):
             "code/b.ts": "import { a } from '%/a';\nexport function b() { a(); }\n"}),
             {("code/b.ts:b", "code/a.ts:a", "call")})
 
+    def test_a_base_from_another_file(self):
+        self.assertEqual(self.links({
+            "tsconfig.json": '{"extends": "./config/base.json", "compilerOptions": {"paths": {"@/*": ["*"]}}}',
+            "config/base.json": '{"compilerOptions": {"baseUrl": "../src"}}',
+            "src/a.ts": "export function a() {}\n",
+            "main.ts": "import { a } from '@/a';\nexport function b() { a(); }\n"}),
+            {("main.ts:b", "src/a.ts:a", "call")})
+
+    def test_a_vue_script_on_one_line(self):
+        self.assertEqual(self.links({
+            "a.ts": "export function a() {}\n",
+            "V.vue": "<script setup lang=\"ts\">import { a } from './a'; const f = () => a();</script>\n<template/>\n"}),
+            {("V.vue:f", "a.ts:a", "call")})
+
     def test_a_kept_file_gives_the_same(self):
         self.links({
             "a.ts": "export class A { b() {} }\nexport const c = { d: () => 1 };\n",
@@ -264,15 +278,18 @@ class Uses(unittest.TestCase):
         # Taking a type from a file does not run it.
         self.repo.commit("types", {
             "src/main.ts": "/** Starts it. */\nimport type { Late } from './late';\nimport { Row } from './rows';\n"
-                           "import { type Other, now } from './now';\n"
+                           "import { type Other, now } from './now';\nimport './both';\n"
                            "now(null as unknown as Late | Row | Other);\n",
             "src/late.ts": "import './deep';\nexport class Late {}\n", "src/deep.ts": "export const d = 1;\n",
+            "src/both.ts": "import './start';\nexport { v } from './value';\nexport interface Both { a: 1 }\n",
+            "src/start.ts": "export const s = 1;\n", "src/value.ts": "export const v = 1;\n",
             "src/rows.ts": "import type { Late } from './late';\nexport interface Row { a: Late }\n",
             "src/now.ts": "export type Other = 1;\nexport function now(a: any) {}\n"})
         states = {p: json.loads(self.run_cli("impact", f"src/{p}.ts", "--json"))
-                  for p in ("late", "deep", "rows", "now")}
+                  for p in ("late", "deep", "rows", "now", "both", "start", "value")}
         self.assertEqual({p: a["state"] for p, a in states.items()},
-                         {"late": "off", "deep": "off", "rows": "on", "now": "on"})
+                         {"late": "off", "deep": "off", "rows": "on", "now": "on",
+                          "both": "on", "start": "on", "value": "on"})
         self.assertEqual([u["path"] for u in states["late"]["used_by"]["code"]],
                          ["src/main.ts", "src/rows.ts"])
         self.assertIn("Starts it.", self.run_cli("impact", "src/main.ts"))

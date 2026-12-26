@@ -176,18 +176,30 @@ class Places:
         config, home = self.configs.get(file, {}), file.rpartition("/")[0]
         options = config.get("compilerOptions")
         options = options if isinstance(options, dict) else {}
-        base, paths = options.get("baseUrl"), options.get("paths")
-        root = _joined(home, base) if isinstance(base, str) else home
+        paths = options.get("paths")
+        base = self._base(file) if isinstance(paths, dict) or "baseUrl" in options else None
+        root = home if base is None else base
         found = [(prefix, [t for target in targets if isinstance(target, str)
                            and (t := _joined(root or "", target)) is not None])
                  for prefix, targets in paths.items() if isinstance(targets, list)] \
             if isinstance(paths, dict) else []
-        if isinstance(base, str) and root is not None:
+        if base is not None:
             found.append(("*", [f"{root}/*" if root else "*"]))
         for places in self.above(file) if depth <= 5 and not isinstance(paths, dict) else ():
             if place := next((p for p in places if p in self.configs), None):
                 found += self._paths(place, depth + 1)
         return found
+
+    def _base(self, file: str, depth: int = 0) -> str | None:
+        """The ``baseUrl`` that holds in a file, also from those it extends."""
+        options = self.configs.get(file, {}).get("compilerOptions")
+        if isinstance(options, dict) and isinstance(base := options.get("baseUrl"), str):
+            return _joined(file.rpartition("/")[0], base)
+        for places in reversed([*self.above(file)]) if depth <= 5 and file in self.configs else ():
+            if (place := next((p for p in places if p in self.configs), None)) \
+                    and (base := self._base(place, depth + 1)) is not None:
+                return base
+        return None
 
     def above(self, file: str) -> Iterator[list[str]]:
         """Where the settings may be that a tsconfig.json extends."""
@@ -307,14 +319,16 @@ class TsProject:
         found = self.places.find(module, path)
         return self.copies.get(found, found) if found else None
 
-    def imports(self) -> Iterator[tuple[str, str, str, bool]]:
-        """Importing file, imported file, name or "", and whether only
-        for its types: then the compiler takes the import away."""
+    def imports(self) -> Iterator[tuple[str, str, str, bool, bool]]:
+        """Importing file, imported file, name or "", whether only for its
+        types: then the compiler takes the import away, and whether it
+        loads the file even if nothing here uses the name."""
         for path, module in self.modules.items():
-            for source, names, _, only_types in module.imports:
+            for source, names, _, only_types, loads in module.imports:
                 if (target := self.file(source, path)) and target != path:
                     for name in names:
-                        yield path, target, name, only_types or self._is_type(target, name)
+                        erased = only_types or self._is_type(target, name)
+                        yield path, target, name, erased, loads and not erased
 
     def _is_type(self, path: str, name: str) -> bool:
         found = self.exported(path, name)
