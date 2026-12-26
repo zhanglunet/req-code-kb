@@ -125,6 +125,9 @@ class Branches(unittest.TestCase):
         self.assertEqual(self.sure(box, "Box()", "Box(True)", "Box().save(False)", "Box().save(True)",
                                    "Box.save(x, False)", "Box.put(False)", "Box.put(True)"),
                          [False, True, False, True, False, False, True])
+        self.assertEqual(self.sure(box, "put = Box.put\n    put(True)", "put = Box.put\n    put(False)",
+                                   "save = Box().save\n    save(True)", "save = Box.save\n    save(x, True)"),
+                         [True, False, True, True])
 
     def test_it_is_said_where_it_is_shown(self):
         data = chain.chains_of({"app.py": (

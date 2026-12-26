@@ -359,12 +359,14 @@ class _Reader:
     def _skips(self, call: ast.Call, value: Value, key: Key, path: str) -> frozenset[int]:
         _, function, in_class = self.project.files[key[0]].definitions[key[1]]
         kinds = {tail(d) for d in function.decorator_list}
-        # Post.save(post) names all its arguments, post.save() does not.
-        bound = in_class and "staticmethod" not in kinds and (
-            "classmethod" in kinds or not self.project.is_function(value)
-            or not any(self.project.is_class(v) for v in self.project.eval(call.func.value, path)))\
-            if isinstance(call.func, ast.Attribute) else in_class
-        return skipped(call, function, bool(bound), self._differ)
+        bound = in_class and "staticmethod" not in kinds
+        if bound and "classmethod" not in kinds and self.project.is_function(value):
+            if not isinstance(call.func, ast.Attribute):
+                return frozenset()  # save = post.save or Post.save: not told apart
+            # Post.save(post) names all its arguments, post.save() does not.
+            bound = not any(self.project.is_class(v)
+                            for v in self.project.eval(call.func.value, path))
+        return skipped(call, function, bound, self._differ)
 
     def _differ(self, one: str, other: str) -> bool:
         """Whether two members, ``Mode.FAST`` and ``Mode.SAFE``, are
