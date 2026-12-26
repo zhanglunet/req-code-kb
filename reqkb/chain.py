@@ -18,7 +18,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .atoms import Snapshot, SnapshotError
-from .entries import ASYNC, HTTP, KINDS, SCHEDULE, SENDING, Found, find_entries, task_of
+from .entries import ASYNC, HTTP, KINDS, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
+    find_entries, task_of
 from .interfaces import DYNAMIC
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
@@ -32,7 +33,8 @@ OPERATIONS = {WRITE: "写", READ: "读", SCHEMA: "改结构", MENTION: "提到"}
 CALL, DEPENDS, DECORATOR, REFERENCE, OVERRIDE = "call", "depends", "decorator", "reference", "override"
 GROUP = "group"  # of commands
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
-        OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行", GROUP: "命令组，先执行"}
+        OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
+        PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行"}
 _SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
@@ -206,7 +208,7 @@ class _Reader:
     def read(self, key: Key) -> Step:
         """What a definition does itself: functions inside it speak for
         themselves, and so do the methods of a class."""
-        path, node = key[0], self.project.node(key)
+        project, path, node = self.project, key[0], self.project.node(key)
         file, step = self.project.files[path], Step()
         self.seen: dict[tuple[str, str], Access] = {}
         if isinstance(node, ast.ClassDef):
@@ -219,6 +221,11 @@ class _Reader:
             self._decorator(decorator, path, step)
         work = deque(start)
         called = set()
+        # (a.s() | b.s()).delay(), or the same by way of a variable
+        self.submits = any(
+            isinstance(part, ast.Attribute) and part.attr in ("delay", "apply_async") and not any(
+                task_of(project, self.entries.tasks, v) for v in project.eval(part.value, path))
+            for one in start for part in ast.walk(one)) if self.entries.tasks else False
         self.written: set[ast.Call] = set()  # queries that are part of a write
         while work:
             part = work.popleft()
@@ -474,9 +481,10 @@ class _Reader:
         project = self.project
         if isinstance(node, ast.Attribute):
             for value in project.eval(node.value, path):
-                if node.attr in SENDING and (
+                if node.attr in SENDING | PREPARING and (
                         task := task_of(project, self.entries.tasks, value)):
-                    self._lead(step, task, node.end_lineno, ASYNC)
+                    self._lead(step, task, node.end_lineno, ASYNC if node.attr in SENDING
+                               or self.submits else PREPARED)
                 if value.kind != "instance" or value.path not in project.files:
                     continue
                 key = project.method(value.key, node.attr)

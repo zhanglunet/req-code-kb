@@ -105,6 +105,22 @@ class Celery(unittest.TestCase):
         data = chain.chains_of(files)
         self.assertIn("放到后台异步执行", chain.render(data, chain.look_up(data, "POST /f")))
 
+    def test_preparing_a_task_is_not_sending_it(self):
+        data = chain.chains_of(self.TASKS | {"app/web.py": (
+            "from flask import Flask\nfrom app.tasks import tidy\napp = Flask(__name__)\n"
+            "@app.get('/show')\ndef show(): return str(tidy.s())\n"
+            "@app.get('/go')\ndef go():\n    sig = tidy.s()\n    sig.delay()\n")})
+        self.assertEqual({r["url"]: chain.tables_of(data, r)["log"]["sure"]
+                          for r in data["routes"] if r["kind"] == "http"},
+                         {"/show": False, "/go": True})
+
+    def test_decorators_under_another_name(self):
+        self.assertEqual(entries({"t.py": (
+            "from celery import shared_task as background\nfrom dramatiq import actor as act\n"
+            "from rq.decorators import job as rq_job\n"
+            "@background\ndef a(): pass\n@act\ndef b(): pass\n@rq_job('q')\ndef c(): pass\n")}), {
+            "任务 t.a": ("", "a", []), "任务 t.b": ("", "b", []), "任务 t.c": ("队列 q", "c", [])})
+
     def test_tasks_as_classes(self):
         files = {"t.py": (
             "from celery import Celery, Task\napp = Celery()\n"
@@ -156,6 +172,16 @@ class Others(unittest.TestCase):
             "任务 jobs.mail": ("队列 mails", "mail", []),
             "任务 jobs.big": ("", "big", [])})
         self.assertEqual(handed_over(files), [("mail", "resize", 12)])
+
+    def test_a_queue_of_the_project_is_not_rq(self):
+        files = {"app.py": (
+            "from flask import Flask\nfrom mine import make\napp = Flask(__name__)\n"
+            "class Queue:\n    def enqueue(self, f): pass\n"
+            "queue = Queue()\nother_queue = make()\ndef work():\n" + SAVE +
+            "@app.get('/')\ndef x():\n    queue.enqueue(work)\n    other_queue.enqueue(work)\n")}
+        self.assertEqual(entries(files), {})
+        data = chain.chains_of(files)
+        self.assertFalse(chain.tables_of(data, data["routes"][0])["log"]["sure"])
 
     def test_messages(self):
         self.assertEqual(entries({

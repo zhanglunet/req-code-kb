@@ -24,10 +24,14 @@ KINDS = {HTTP: "接口", SCHEDULE: "定时任务", TASK: "后台任务", MESSAGE
 # Shown where an endpoint has its method.
 LABELS = {SCHEDULE: "定时", TASK: "任务", MESSAGE: "消息", COMMAND: "命令"}
 # How a function is handed over; everything else is a call as usual.
-ASYNC, CALL = "async", "call"
-# Methods of a task that send it to a worker, or prepare that.
-SENDING = {"delay", "apply_async", "s", "si", "signature", "send", "send_with_options",
-           "message", "message_with_options"}
+ASYNC, PREPARED, CALL = "async", "prepared", "call"
+# Methods of a task that send it to a worker, and those that only prepare it.
+SENDING = {"delay", "apply_async", "send", "send_with_options"}
+PREPARING = {"s", "si", "signature", "message", "message_with_options"}
+_TASK_DECORATORS = {
+    ("celery", "task"): "Celery", ("celery", "shared_task"): "Celery",
+    ("celery", "periodic_task"): "Celery", ("dramatiq", "actor"): "Dramatiq",
+    ("rq", "job"): "RQ", ("django_rq", "job"): "RQ"}
 _BEAT = {"beat_schedule", "celery_beat_schedule", "celerybeat_schedule"}
 _ENQUEUE = {"enqueue": 0, "enqueue_call": 0, "enqueue_at": 1, "enqueue_in": 1}
 _JOB_SETTINGS = {"func", "trigger", "args", "kwargs", "id", "name", "misfire_grace_time", "coalesce",
@@ -88,6 +92,11 @@ class _Finder:
         return any(name.partition(".")[0].removesuffix("()") in packages
                    for name in self.kinds(node, path))
 
+    def unresolved(self, node: ast.expr, path: str) -> bool:
+        """Nothing is known of an object, not even that it is the
+        project's own."""
+        return not self.project.eval(node, path)
+
     @staticmethod
     def argument(call: ast.Call, at: int, *names: str) -> ast.expr | None:
         if 0 <= at < len(call.args):
@@ -131,7 +140,8 @@ class _Finder:
                 return f"{left[0]} {sign} {right[0]}", left[1] and right[1]
         if isinstance(target, ast.Call):
             head = tail(target.func)
-            sure = head in _PLAIN
+            sure = head in _PLAIN or any(  # crontab as cron
+                v.kind == "ext" and v.last in _PLAIN for v in self.project.eval(target.func, where))
             if isinstance(target.func, ast.Attribute) and any(
                     isinstance(part, ast.Call) for part in ast.walk(target.func.value)):
                 before, known = self.shown(target.func.value, where)
@@ -181,28 +191,24 @@ class _Finder:
     def _task(self, key: Key, decorator: ast.expr) -> None:
         call = decorator if isinstance(decorator, ast.Call) else None
         function, path = call.func if call else decorator, key[0]
-        last = tail(function)
-        if last not in ("task", "shared_task", "periodic_task", "actor", "job"):
-            return
         base = function.value if isinstance(function, ast.Attribute) else None
         made, where = self.project.alias(function, path)
         if isinstance(made, ast.Call) and tail(made.func) == "partial" and made.args:
-            base = None  # job = partial(rq_job, queue_class=...)
-            names = self.kinds(made.args[0], where)
+            names = self.kinds(made.args[0], where)  # job = partial(rq_job, queue_class=...)
         else:
             names = self.kinds(function, path)
-        names |= {
-            f"{name}.{last}" for name in (self.kinds(base, path) if base is not None else ())}
-        packages = {name.partition(".")[0] for name in names}
-        if last in ("task", "shared_task", "periodic_task") and (
-                "celery" in packages or not names and base is not None
-                and "celery" in tail(base).lower()):
-            framework = "Celery"
-        elif last == "actor" and "dramatiq" in packages:
-            framework = "Dramatiq"
-        elif last == "job" and packages & {"rq", "django_rq"}:
-            framework = "RQ"
-        else:
+            if base is not None:
+                names |= {f"{name}.{function.attr}" for name in self.kinds(base, path)}
+        if not names and base is not None and "celery" in tail(base).lower() \
+                and self.unresolved(base, path):
+            names = {f"celery.{function.attr}"}
+        # By its own name, whatever it is imported as.
+        framework = last = ""
+        for name in sorted(names):
+            package, own = name.partition(".")[0], name.rpartition(".")[2]
+            if wanted := _TASK_DECORATORS.get((package, own)):
+                framework, last = wanted, own
+        if not framework:
             return
         given = {k.arg: k.value for k in call.keywords} if call else {}
         name = self.text(given.get("actor_name" if framework == "Dramatiq" else "name"), path)
@@ -285,17 +291,12 @@ class _Finder:
         path = file.path
         given = self.argument(call, _ENQUEUE[name], "func", "f")
         known = self.of(base, path, "rq", "django_rq")
-        if given is None or not known and (
-                self.kinds(base, path) or "queue" not in tail(base).lower()):
+        if given is None or not known and not (
+                self.unresolved(base, path) and file.names.modules & {"rq", "django_rq"}):
             return
         keys = self.functions(given, path)
         if not keys:
-            texts = self.project.texts(given, path)
-            if known or texts and any("." in text for text in texts):
-                self.found.unclear.add((path, call.lineno))
-            return
-        if not known and not file.names.modules & {"rq", "django_rq"} \
-                and not isinstance(given, (ast.Constant, ast.Name)):
+            self.found.unclear.add((path, call.lineno))
             return
         self.post(call, keys)
         for key in keys:
@@ -335,7 +336,7 @@ class _Finder:
     def _schedules(self, node: ast.expr, path: str) -> bool:
         """Whether an object is a scheduler of APScheduler."""
         return self.of(node, path, "apscheduler", "flask_apscheduler") \
-            or not self.kinds(node, path) and "scheduler" in tail(node).lower() \
+            or self.unresolved(node, path) and "scheduler" in tail(node).lower() \
             and bool(self.project.files[path].names.modules & {"apscheduler", "flask_apscheduler"})
 
     def _scheduled(self, keys: list[Key], given: ast.expr | None, framework: str, path: str,
@@ -368,7 +369,7 @@ class _Finder:
         when, unknown = self.when(call.args[0], path)
         given = self.argument(call, 1, "sig")
         inner = given.func.value if isinstance(given, ast.Call) \
-            and isinstance(given.func, ast.Attribute) and given.func.attr in SENDING else given
+            and isinstance(given.func, ast.Attribute) and given.func.attr in SENDING | PREPARING else given
         keys = [key for v in (self.project.eval(inner, path) if inner is not None else ())
                 if (key := self.task_of(v))]
         self._celery(keys, given, path, call.lineno, when, unknown)
@@ -537,7 +538,7 @@ class _Finder:
         name, base, path = decorator.func.attr, decorator.func.value, file.path
         for wanted, package, framework, word in (("subscriber", "faststream", "FastStream", "主题或队列"),
                                                  ("agent", "faust", "Faust", "主题")):
-            if name == wanted and (self.of(base, path, package) or not self.kinds(base, path)
+            if name == wanted and (self.of(base, path, package) or self.unresolved(base, path)
                                    and package in file.names.modules):
                 given = decorator.args or [k.value for k in decorator.keywords
                                            if k.arg in ("queue", "channel", "topic", "subject", "list",
