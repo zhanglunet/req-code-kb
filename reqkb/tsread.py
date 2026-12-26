@@ -14,6 +14,8 @@ first. A type stands for a value of that type.
     c node [node, ...] line | new, the same      call; ``new Name(...)``
     o {name: node} [spread, ...] | a [node, ...] object, array
     ? [node, ...] | + node node                  one of several; joined
+    && node node | || node node | not node       as in a condition, and
+    eq node node | ne node node                  whether two are the same
     this n | super n                             of definition n, -1 for none
     j node {name: node} line                     <Name attribute=...>
     of node [argument, ...] | list node          a type by its name; a list of it
@@ -50,10 +52,13 @@ class TsModule:
     variables: list[list] = field(default_factory=list)
     # name, type, line, end, unit or None, then by kind (``more``)
     definitions: list[dict] = field(default_factory=list)
-    # Functions and whatever else runs; the first is the file itself. A
+    # Functions and whatever else runs; the first is the file itself.
+    # ``answered`` has the lines of what is in ``returns``. A
     # use is a node, a line, "call", "reference", "base" or "decorator",
     # and the name called.
     units: list[dict] = field(default_factory=list)
+    # What an ``if`` or a case of a ``switch`` depends on, see ``branch``.
+    branches: list[dict] = field(default_factory=list)
     exports: dict[str, int] = field(default_factory=dict)  # -> node
     # Names that need no import: those of a file that is no module, and
     # what is put on ``window``. -> node
@@ -113,7 +118,7 @@ class _Reader:
         self.module.units.append({
             "kind": kind, "def": definition, "owner": owner, "parent": parent,
             "line": node.start_point.row + 1, "end": node.end_point.row + 1,
-            "params": [], "returns": [], "gives": None, "uses": [], "this": this})
+            "params": [], "returns": [], "answered": [], "gives": None, "uses": [], "this": this})
         return len(self.module.units) - 1
 
     def variable(self, scope: _Scope, name: str, values: list[int], type_: int | None = None,
@@ -195,6 +200,10 @@ class _Reader:
                 self.later(self.returned, node.named_child(0), scope, unit, this)
         elif kind == "assignment_expression":
             self.assigned(node, scope, unit, this)
+        elif kind == "if_statement":
+            self.later(self.branch, node, scope, unit, this)
+        elif kind == "switch_statement":
+            self.later(self.cases, node, scope, unit, this)
         return self.used(node, scope, unit, owner, this)
 
     def used(self, node, scope: _Scope, unit: int, owner: int | None, this: int) -> list[tuple]:
@@ -410,6 +419,39 @@ class _Reader:
             "identifier", "type_identifier", "shorthand_property_identifier_pattern") else None
         self.module.exports[name] = self.named(found) if found else self.expression(node, scope, this)
 
+    def branch(self, node, scope: _Scope, unit: int, this: int) -> None:
+        """An ``if``: its lines, those of its ``else``, and where what
+        follows ends, if that only runs when the condition does not hold."""
+        then, other = (node.child_by_field_name(name) for name in ("consequence", "alternative"))
+        around = node.parent
+        self.module.branches.append({
+            "unit": unit, "if": self.expression(node.child_by_field_name("condition"), scope, this),
+            "line": node.start_point.row + 1, "end": then.end_point.row + 1,
+            "else": [other.start_point.row + 1, other.end_point.row + 1] if other is not None else None,
+            "leaves": _leaves(then),
+            "rest": around.end_point.row + 1 if _leaves(then) and other is None
+            and around.type in ("statement_block", "program") else None})
+
+    def cases(self, node, scope: _Scope, unit: int, this: int) -> None:
+        value = node.child_by_field_name("value")
+        always = js_bare(value).type == "true"
+        asked, waiting = self.expression(value, scope, this), []
+        for case in node.child_by_field_name("body").named_children:
+            if case.type != "switch_case":
+                continue
+            wanted = self.expression(case.child_by_field_name("value"), scope, this)
+            waiting.append(wanted if always else self.add("eq", asked, wanted))
+            if case.child_by_field_name("body") is None:
+                continue  # goes on with the next
+            condition = waiting[0]
+            for one in waiting[1:]:
+                condition = self.add("||", condition, one)
+            waiting = []
+            self.module.branches.append({
+                "unit": unit, "if": condition, "line": case.start_point.row + 1,
+                "end": case.end_point.row + 1, "else": None, "rest": None,
+                "leaves": _leaves(case.named_children[-1])})
+
     # --- things that define something
 
     def defining(self, node, scope: _Scope, unit: int, owner: int | None, this: int,
@@ -507,7 +549,16 @@ class _Reader:
             self.bind(pattern.child_by_field_name("left"), scope,
                       given if value is None else self.add("?", [value, given]), type_, this)
         elif kind == "array_pattern":
-            for at, part in enumerate(pattern.named_children):
+            at = 0
+            for part in pattern.children[1:-1]:
+                if part.type == ",":
+                    at += 1
+                    continue
+                if part.type == "rest_pattern" and whole is not None:
+                    line = part.start_point.row + 1
+                    self.bind(part.named_child(0), scope, self.add(
+                        "c", self.add(".", whole, "slice"), [self.add("n", at)], line), None, this)
+                    continue
                 self.bind(part, scope, None if whole is None else self.add(
                     "x", whole, self.add("n", at)), None, this)
         elif kind == "object_pattern":
@@ -618,6 +669,7 @@ class _Reader:
 
     def returned(self, node, scope: _Scope, unit: int, this: int) -> None:
         self.module.units[unit]["returns"].append(self.expression(node, scope, this))
+        self.module.units[unit]["answered"].append(node.start_point.row + 1)
 
     def klass(self, node, scope: _Scope, unit: int, owner: int | None,
               number: int | None) -> list[tuple]:
@@ -733,7 +785,7 @@ class _Reader:
         left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
         name = self.text(left)
         if left.type == "identifier":
-            self.later(self.given_again, name, right, scope, this)
+            self.later(self.given_again, name, right, scope, this, node.parent.type == "expression_statement")
         elif left.type == "member_expression" and len(name) < 200:
             if re.fullmatch(r"(?:window|globalThis|self)\.[\w$]+", name):
                 self.later(self.common, name.partition(".")[2], right, scope, this, number,
@@ -758,8 +810,16 @@ class _Reader:
         if (found := scope.find(owner)) and found[0] == "d":
             self.module.definitions[found[1]].setdefault("members", {})[method] = number
 
-    def given_again(self, name: str, node, scope: _Scope, this: int) -> None:
+    def given_again(self, name: str, node, scope: _Scope, this: int, statement: bool) -> None:
         found = scope.find(name)
+        if statement and scope is not self.top and scope.names.get(name) == found and found \
+                and found[0] == "v" and self.module.variables[found[1]][1]:
+            # From here on it is only this: the statement is always run.
+            _, _, type_, given = self.module.variables[found[1]]
+            value = self.expression(node, scope, this)
+            self.module.variables.append([name, [value], type_, given])
+            scope.names[name] = "v", len(self.module.variables) - 1
+            return
         if found and found[0] == "v" and len(self.module.variables[found[1]][1]) < 8:
             self.module.variables[found[1]][1].append(self.expression(node, scope, this))
 
@@ -855,13 +915,16 @@ class _Reader:
             return self.add("?", [field_of("consequence"), field_of("alternative")])
         if kind == "binary_expression":
             sign = node.child_by_field_name("operator").type
-            if sign in ("||", "??"):
+            if sign == "??":
                 return self.add("?", [field_of("left"), field_of("right")])
-            if sign == "&&":
-                return field_of("right")
+            if sign in ("||", "&&", "===", "==", "!==", "!="):
+                return self.add({"=": "eq", "!": "ne"}.get(sign[0], sign),
+                                field_of("left"), field_of("right"))
             if sign == "+":
                 return self.add("+", field_of("left"), field_of("right"))
             return self.add("k")
+        if kind == "unary_expression" and node.child_by_field_name("operator").type == "!":
+            return self.add("not", field_of("argument"))
         if kind == "assignment_expression":
             number = self.defined.get(node.id)
             return self.add("d", number) if number is not None else field_of("right")
@@ -959,6 +1022,14 @@ class _Reader:
 def _parameters(node) -> list:
     given = node.child_by_field_name("parameters")
     return [c for c in given.named_children if c.type != "comment"] if given is not None else []
+
+
+def _leaves(node) -> bool:
+    """Whether a statement ends the function or the round of a loop."""
+    if node.type == "statement_block":
+        last = [c for c in node.named_children if c.type != "comment"][-1:]
+        return bool(last) and _leaves(last[0])
+    return node.type in ("return_statement", "throw_statement", "continue_statement")
 
 
 def _types_around(node) -> list:

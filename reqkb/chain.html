@@ -85,11 +85,11 @@ a { color: var(--accent); }
 const D = JSON.parse(document.getElementById("data").textContent);
 const $ = id => document.getElementById(id);
 const HOW = {read: "读", write: "写", schema: "改结构", mention: "提到"};
-const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", prepared: "准备好了后台任务，不一定投递", group: "命令组，先执行"};
+const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", prepared: "准备好了后台任务，不一定投递", group: "命令组，先执行", candidates: "可能是这几个里的一个", before: "先执行", middleware: "中间件，先执行"};
 const KINDS = {http: "接口", schedule: "定时任务", task: "后台任务", message: "消息消费", command: "命令"};
 const kinds = Object.keys(KINDS).filter(k => D.routes.some(r => r.kind === k));
 const NOUN = kinds.every(k => k === "http") ? "接口" : "起点";
-const SURE = new Set(["call", "depends", "decorator", "async", "group"]);
+const SURE = new Set(["call", "depends", "decorator", "async", "group", "before", "middleware"]);
 
 // Text goes in as text: names and SQL are written by others.
 function el(tag, props, ...kids) {
@@ -278,9 +278,9 @@ function drawTable(name) {
 function drawEmpty() {
   const notes = [];
   if (D.unclear.length) notes.push(`有 ${D.unclear.length} 处声明看不懂，没有收录：${D.unclear.map(p => p.join(":")).join("、")}`);
-  if (D.unread.length) notes.push(`有 ${D.unread.length} 个 Python 文件读不了：${D.unread.join("、")}`);
+  if (D.unread.length) notes.push(`有 ${D.unread.length} 个文件读不了：${D.unread.join("、")}`);
   $("chain").replaceChildren(el("h2", null, D.routes.length ? `在左边选一个${NOUN}或一张表` : "没有找到接口、任务或命令"),
-    el("p", {class: "muted"}, D.routes.length ? `可以从${NOUN}往下看到函数、SQL 和表，也可以从表反查${NOUN}。` : "目前只认 Flask、FastAPI 和 Django 的接口，以及常见库的定时任务、后台任务、消息消费和命令。"),
+    el("p", {class: "muted"}, D.routes.length ? `可以从${NOUN}往下看到函数、SQL 和表，也可以从表反查${NOUN}。` : "目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，以及常见库的定时任务、后台任务、消息消费和命令。"),
     ...notes.map(text => el("p", {class: "note"}, text)));
   $("code").replaceChildren();
 }

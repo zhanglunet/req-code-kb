@@ -207,7 +207,7 @@ def _js_action(node, source: bytes) -> tuple[str, str]:
     name = _text(target, source)
     if name in {"require", "import"}:
         arguments = node.child_by_field_name("arguments")
-        argument = arguments.named_child(0) if arguments else None
+        argument = arguments.named_child(0) if arguments and arguments.named_child_count else None
         if argument and argument.type == "string":
             return "", _text(argument, source)[1:-1]
     return name, ""

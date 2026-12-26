@@ -20,12 +20,17 @@ from .tsread import TsModule
 from .words import is_test_path
 
 _MAX_DEPTH = 40
+_MAX_SPREAD = 20
+_MAX_CALLS = 200  # that give a parameter something
+_MAX_GIVEN = 8  # different things a parameter is given, to tell anything
 _ENDINGS = (".ts", ".tsx", ".mts", ".cts", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".vue")
 _WRITTEN = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
 _BUILT = {"dist", "lib", "build", "out", "output", "es", "esm", "cjs"}
 _ONE_OF = {"find", "findLast", "at", "pop", "shift", "get"}
 _SOME_OF = {"filter", "slice", "concat", "reverse", "sort", "toSorted", "values", "splice"}
-CONFIG_RE = re.compile(r"(?:^|/)(?:package|[tj]sconfig[\w.-]*)\.json$")
+# Methods of a list that call what they are given with its elements.
+EACH = {"map", "forEach", "some", "every", "filter", "find", "findIndex", "findLast", "flatMap"}
+CONFIG_RE = re.compile(r"(?:^|/)(?:package|[tj]sconfig[\w.-]*|vercel)\.json$|(?:^|/)wrangler\.[\w.]+$|\.prisma$")
 _JSONC_RE = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/|,(?=\s*(?:/\*.*?\*/\s*|//[^\n]*\n\s*)*[}\]])',
                        re.S)
 
@@ -69,8 +74,9 @@ class Places:
         self.settings: dict[str, list[str]] = defaultdict(list)  # directory -> tsconfig files
         for path, config in sorted(configs.items()):
             home, _, name = path.rpartition("/")
-            if not CONFIG_RE.search(path):
-                continue  # only there as another one extends it
+            if not CONFIG_RE.search(path) or name.startswith(("wrangler.", "vercel.")) \
+                    or name.endswith(".prisma"):
+                continue  # not about modules, or only there as another one extends it
             if name == "package.json":
                 self.homes.add(home)
                 if isinstance(config.get("name"), str):
@@ -266,15 +272,20 @@ class TsProject:
         """``copies`` are files left out as another says the same."""
         self.modules, self.copies = modules, copies or {}
         self.places = Places({*modules, *self.copies}, configs)
-        self._values: dict[tuple[str, int], frozenset[Value]] = {}
+        self._values: dict[tuple, frozenset[Value]] = {}
         self._named: dict[tuple[str, int], frozenset[Key]] = {}
+        self._origins: dict[tuple[str, int, bool], list[tuple[str, int]]] = {}
         self._busy: set[tuple] = set()
+        self._empty: set[tuple] = set()
         self._depth = 0
+        # Only filled by ``connect``: what parameters are given by the
+        # calls of a function, and what fits an interface or listed type.
+        self.given: dict[tuple[str, int], list[tuple[str, int]]] = {}
+        self.fitting: dict[Value, list[Value]] = {}
         self.globals: dict[tuple[str | None, str], list[tuple[str, int]]] = defaultdict(list)
         for path, module in modules.items():
             # Tests put stand-ins there.
-            for name, number in () if is_test_path(path) or "/test/" in f"/{path}" \
-                    else module.globals.items():
+            for name, number in () if _is_test(path) else module.globals.items():
                 self.globals[self._package(path), name].append((path, number))
 
     def _package(self, path: str) -> str | None:
@@ -334,20 +345,30 @@ class TsProject:
 
     def eval(self, path: str, number: int) -> frozenset[Value]:
         """Everything a node may stand for, as far as it can be told."""
-        key = path, number
+        node = self.node(path, number)
+        # All the places naming a variable or an import get one answer.
+        key = path, ~node[1] if node[0] == "v" else tuple(node) if node[0] == "i" else number
         if key in self._values:
             return self._values[key]
-        if key in self._busy or self._depth > _MAX_DEPTH:
+        if key in self._busy or key in self._empty or self._depth > _MAX_DEPTH:
             return frozenset()
         self._busy.add(key)
         self._depth += 1
         try:
-            found = frozenset(self._eval(path, self.node(path, number), number))
+            found = frozenset(self._eval(path, node, number))
         finally:
             self._busy.discard(key)
             self._depth -= 1
-        if found or not self._busy:  # nothing may only mean that it was too deep
+        # Nothing may only mean that it was too deep, or on the way here:
+        # that is not asked again until the question it came from is done.
+        if found or not self._busy:
             self._values[key] = found
+        else:
+            self._empty.add(key)
+        if not self._busy:
+            if not found:  # nor did anything on the way lead anywhere
+                self._values.update(dict.fromkeys(self._empty, found))
+            self._empty.clear()
         return found
 
     def _eval(self, path: str, node: list, number: int) -> Iterator[Value]:
@@ -355,6 +376,11 @@ class TsProject:
         if kind == "v":
             _, values, type_, _ = self.modules[path].variables[node[1]]
             known = self.eval(path, type_) if type_ is not None else ()
+            if (given := self.given.get((path, node[1]))) and len(given) <= _MAX_CALLS:
+                found = {v for at in given for v in self.eval(*at)}
+                if len(found) <= _MAX_GIVEN and not any(v.kind == "inst" and self.definition(
+                        v.key)["type"] == "class" for v in known):
+                    yield from found
             if known:
                 yield from known
             else:
@@ -401,6 +427,11 @@ class TsProject:
         elif kind == "?":
             for part in node[1]:
                 yield from self.eval(path, part)
+        elif kind == "&&":
+            yield from self.eval(path, node[2])
+        elif kind == "||":
+            yield from self.eval(path, node[1])
+            yield from self.eval(path, node[2])
         elif kind == "this" and node[1] >= 0:
             yield Value("inst", path, node[1])
         elif kind == "super" and node[1] >= 0:
@@ -423,8 +454,8 @@ class TsProject:
     def _imported(self, path: str, module: str, name: str) -> Iterator[Value]:
         target = self.file(module, path)
         if target is None:
-            if not module.startswith((".", "/")):
-                yield Value("ext", path, -1, module if name == "*" else f"{module}.{name}")
+            # Also a relative path to what a tool writes and Git ignores.
+            yield Value("ext", path, -1, module if name == "*" else f"{module}.{name}")
         elif name == "*":
             if (whole := self.modules[target].exports.get("=")) is not None:
                 yield from self.eval(target, whole)
@@ -473,6 +504,62 @@ class TsProject:
             return self.unit((value.path, unit))
         return None
 
+    def origins(self, path: str, number: int, given: bool = False) -> list[tuple[str, int]]:
+        """Where a value is written out: what a variable, a constant, an
+        import or a property was given, and with ``given`` a parameter."""
+        key = path, number, given
+        if key not in self._origins:
+            found, seen, waiting = [], {(path, number)}, [(path, number)]
+            for at in waiting:
+                further = self._origin(*at, given)
+                if further is None or len(waiting) > 200:
+                    found.append(at)
+                    continue
+                new = [one for one in dict.fromkeys(further) if one not in seen]
+                seen.update(new)
+                waiting += new
+            self._origins[key] = found or [(path, number)]
+        return self._origins[key]
+
+    def _origin(self, path: str, number: int, given: bool) -> list[tuple[str, int]] | None:
+        """One step of ``origins``; None at the end of the way."""
+        node = self.node(path, number)
+        kind = node[0]
+        if kind == "v":
+            _, values, _, is_given = self.modules[path].variables[node[1]]
+            found = [(path, value) for value in values]
+            if given and is_given:
+                found += self.given.get((path, node[1]), ())
+            return found if len(found) <= 4 * _MAX_GIVEN else None
+        if kind == "d":
+            made = self.definition((path, node[1]))
+            return [(path, made["value"])] if made["type"] == "constant" and "value" in made else None
+        if kind == "i":
+            target = self.file(node[1], path) if node[2] != "*" else None
+            return [at] if target and (at := self.exported(target, node[2])) else None
+        if kind in ("?", "||"):
+            return [(path, part) for part in (node[1] if kind == "?" else node[1:])]
+        if kind not in (".", "x"):
+            return None
+        name = node[2]
+        if kind == "x":
+            index = self.node(path, name)
+            if index[0] != "s":
+                return None
+            name = index[1]
+        found = []
+        for value in self.eval(path, node[1]):
+            if value.kind == "obj":
+                found += self.properties(value, name)
+            elif value.kind == "mod":
+                found += [at] if (at := self.exported(value.path, name)) else []
+            elif value.kind in ("def", "inst"):
+                for owner in self.line(value.key):
+                    if name in (fields := self.definition(owner).get("fields", {})):
+                        found += [(owner[0], n) for n in fields[name]]
+                        break
+        return found or None
+
     def element(self, value: Value, at: int | None) -> Iterator[Value]:
         if value.kind == "ext":
             yield value._replace(name=value.name + "[]")
@@ -496,6 +583,8 @@ class TsProject:
         elif value.kind == "obj":
             for path, number in self.properties(value, name):
                 yield from self.eval(path, number)
+            for other in self.behind(value):
+                yield from self.member(other, name)
         elif value.kind in ("inst", "def"):
             for owner in self.line(value.key):
                 made = self.definition(owner)
@@ -512,20 +601,107 @@ class TsProject:
                     for number in fields[name]:
                         if found := self.eval(owner[0], number):
                             yield from found
-                            return
-                    return
+                            break
+                    break
+            for other in self.behind(value):
+                yield from self.member(other, name)
 
-    def properties(self, value: Value, name: str, depth: int = 0) -> list[tuple[str, int]]:
+    def connect(self) -> None:
+        """Follows calls backwards as well: what a function is given, and
+        which objects and classes stand behind an interface. What tests
+        put in their place does not count."""
+        files = [path for path in self.modules if not _is_test(path)]
+        calls = [(path, number) for path in files for unit in self.modules[path].units
+                 for number, _, via, _ in unit["uses"]
+                 if self.node(path, number)[0] in ("c", "new", "j")]
+        for _ in range(3):  # what is handed on needs another look
+            given: dict[tuple[str, int], list[tuple[str, int]]] = defaultdict(list)
+            for path, number in calls:
+                node = self.node(path, number)
+                if node[0] == "c" and node[2] and self.node(path, node[1])[0] == "." \
+                        and self.node(path, node[1])[2] in EACH:
+                    self._each(path, node, given)
+                if node[0] == "j":
+                    parts = [self._properties_of(path, number)]
+                else:
+                    parts = node[2]
+                for value in self.eval(path, node[1]) if parts else ():
+                    if value.kind == "def" and self.definition(value.key)["type"] == "class":
+                        value = next((v for v in self.member(value, "constructor")), value)
+                    unit = self.unit_of(value)
+                    for variable, part in zip(unit["params"], parts) if unit else ():
+                        at = path, part
+                        if at not in given[value.path, variable]:
+                            given[value.path, variable].append(at)
+            fitting: dict[Value, list[Value]] = defaultdict(list)
+
+            def fits(wanted: frozenset[Value], found: frozenset[Value]) -> None:
+                for one in wanted:
+                    if one.kind == "inst" and self.definition(one.key)["type"] == "interface" \
+                            or one.kind == "obj":
+                        fitting[one] += [v for v in sorted(found - wanted) if v not in fitting[one]
+                                         and (v.kind == "obj" or v.kind == "inst" and self.definition(
+                                             v.key)["type"] == "class")]
+
+            for path in files:
+                module = self.modules[path]
+                for number, made in enumerate(module.definitions):
+                    for promised in made.get("promised", ()):
+                        fits(self.eval(path, promised), frozenset([Value("inst", path, number)]))
+                    if "is" in made and "value" in made:
+                        fits(self.eval(path, made["is"]), self.eval(path, made["value"]))
+                for unit in module.units:
+                    if unit["gives"] is not None:
+                        for back in unit["returns"]:
+                            fits(self.eval(path, unit["gives"]), self.eval(path, back))
+                for number, (_, values, type_, _) in enumerate(module.variables):
+                    if type_ is not None:
+                        for at in [*((path, v) for v in values), *given.get((path, number), ())]:
+                            fits(self.eval(path, type_), self.eval(*at))
+            same = given == self.given and fitting == self.fitting
+            self.given, self.fitting = dict(given), dict(fitting)
+            self._values.clear()
+            self._named.clear()
+            self._origins.clear()
+            if same:
+                break
+
+    def _each(self, path: str, node: list, given: dict) -> None:
+        """Of ``list.map(one => ...)``, what ``one`` may be."""
+        for whole in self.eval(path, self.node(path, node[1])[1]):
+            listed = self.node(whole.path, whole.index) if whole.kind == "list" else [None]
+            parts = listed[1] if listed[0] == "a" else [listed[1]] if listed[0] == "list" else []
+            for value in self.eval(path, node[2][0]):
+                unit = self.unit_of(value)
+                if unit and unit["params"]:
+                    given[value.path, unit["params"][0]] += [
+                        at for part in parts if (at := (whole.path, part))
+                        not in given[value.path, unit["params"][0]]]
+
+    def _properties_of(self, path: str, number: int) -> int:
+        """What a component is given, as an object."""
+        nodes = self.modules[path].nodes
+        if len(nodes[number]) == 4:
+            nodes.append(["o", nodes[number][2], []])
+            nodes[number].append(len(nodes) - 1)
+        return nodes[number][4]
+
+    def properties(self, value: Value, name: str) -> list[tuple[str, int]]:
         """The nodes given to a name in a written object."""
-        node = self.node(value.path, value.index)
-        if name in node[1]:
-            return [(value.path, node[1][name])]
-        found = []
-        for spread in node[2] if depth < 5 else ():
-            for other in self.eval(value.path, spread):
-                if other.kind == "obj":
-                    found += self.properties(other, name, depth + 1)
+        found, waiting = [], [value]
+        for one in waiting:
+            node = self.node(one.path, one.index)
+            if name in node[1]:
+                found.append((one.path, node[1][name]))
+            elif len(waiting) <= _MAX_SPREAD:
+                waiting += [other for spread in node[2] for other in self.eval(one.path, spread)
+                            if other.kind == "obj" and other not in waiting]
         return found
+
+    def behind(self, value: Value) -> list[Value]:
+        """What stands behind an interface, unless it could be anything."""
+        found = self.fitting.get(value, ())
+        return found if len(found) <= _MAX_GIVEN else []
 
     def line(self, key: Key) -> list[Key]:
         """A class or interface and those it builds on."""
@@ -625,6 +801,10 @@ class TsProject:
                         return {owner}  # its members have no entry of their own
                     return set()
         return set()
+
+
+def _is_test(path: str) -> bool:
+    return is_test_path(path) or bool(re.search(r"/(?:test|e2e|cypress)/", f"/{path}"))
 
 
 def link_modules(project: TsProject, scripts: dict[str, int],

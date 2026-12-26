@@ -26,6 +26,7 @@ from .interfaces import DYNAMIC
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
 from .values import FRAMEWORK_MODELS, FUNCTIONS, Key, Project, Value, tail
+from .treesitter import SCRIPTS
 from .words import is_test_path
 
 _TEMPLATE = os.path.join(os.path.dirname(__file__), "chain.html")
@@ -34,11 +35,14 @@ OPERATIONS = {WRITE: "写", READ: "读", SCHEMA: "改结构", MENTION: "提到"}
 # How one function leads to another.
 CALL, DEPENDS, DECORATOR, REFERENCE, OVERRIDE = "call", "depends", "decorator", "reference", "override"
 GROUP = "group"  # of commands
+CANDIDATES = "candidates"  # one of several functions, all of them given
+BEFORE, MIDDLEWARE = "before", "middleware"  # of a request
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
         OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
-        PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行"}
+        PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行",
+        CANDIDATES: "可能是这几个里的一个", BEFORE: "先执行", MIDDLEWARE: "中间件，先执行"}
 UNLIKELY = "按传入的参数走不到这里，不一定执行"
-_SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP}
+_SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
               "read_sql_query", "exec_driver_sql", "mogrify", "iterate", "query", "sql", "SQL"}
@@ -58,6 +62,8 @@ _SESSION_RE = re.compile(r"(?:^|[._])(?:session|sess|db|conn|connection|s)(?:\(\
 _COMMON = {name for kind in (dict, list, set, str, bytes, re.Match, io.TextIOWrapper)
            for name in dir(kind)}
 _SHOWN_SQL = 1500
+KNOWN = ("目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，"
+         "以及常见库的定时任务、后台任务、消息消费和命令（docs/chain.md）。")
 
 
 @dataclass(frozen=True)
@@ -595,9 +601,48 @@ def _texts(snapshot: Snapshot) -> tuple[dict[str, str], dict[str, str]]:
 def build_chains(snapshot: Snapshot) -> dict:
     """Everything the page and the queries need, ready for JSON."""
     texts, copies = _texts(snapshot)
-    return chains_of(texts, copies) | {
+    data = chains_of(texts, copies)
+    if {*SCRIPTS} & {*snapshot.info["languages"]}:
+        _add_scripts(data, snapshot)
+    return data | {
+        "not_enabled": _not_enabled(data, snapshot),
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
         "root": "" if snapshot.info["root"] == "." else snapshot.info["root"]}
+
+
+def _not_enabled(data: dict, snapshot: Snapshot) -> list[str]:
+    """Languages that may hold more to start from. Some JavaScript is
+    in most Python projects, for their pages."""
+    names = {row["language"] for row in snapshot.files("unsupported")
+             if row["reason"] == "language-disabled" and not is_test_path(row["path"])}
+    return [name for name in SCRIPTS if name in names and (name == "typescript" or not data["routes"])]
+
+
+def _add_scripts(data: dict, snapshot: Snapshot) -> None:
+    """The chains of JavaScript and TypeScript, after those of Python."""
+    from .tschain import script_chains  # needs the names above
+
+    modules, settings = snapshot.scripts()
+    rows = [row for status in ("ok", "error", "ignored") for row in snapshot.files(status)
+            if row["language"] in SCRIPTS]
+    copies = {row["path"]: row["detail"] for row in rows if row["reason"] == "duplicate"}
+    found = script_chains(modules, settings, copies,
+                          {path: snapshot.lines(path) for path in modules})
+    start = len(data["steps"])
+    for route in found["routes"]:
+        route["handler"] = None if route["handler"] is None else route["handler"] + start
+    for item in [a for route in found["routes"] for a in route["around"]] \
+            + [c for step in found["steps"] for c in step["calls"]]:
+        item["to"] += start
+    data["routes"] += found["routes"]
+    data["steps"] += found["steps"]
+    for name, table in found["tables"].items():
+        if name not in data["tables"] or table.path and not data["tables"][name]["path"]:
+            data["tables"][name] = _table(name, {name: table})
+    data["tables"] = dict(sorted(data["tables"].items()))
+    data["unclear"] += [list(place) for place in found["unclear"]]
+    data["unread"] += sorted(row["path"] for row in rows if row["path"] not in modules
+                             and row["reason"] != "duplicate" and row["status"] == "error")
 
 
 def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> dict:
@@ -784,10 +829,14 @@ def summary(data: dict) -> str:
                      + "、".join(f"{path}:{line}" for path, line in data["unclear"][:5])
                      + (" 等" if len(data["unclear"]) > 5 else ""))
     if data["unread"]:
-        lines.append(f"有 {len(data['unread'])} 个 Python 文件读不了：" + "、".join(data["unread"][:5])
+        lines.append(f"有 {len(data['unread'])} 个文件读不了：" + "、".join(data["unread"][:5])
                      + (" 等" if len(data["unread"]) > 5 else ""))
     if not routes:
-        lines.append("目前只认 Flask、FastAPI 和 Django 的接口，以及常见库的定时任务、后台任务、消息消费和命令。")
+        lines.append(KNOWN)
+    if data.get("not_enabled"):
+        from .impact import how_to_enable  # needs this module
+
+        lines.append(how_to_enable(data["not_enabled"]))
     return "\n".join(lines) + "\n"
 
 

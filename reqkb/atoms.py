@@ -55,7 +55,7 @@ from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 7
+FORMAT_VERSION = 9
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
@@ -477,7 +477,10 @@ def _read_configs(records: dict[str, FileRecord], blobs: _Blobs, configs: dict[s
     waiting = [path for path in records if CONFIG_RE.search(path)]
     while waiting:
         for path in waiting:
-            configs[path] = read_config(decode_text(blobs.read(records[path].blob))[0])
+            text = decode_text(blobs.read(records[path].blob))[0]
+            configs[path] = read_config(text)
+            # For the call chains, which look at it again.
+            records[path].content = zlib.compress(text.encode("utf-8", "surrogatepass"))
         known = Places(set(), configs)
         waiting = sorted({p for path in waiting for places in known.above(path)
                           if (p := next((p for p in places if p in records), None))} - configs.keys())
@@ -960,6 +963,22 @@ class Snapshot:
         """(importing file, module as written, imported name or None)."""
         return [tuple(row) for row in self._db.execute(
             "SELECT DISTINCT path, module, name FROM imports ORDER BY path, module, name")]
+
+    def scripts(self) -> tuple[dict[str, TsModule], dict[str, str]]:
+        """What was read from the JavaScript and TypeScript files; then the
+        text of the settings next to them."""
+        modules = {}
+        for path, kept in self._db.execute(
+                "SELECT path, result FROM files JOIN kept USING (path) WHERE language IN (?, ?) "
+                "AND status IN ('ok', 'error') ORDER BY path", SCRIPTS):
+            record = FileRecord(path, "", None)
+            load(record, kept)
+            if record.module:
+                modules[path] = record.module
+        settings = {path: _text(content) for path, content in self._db.execute(
+            "SELECT path, content FROM files WHERE status = 'unsupported' "
+            "AND content IS NOT NULL ORDER BY path")}
+        return modules, settings
 
     def script_imports(self) -> list[tuple[str, str, str, int]]:
         """Of JavaScript and TypeScript: importing file, imported file,

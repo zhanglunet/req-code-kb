@@ -585,7 +585,8 @@ def cmd_chain(args) -> int:
         outline = _load_map("", repo_path, args.commit)
         pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
         with one_at_a_time(db):
-            build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args))
+            build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args),
+                           languages=_languages(args, outline))
             with Snapshot(db) as snapshot:
                 data = chain.build_chains(snapshot)
         # The oldest commit of a shallow clone would pass for the author of all before it.
@@ -837,7 +838,7 @@ def main(argv=None) -> int:
                              help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
         command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
 
-    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact):
+    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 

@@ -3,9 +3,10 @@
 `chain` 从程序的一个起点往下查：它经过哪些函数，执行哪些 SQL，读写哪些表。每一步都有文件和行号。
 反过来，也能从一张表或一个函数查到会用到它的起点。
 
-起点可以是网站的接口，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。目前支持 Python。
-接口认 Flask、FastAPI 和 Django（含 Django REST framework 的常见写法）。
-只读源码，不运行程序，不连数据库，也不调用大模型。默认安装就能用。
+起点可以是网站的接口，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。支持 Python、TypeScript 和 JavaScript。
+Python 的接口认 Flask、FastAPI 和 Django（含 Django REST framework 的常见写法），默认安装就能用。
+TypeScript 和 JavaScript 认常见框架，也认自己判断路径的写法，要先[启用](#别的语言)。
+只读源码，不运行程序，不连数据库，也不调用大模型。
 
 ```bash
 reqkb chain                          # 列出全部起点和它们的表
@@ -30,6 +31,7 @@ reqkb chain --out chain.html         # 可以点开的网页
 | `--out` | 写成网页 |
 | `--id` | 提交里需求编号的写法，用正则表达式，默认认 `PRD-12` 和 `REQ-12`，也可以写在 `reqkb.json` 里 |
 | `--kind` | 只看一类起点：`http` 接口，`schedule` 定时任务，`task` 后台任务，`message` 消息消费，`command` 命令。网页里有同样的选项 |
+| `--language` | Python 以外要分析的语言，可以写多次，也可以写在 `reqkb.json` 里 |
 | `--json` | 输出 JSON，给程序和 AI 工具用 |
 | `--repo-url` | 网页里链接用的仓库地址，默认从 `origin` 得到 |
 
@@ -57,6 +59,8 @@ POST /<int:id>/update  （Flask，flaskr/blog.py:86）
 | 提到 | 用到了这张表的模型，但看不出是读还是写。常见于把模型传给通用的仓库类 |
 | 放到后台异步执行 | 这里只是投递，函数由后台进程另外执行，什么时候跑、跑没跑成，这一步看不到 |
 | 不一定走到 | 中间有一步只是把函数传出去，或者可能是某个子类的实现，或者按这次调用传入的参数走不到 |
+| 先执行 | TypeScript 和 JavaScript 里，走到这个接口之前会执行的代码，例如中间件和登录检查 |
+| 可能是这几个里的一个 | 按运行时的值从几个函数里选一个，每个都列出 |
 | 查不到去向 | 项目里有同名的方法，但看不出这里调用的是不是它 |
 | `<dynamic>` | 要运行时才知道，例如从环境变量来的路径前缀、拼出来的表名 |
 
@@ -85,6 +89,40 @@ POST /<int:id>/update  （Flask，flaskr/blog.py:86）
   标上“放到后台异步执行”。只用 `s()`、`si()` 准备好任务、看不到投递的，标“不一定走到”。
  所以一个接口列出的表，也包括它投递的任务会用到的。
 - 命令写全名，带上它所在的命令组，例如 `users add`。最外层命令组的名字取决于程序怎么安装，不写出来。
+
+## 别的语言
+
+TypeScript 和 JavaScript 先装可选解析器，再启用，写法和[别处一样](trace.md#别的语言)：
+
+```bash
+reqkb chain --language typescript --language javascript
+```
+
+写进 `reqkb.json` 就不用每次加：`{"languages": ["typescript", "javascript"]}`。
+同一个仓库里有 Python 后端时，两边的接口和表会列在一起。
+
+| 起点 | 认得的写法 |
+| --- | --- |
+| 接口 | Hono、Express、Koa、Fastify、itty-router、NestJS，Next.js 的 `route.ts` 和 `pages/api` |
+| 自己判断路径 | 不用框架，在 `fetch` 或 `createServer` 里比较路径和方法。认 `===`、`startsWith`、正则表达式、`switch`、拆成几段再比，以及写成列表的路由 |
+| 定时任务 | Cloudflare Workers 的 `scheduled`，NestJS 的 `@Cron`，node-cron、node-schedule、cron、croner |
+| 消息和后台任务 | Cloudflare Workers 的 `queue` 和 `email`，NestJS 的 `@MessagePattern`、`@EventPattern`，BullMQ |
+| 命令 | `package.json` 的脚本运行的文件，只列会用到表的 |
+
+表认写明的 SQL（例如 D1、better-sqlite3、pg），以及 Prisma、Drizzle、TypeORM、MikroORM、Mongoose、Knex、Kysely 和 Supabase。
+
+自己判断路径的代码，看的是走到每一行要满足哪些条件：
+
+```ts
+if (url.pathname === "/health") return ok();              // ANY /health
+if (!url.pathname.startsWith("/api/")) return page();
+const m = url.pathname.match(/^\/api\/notes\/(\d+)$/);
+if (m && request.method === "PUT") return save(m[1]);     // PUT /api/notes/{param}
+```
+
+- 路径里会变的一段写成 `{param}`，后面还能接任意多段的写成 `{path:*}`。
+- 条件可以隔着函数：先由一个函数给路径分类，再按分类交给不同函数，也能对上。
+- 有的条件说到了路径，但看不懂。它里面有回应请求的代码时，会列出位置，不猜路径。
 
 ## 相关需求
 
@@ -126,6 +164,8 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 
 ## 查不到的
 
+Python：
+
 - 中间件、信号、`before_request` 等每个请求前后都会执行的代码，没有算进接口。
 - 用 `argparse` 或 `if __name__ == "__main__"` 写的脚本，存在数据库里的定时配置，crontab 和部署平台上的定时配置，
   自己写的调度器，rq-scheduler、Huey、arq，以及在循环里取消息的消费者，例如 `for message in consumer`。
@@ -138,6 +178,15 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。
 - 表单和序列化类里由框架调用的校验方法，例如 Django 的 `clean_xxx`。
 - 用自己写的函数统一注册的路由。命令行和网页会列出这些声明的位置。
+
+TypeScript 和 JavaScript：
+
+- tRPC、GraphQL、ts-rest、Remix 和 React Router 的 `loader`、SvelteKit、Nuxt，以及 Next.js 的服务端动作。
+- 传入的参数会不会让某一段不执行。例如 `parse(req, {skipAuth: true})` 仍会列出登录检查要读的表。
+- 只在运行时才知道的函数，例如 `handlers[name]` 里的 `name`。能看出有哪几个时，每个都列出。
+- 类型写成 `any`、又看不出是什么的对象。项目里有同名方法时会标为“查不到去向”。
+- 按域名分开的接口。同一个路径在两个域名下做不同的事时，会列成两条，不写域名。
+- 单独 `.sql` 文件里的查询，以及 Sequelize、Objection 等其他库。
 
 ## 准确程度
 
@@ -183,6 +232,32 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 - APScheduler 只在 [MoviePilot](https://github.com/jxxghp/MoviePilot) 上看过：26 处都收录了，
   其中 22 处交给同一个转发函数，查不到真正执行的函数。
 - 消息消费只在 [pika](https://github.com/pika/pika) 和 [FastStream](https://github.com/ag2ai/faststream) 自带的例子上看过，没有在真实业务项目上验证。
+
+### TypeScript 和 JavaScript 的接口
+
+2026-12-26 在这些公开项目上运行。用时含第一次建立索引：
+
+| 项目 | 写法 | 接口 | 查到表的 | 用时 |
+| --- | --- | --- | --- | --- |
+| [cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) | Hono，D1 | 143 | 122 | 约 11 秒 |
+| [umami](https://github.com/umami-software/umami) | Next.js，Prisma | 217 | 211 | 约 18 秒 |
+| [documenso](https://github.com/documenso/documenso) | Hono 和 Next.js，Prisma 和 Kysely | 110 | 63 | 约 36 秒 |
+| [node-express-realworld-example-app](https://github.com/gothinkster/node-express-realworld-example-app) | Express，Prisma | 20 | 19 | 不到 1 秒 |
+| [nestjs-realworld-example-app](https://github.com/lujakob/nestjs-realworld-example-app) | NestJS，TypeORM | 21 | 20 | 不到 1 秒 |
+| [DoulorCloud](https://github.com/Doulor/DoulorCloud) | 路由列表，D1 | 671 | 642 | 约 47 秒 |
+| [calends](https://github.com/imetn/calends) | 自己判断路径，D1 | 144 | 144 | 约 48 秒 |
+| [OpenArtifacts](https://github.com/Brevilabs/OpenArtifacts) | 自己判断路径，D1 | 73 | 60 | 约 6 秒 |
+| [ovid](https://github.com/GabrielDrapor/ovid) | 自己判断路径和 Hono，D1 | 47 | 41 | 约 6 秒 |
+| [sharemylogin](https://github.com/elandio-com/sharemylogin) | 自己判断路径，D1 | 12 | 7 | 不到 1 秒 |
+
+同样由 Claude 读源码核对，没有实际运行，也没有别人复核：
+
+- 用文字搜索另数了两个项目的声明：umami 的 `src/app` 里导出了 214 个处理函数，cloudflare_temp_email 有 142 处，都收录了。
+- 随机抽了 24 个接口，对照源码看路径、函数和表。抽查时发现 calends 有 5 个以上的接口方法写错，
+  OpenArtifacts 有 12 条其实不是接口，都已修正。修正后还有 1 个多列了表：umami 的 `/api/2fa/verify`
+  跳过了登录检查，结果仍列出登录检查要读的表。
+- 这 24 个里没有发现漏掉的表。documenso 的多数功能走 tRPC，所以大部分没有收录。
+- Koa、Fastify、itty-router，以及 Drizzle、Mongoose、Knex 和 Supabase 只用自己写的小例子测过，没有在真实项目上验证。
 
 ### 相关需求
 

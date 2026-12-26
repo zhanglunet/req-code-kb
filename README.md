@@ -104,8 +104,9 @@ python3 tests/test_multilang.py
 
 ## 调用链
 
-Python 网站（Flask、FastAPI、Django）可以从一个接口查到它经过的函数、执行的 SQL 和读写的表，每一步都有文件和行号，
-也能从一张表反查接口。定时任务、后台任务、消息消费和命令也能作为起点。提交写了需求编号的，还能看到一条需求影响哪些接口和表：
+网站的后端可以从一个接口查到它经过的函数、执行的 SQL 和读写的表，每一步都有文件和行号，也能从一张表反查接口。
+支持 Python（Flask、FastAPI、Django），以及 TypeScript 和 JavaScript（Hono、Express、NestJS、Next.js 等，
+也包括不用框架、自己判断路径的，要[先启用](docs/chain.md#别的语言)）。定时任务、后台任务、消息消费和命令也能作为起点。提交写了需求编号的，还能看到一条需求影响哪些接口和表：
 
 ```bash
 reqkb chain "POST /posts"        # 在命令行里看
