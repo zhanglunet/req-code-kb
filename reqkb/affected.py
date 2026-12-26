@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, certain, noun, reach, tables_of
+from .chain import MENTION, OPERATIONS, READ, SCHEMA, WRITE, noun, reach, spread, tables_of
 
 Wrote = dict[str, dict[int, str]]  # path -> line -> requirement that last wrote it
 
@@ -103,16 +103,16 @@ class Affected:
             via = [at for at in reached if at in steps]
             using = {access["table"]: False for at in reached
                      for access in self.steps[at]["tables"] if access["table"] in tables}
-            for at, (_, sure) in reached.items():
+            for at, way in reached.items():
                 for access in self.steps[at]["tables"]:
                     if access["table"] in using:
-                        using[access["table"]] |= sure
+                        using[access["table"]] |= way.runs(access)
             if via or using or number in declared:
                 found.append({
                     "route": number,
                     **{k: route[k] for k in ("method", "url", "kind", "path", "line")},
                     "changed": number in declared or bool(self._own(route) & steps),
-                    "sure": number in declared or any(reached[at][1] for at in via)
+                    "sure": number in declared or any(reached[at].sure for at in via)
                             or any(using.values()),
                     "via": sorted({self.steps[at]["name"] for at in via}),
                     "tables": sorted(using)})
@@ -123,24 +123,16 @@ class Affected:
         code using the table. Otherwise what it wrote is on the way."""
         own = {at for at, step in enumerate(self.steps) if key in step["reqs"]}
         declared = {n for n, route in enumerate(self.data["routes"]) if key in route["reqs"]}
-        below = dict.fromkeys(own, True)
-        for only_sure in (True, False):
-            waiting = list(below)
-            for at in waiting:
-                for call in self.steps[at]["calls"]:
-                    if call["to"] not in below and (not only_sure or certain(call)):
-                        below[call["to"]] = only_sure
-                        waiting.append(call["to"])
         tables: dict[str, dict] = {}
         for name, table in self.data["tables"].items():
             if key in table["reqs"]:
                 tables[name] = {"changed": True, "sure": True, "model": True, "how": set()}
-        for at, sure in below.items():
+        for at, way in spread(self.data, own).items():
             for access in self.steps[at]["tables"]:
                 entry = tables.setdefault(access["table"], {
                     "changed": False, "sure": False, "model": False, "how": set()})
                 entry["changed"] |= at in own
-                entry["sure"] |= sure
+                entry["sure"] |= way.runs(access)
                 entry["how"].add(access["how"])
         return {"routes": [{k: v for k, v in entry.items() if k != "tables"}
                            for entry in _changed_first(self.endpoints(own, declared=declared))],
@@ -165,7 +157,7 @@ class Affected:
         table = self.data["tables"][name]
         users = []
         for route, reached in zip(self.data["routes"], self.reached):
-            uses = [(access["how"], sure) for at, (_, sure) in reached.items()
+            uses = [(access["how"], way.runs(access)) for at, way in reached.items()
                     for access in self.steps[at]["tables"] if access["table"] == name]
             if uses:
                 users.append({**{k: route[k] for k in ("method", "url", "kind", "path", "line")},

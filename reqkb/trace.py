@@ -14,7 +14,7 @@ import os
 import re
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor
 
 from . import affected
@@ -24,13 +24,17 @@ from .entries import COMMAND, HTTP, KINDS, MESSAGE
 
 DEFAULT_PATTERN = r"(?<![A-Za-z])(?:PRD|REQ)[-_ ]?\d+"
 _TEMPLATE = os.path.join(os.path.dirname(__file__), "trace.html")
-_KEY_RE = re.compile(r"(.*?)[-_ ]?0*(\d+)", re.S)
+_KEY_RE = re.compile(r"(.*?)[-_ ]?(\d+)", re.S)
 _TASK_RE = re.compile(r"\s*[/·-]\s*T\d", re.I)
 # "feat(prd-12): ", "[PRD-12/T3] ", "docs: PRD-12 " all lead with it.
 _LEAD_RE = re.compile(r"\s*(?:\w+!?:\s*)?(?:[\w+]+\()?[\[（(【]?\s*")
 _TYPE_RE = re.compile(r"^\s*[A-Za-z+]+(?:\([^)]*\))?!?[:：]\s*")
 _PULL_RE = re.compile(r"\(#(\d+)\)\s*$")
-_TITLE_END_RE = re.compile(r"\s*(?:——|—|--|[:：;；(（]).*$")
+# What follows a colon may be the whole of it: "export: write CSV". So may
+# what follows brackets before one: "export(csv): quote commas".
+_TITLE_END_RE = re.compile(r"\s*(?:——|—|--|[;；]|[(（](?![^()（）]*[)）]!?[:：])).*$")
+_KIND_RE = re.compile(r"^(?:feat|fix|docs?|chore|refactor|perf|tests?|build|ci|style|revert)"
+                      r"(?:\([^)]*\))?!?[:：]\s*", re.I)
 _DESIGN_RE = re.compile(r"\s*(?:研究与|的)?(?:设计草稿|设计文档|设计|design)$", re.I)
 _MERGE_RE = re.compile(
     r"Merge (?:pull request #\d+ from|(?:remote-tracking )?branch) '?([^\s']+)")
@@ -47,13 +51,36 @@ _SOURCES = frozenset("""
 
 # --- requirements named by commits --------------------------------------
 
-def key_of(name: str) -> str:
-    """One key for the spellings of an id: PRD-079, prd 79, prd079."""
+def key_of(name: str, exact: Collection[str] = ()) -> str:
+    """One key for the spellings of an id: PRD-079, prd 79, prd079.
+    For the prefixes in ``exact`` zeros in front tell ids apart."""
     match = _KEY_RE.fullmatch(name)
     if not match:
         raise SnapshotError(f"需求编号要以数字结尾，按给定的写法却认出了“{name}”。")
-    prefix, number = match.groups()
-    return f"{prefix.upper()}-{int(number)}" if prefix else number
+    prefix, number = match[1].upper(), match[2]
+    if prefix not in exact:
+        number = str(int(number))
+    return f"{prefix}-{number}" if prefix else number
+
+
+def exact_prefixes(repo: str, commit: str, pattern: re.Pattern,
+                   outline: dict | None = None) -> frozenset[str]:
+    """Prefixes of which one number is written with different zeros in
+    front, PRD-04 and PRD-004. These are two series: nobody pads one id
+    in two ways. PRD-4 beside only one of them is a short way to write it."""
+    text = _git(repo, "log", "--format=%s%n%b", commit).decode("utf-8", "replace")
+    named = set(pattern.findall(text))
+    planned = (outline or {}).get("requirements")
+    for name, entry in planned.items() if isinstance(planned, dict) else ():
+        named.add(name)
+        relations = entry.get("relations") if isinstance(entry, dict) else None
+        named.update(r["to"] for r in relations or () if isinstance(r, dict)
+                     and isinstance(r.get("to"), str))
+    padded = defaultdict(set)
+    for name in named:
+        if (match := _KEY_RE.fullmatch(name)) and match[2][0] == "0":
+            padded[match[1].upper(), int(match[2])].add(match[2])
+    return frozenset(prefix for (prefix, _), spelled in padded.items() if len(spelled) > 1)
 
 
 def requirement_of(subject: str, pattern: re.Pattern) -> str | None:
@@ -74,7 +101,8 @@ def is_shallow(repo: str) -> bool:
     return _git(repo, "rev-parse", "--is-shallow-repository").strip() == b"true"
 
 
-def read_commits(repo: str, commit: str, pattern: re.Pattern) -> list[dict]:
+def read_commits(repo: str, commit: str, pattern: re.Pattern,
+                 exact: Collection[str] = ()) -> list[dict]:
     """Commits reaching ``commit``, newest first, without merges. A file
     goes by the name it has now, or had last."""
     out = _git(repo, "-c", "core.quotepath=off", "log", "--no-merges", "--topo-order", "-M",
@@ -102,16 +130,17 @@ def read_commits(repo: str, commit: str, pattern: re.Pattern) -> list[dict]:
             paths.append(renamed.get(path, path))
         renamed.update(before)
         own = requirement_of(subject, pattern)
-        named = {key_of(m): None for m in pattern.findall(f"{subject}\n{body}")}
+        named = {key_of(m, exact): None for m in pattern.findall(f"{subject}\n{body}")}
         commits.append({
             "sha": sha, "date": date, "subject": subject, "paths": sorted(set(paths)),
-            "name": own, "req": key_of(own) if own else None, "merge": None,
-            "mentions": [key for key in named if not own or key != key_of(own)]})
-    _name_by_merge(repo, commit, pattern, commits)
+            "name": own, "req": key_of(own, exact) if own else None, "merge": None,
+            "mentions": [key for key in named if not own or key != key_of(own, exact)]})
+    _name_by_merge(repo, commit, pattern, commits, exact)
     return commits
 
 
-def _name_by_merge(repo: str, commit: str, pattern: re.Pattern, commits: list[dict]) -> None:
+def _name_by_merge(repo: str, commit: str, pattern: re.Pattern, commits: list[dict],
+                   exact: Collection[str]) -> None:
     """Commits naming no requirement belong to the one named by the
     first merge they came in with: in its branch or, for a merge into
     the main line, anywhere in its subject. Other merges may bring the
@@ -134,7 +163,7 @@ def _name_by_merge(repo: str, commit: str, pattern: re.Pattern, commits: list[di
         merged = _git(repo, "rev-list", "--no-merges", f"{parents[0]}..{parents[1]}")
         for merged_sha in merged.decode().split():
             if entry := unnamed.pop(merged_sha, None):
-                entry |= {"name": own, "req": key_of(own), "merge": text}
+                entry |= {"name": own, "req": key_of(own, exact), "merge": text}
 
 
 def title_of(commits: list[dict], pattern: re.Pattern) -> str:
@@ -150,8 +179,8 @@ def _title(subject: str, pattern: re.Pattern) -> str:
     text = re.sub(r"(?:\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|cc)\b:?\s*)?\0", "\0", text,
                   flags=re.I)
     text = re.sub(r"[\[（(【]?\0(?:\s*[/·]\s*T\d+)?[\]）)】]?[\s:：]*", " ", text).strip()
-    text = re.sub(r"^(?:T\d+\s*|设计\s*(?:——|[:：])\s*)+", "", text)
-    return _DESIGN_RE.sub("", _TITLE_END_RE.sub("", text)).strip()
+    text = _KIND_RE.sub("", re.sub(r"^(?:T\d+\s*|设计\s*(?:——|[:：])\s*)+", "", text))
+    return _DESIGN_RE.sub("", _TITLE_END_RE.sub("", text)).strip(" :：")
 
 
 # --- the code as it is now ----------------------------------------------
@@ -242,7 +271,8 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     if snapshot.info["root"] != ".":
         raise SnapshotError("请在仓库根目录建索引，再查需求对应的代码。")
     compiled = _compile(pattern)
-    commits = read_commits(repo, commit, compiled)
+    exact = exact_prefixes(repo, commit, compiled, outline)
+    commits = read_commits(repo, commit, compiled, exact)
     requirements = _named(commits, compiled)
     owner = {c["sha"]: c["req"] for c in commits if c["req"]}
 
@@ -273,7 +303,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     chains = build_chains(snapshot)
     if outline is not None:
         served = _served(snapshot, chains, files, list(outline.get("entries") or ()))
-        outline = apply_outline(outline, snapshot, files, set(requirements), compiled, served)
+        outline = apply_outline(outline, snapshot, files, set(requirements), compiled, served, exact)
     if chains["routes"]:
         # The oldest commit of a shallow clone would pass for the author of all before it.
         wrote = {} if is_shallow(repo) else _wrote(authors | _all_authors(
@@ -292,8 +322,8 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         "links": code_links(files, _owners(commits), {
             (path, line): owner.get(sha) for path, lines in authors.items()
             for line, sha in lines.items()}),
-        "outline": outline,
-        "predicted": _predicted(kb_dir, compiled, set(requirements)) if kb_dir else [],
+        "outline": outline, "exact": sorted(exact),
+        "predicted": _predicted(kb_dir, compiled, set(requirements), exact) if kb_dir else [],
         # Endpoints with their functions and tables; None where there are none.
         "chains": chains if chains["routes"] else None,
     }
@@ -325,11 +355,12 @@ def _wrote(authors: dict[str, dict[int, str]], owner: dict[str, str]) -> affecte
             for path, lines in authors.items()}
 
 
-def mark_chains(repo: str, chains: dict, pattern: str) -> dict:
+def mark_chains(repo: str, chains: dict, pattern: str, outline: dict | None = None) -> dict:
     """Chains with the requirements that wrote their code, as commits
     tell; as they were if no commit names one."""
     compiled = _compile(pattern)
-    commits = read_commits(repo, chains["commit"], compiled)
+    commits = read_commits(repo, chains["commit"], compiled,
+                           exact_prefixes(repo, chains["commit"], compiled, outline))
     owner = {c["sha"]: c["req"] for c in commits if c["req"]}
     if owner and chains["routes"]:
         authors = _all_authors(repo, chains["commit"], affected.lines_needed(chains))
@@ -443,7 +474,8 @@ def code_links(files: dict[str, dict], owners: dict[str, set[str | None]],
 
 
 def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
-                  known: set[str], pattern: re.Pattern, served: dict[str, str]) -> dict:
+                  known: set[str], pattern: re.Pattern, served: dict[str, str],
+                  exact: Collection[str] = ()) -> dict:
     """The hand-written part of the map, checked against the commit:
     what is quoted for a relation must name the other requirement.
     Documents move on, so what no longer fits is left out and listed
@@ -456,7 +488,7 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
         ids = {c["id"] for c in capabilities}
         requirements = {}
         for name, entry in outline["requirements"].items():
-            key, source = key_of(name), entry.get("source", "")
+            key, source = key_of(name, exact), entry.get("source", "")
             if entry["capability"] not in ids:
                 raise SnapshotError(f"图谱里的 {name} 写了不存在的业务能力 {entry['capability']}。")
             if key not in known:
@@ -467,7 +499,7 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
                 problems.append(f"{name} 的出处 {source} 不在这个提交里")
             relations = []
             for relation in entry.get("relations", ()) if lines else ():
-                if found := _relation(relation, lines, known, pattern):
+                if found := _relation(relation, lines, known, pattern, exact):
                     relations.append(found)
                 else:
                     problems.append(f"{name} 到 {relation['to']} 的关系，在所引的行里找不到依据")
@@ -496,14 +528,15 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
             "problems": problems}
 
 
-def _relation(relation: dict, lines: list[str], known: set[str],
-              pattern: re.Pattern) -> dict | None:
-    target = key_of(relation["to"])
+def _relation(relation: dict, lines: list[str], known: set[str], pattern: re.Pattern,
+              exact: Collection[str]) -> dict | None:
+    target = key_of(relation["to"], exact)
+    prefix, _, number = target.rpartition("-")
     quoted = [lines[n - 1].strip() for n in relation["lines"] if 0 < n <= len(lines)]
     # The whole id, or its number with a task, as in 031/T2.
-    task = re.compile(rf"(?<![\w#-])0*{re.escape(target.rpartition('-')[2])}/T\d")
+    task = re.compile(rf"(?<![\w#-]){'' if prefix in exact else '0*'}{number}/T\d")
     if target not in known or not any(
-            task.search(line) or target in {key_of(m[0]) for m in pattern.finditer(line)}
+            task.search(line) or target in {key_of(m[0], exact) for m in pattern.finditer(line)}
             for line in quoted):
         return None
     return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
@@ -557,7 +590,8 @@ def _user(snapshot: Snapshot, link: dict) -> dict:
             "test": _kind(atom["path"]) == "test"}
 
 
-def _predicted(kb_dir: str, pattern: re.Pattern, done: set[str]) -> list[dict]:
+def _predicted(kb_dir: str, pattern: re.Pattern, done: set[str],
+               exact: Collection[str]) -> list[dict]:
     """Requirements with a knowledge page and no commit yet."""
     index = os.path.join(kb_dir, "index.json")
     try:
@@ -566,7 +600,7 @@ def _predicted(kb_dir: str, pattern: re.Pattern, done: set[str]) -> list[dict]:
     except (OSError, ValueError) as exc:
         raise SnapshotError(f"读不了知识库 {index}：{exc}") from exc
     return [{"name": name, "files": page["files"]} for name, page in pages.items()
-            if not ((m := pattern.search(name)) and key_of(m[0]) in done)]
+            if not ((m := pattern.search(name)) and key_of(m[0], exact) in done)]
 
 
 def render_html(data: dict) -> str:

@@ -14,10 +14,12 @@ import json
 import os
 import re
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from .atoms import Snapshot, SnapshotError
+from .branches import skipped
 from .entries import ASYNC, HTTP, KINDS, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
     find_entries, task_of
 from .interfaces import DYNAMIC
@@ -35,6 +37,7 @@ GROUP = "group"  # of commands
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
         OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
         PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行"}
+UNLIKELY = "按传入的参数走不到这里，不一定执行"
 _SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
@@ -74,6 +77,7 @@ class Access:
     how: str
     table: str
     by: str  # "sql" or "orm"
+    lines: set[int] = field(default_factory=set)  # all of them
 
 
 @dataclass
@@ -81,6 +85,9 @@ class Step:
     """A function, or the body of a class, and what it does itself."""
 
     calls: dict[Key, tuple[int, str]] = field(default_factory=dict)  # -> line, way
+    # The places of certain calls, with the lines of the other function
+    # that the arguments there keep from running.
+    sites: dict[Key, dict[int, frozenset[int]]] = field(default_factory=dict)
     accesses: list[Access] = field(default_factory=list)
     sql: list[tuple[int, str]] = field(default_factory=list)
     # Line, what it is, and whether it may well be a method of dict and the like.
@@ -248,7 +255,11 @@ class _Reader:
         step.calls.pop(key, None)
         return step
 
-    def _lead(self, step: Step, key: Key, line: int, way: str) -> None:
+    def _lead(self, step: Step, key: Key, line: int, way: str,
+              skips: frozenset[int] = frozenset()) -> None:
+        if way in _SURE:
+            sites = step.sites.setdefault(key, {})
+            sites[line] = sites.get(line, skips) & skips
         old = step.calls.get(key)
         if old is None or old[1] not in _SURE and way in _SURE:
             step.calls[key] = line, way
@@ -258,6 +269,7 @@ class _Reader:
         if (table, how) not in self.seen:
             self.seen[table, how] = access = Access(line, how, table, by)
             step.accesses.append(access)
+        self.seen[table, how].lines.add(line)
 
     def _injected(self, arg: ast.arg, file, step: Step) -> None:
         path = file.path
@@ -318,7 +330,7 @@ class _Reader:
         values = project.eval(node.func, path)
         for value in values:
             for key in self._runs(value):
-                self._lead(step, key, line, CALL)
+                self._lead(step, key, line, CALL, self._skips(node, value, key, path))
                 for other in self._overrides(key):
                     self._lead(step, other, line, OVERRIDE)
         method = isinstance(node.func, ast.Attribute)
@@ -338,6 +350,16 @@ class _Reader:
                 and not name.startswith("__") and self.uses == uses \
                 and not self._is_plain(node.func.value):
             step.unknown.append((line, f"{ast.unparse(node.func)[:80]}()", name in _COMMON))
+
+    def _skips(self, call: ast.Call, value: Value, key: Key, path: str) -> frozenset[int]:
+        _, function, in_class = self.project.files[key[0]].definitions[key[1]]
+        kinds = {tail(d) for d in function.decorator_list}
+        # Post.save(post) names all its arguments, post.save() does not.
+        bound = in_class and "staticmethod" not in kinds and (
+            "classmethod" in kinds or not self.project.is_function(value)
+            or not any(self.project.is_class(v) for v in self.project.eval(call.func.value, path)))\
+            if isinstance(call.func, ast.Attribute) else in_class
+        return skipped(call, function, bool(bound))
 
     @staticmethod
     def _is_plain(node: ast.expr) -> bool:
@@ -587,7 +609,7 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
     used = {a.table for step in steps.values() for a in step.accesses}
     return {
         "routes": [_route(route, number) for route in routes],
-        "steps": [_step(project, texts, key, step, number) for key, step in steps.items()],
+        "steps": [_step(project, texts, key, steps, number) for key in steps],
         "tables": {name: _table(name, tables) for name in sorted(used)},
         "unclear": [list(place) for place in unclear],
         "unread": sorted(project.unread),
@@ -612,9 +634,20 @@ def _route(route: Route, number: dict[Key, int]) -> dict:
             "unknown": [*route.unknown, *([] if route.handler else ["没有找到处理它的函数"])]}
 
 
-def _step(project: Project, texts: dict[str, str], key: Key, step: Step,
+def _sites(step: Step, to: Key, steps: dict[Key, Step]) -> dict:
+    """Where a function is certainly called, if there is more to say of
+    it than the one line."""
+    other = steps[to]
+    # Only lines that lead on.
+    telling = {line for sites in other.sites.values() for line in sites} \
+        | {line for access in other.accesses for line in access.lines}
+    sites = [[line, sorted(skips & telling)] for line, skips in sorted(step.sites.get(to, {}).items())]
+    return {"sites": sites} if len(sites) > 1 or any(skips for _, skips in sites) else {}
+
+
+def _step(project: Project, texts: dict[str, str], key: Key, steps: dict[Key, Step],
           number: dict[Key, int]) -> dict:
-    node = project.node(key)
+    node, step = project.node(key), steps[key]
     start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
     # Only the head of a class: its methods are steps of their own.
     end = node.end_lineno
@@ -624,9 +657,10 @@ def _step(project: Project, texts: dict[str, str], key: Key, step: Step,
     return {
         "name": project.qualname(key), "path": key[0], "line": start, "end": end,
         "code": "\n".join(texts[key[0]].split("\n")[start - 1:end]),
-        "calls": [{"to": number[to], "line": line, "way": way} for to, (line, way) in
+        "calls": [{"to": number[to], "line": line, "way": way} | _sites(step, to, steps) for to, (line, way) in
                   sorted(step.calls.items(), key=lambda item: item[1][0])],
         "tables": [{"line": a.line, "how": a.how, "table": a.table, "by": a.by}
+                   | ({"lines": sorted(a.lines)} if len(a.lines) > 1 else {})
                    for a in step.accesses],
         "sql": [{"line": line, "text": text} for line, text in step.sql],
         "unknown": [{"line": line, "what": what, "common": common}
@@ -635,40 +669,72 @@ def _step(project: Project, texts: dict[str, str], key: Key, step: Step,
 
 # --- questions ------------------------------------------------------------------
 
-def certain(call: dict) -> bool:
-    return call["way"] in _SURE
+class Reached(NamedTuple):
+    """A step on the way: the one before it, whether each step of some
+    way is certain, and the lines none of the certain ways can run."""
+
+    before: int | None
+    sure: bool
+    skipped: frozenset[int] = frozenset()
+
+    def runs(self, access: dict) -> bool:
+        """Whether the use of a table in the step is certain."""
+        return self.sure and not self.skipped.issuperset(access.get("lines", (access["line"],)))
 
 
-def reach(data: dict, route: dict) -> dict[int, tuple[int | None, bool]]:
-    """Every step an endpoint may run: the step before it on the
-    shortest way, and whether each step of some way is certain."""
-    starts = [a["to"] for a in route["around"]]
-    if route["handler"] is not None:
-        starts.insert(0, route["handler"])
-    found: dict[int, tuple[int | None, bool]] = {}
-    # First along certain steps only, then along the others.
-    for sure in (True, False):
-        waiting = deque(starts if sure else found)
-        for start in starts if sure else ():
-            found.setdefault(start, (None, True))
-        while waiting:
-            at = waiting.popleft()
-            for call in data["steps"][at]["calls"]:
-                if call["to"] not in found and (not sure or certain(call)):
-                    found[call["to"]] = at, sure
-                    waiting.append(call["to"])
+def led_to(call: dict, without: frozenset[int]) -> frozenset[int] | None:
+    """The lines a call of a step keeps from running, when the step does
+    not run the lines ``without``; None if the call is not certain."""
+    if call["way"] not in _SURE:
+        return None
+    sites = [skips for line, skips in call.get("sites", [[call["line"], []]]) if line not in without]
+    return frozenset.intersection(*map(frozenset, sites)) if sites else None
+
+
+def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
+    """Every step that some steps may run, themselves included."""
+    found = {start: Reached(None, True) for start in starts}
+    # First along certain calls only. A step is looked at again when
+    # another way to it runs more of its lines.
+    waiting = deque(found)
+    while waiting:
+        at = waiting.popleft()
+        for call in data["steps"][at]["calls"]:
+            if (skips := led_to(call, found[at].skipped)) is None:
+                continue
+            old = found.get(call["to"])
+            if old is None:
+                found[call["to"]] = Reached(at, True, skips)
+            elif old.skipped <= skips:
+                continue
+            else:
+                found[call["to"]] = old._replace(skipped=old.skipped & skips)
+            waiting.append(call["to"])
+    waiting = deque(found)
+    while waiting:
+        at = waiting.popleft()
+        for call in data["steps"][at]["calls"]:
+            if call["to"] not in found:
+                found[call["to"]] = Reached(at, False)
+                waiting.append(call["to"])
     return found
+
+
+def reach(data: dict, route: dict) -> dict[int, Reached]:
+    """Every step an endpoint may run."""
+    handler = [] if route["handler"] is None else [route["handler"]]
+    return spread(data, [*handler, *(a["to"] for a in route["around"])])
 
 
 def tables_of(data: dict, route: dict) -> dict[str, dict]:
     """Tables by name: how they are used, whether that is certain to be
     on the way, and the steps doing it."""
     found: dict[str, dict] = {}
-    for at, (_, sure) in reach(data, route).items():
+    for at, way in reach(data, route).items():
         for access in data["steps"][at]["tables"]:
             entry = found.setdefault(access["table"], {"how": set(), "sure": False, "steps": []})
             entry["how"].add(access["how"])
-            entry["sure"] |= sure
+            entry["sure"] |= way.runs(access)
             entry["steps"].append(at)
     return found
 
@@ -763,8 +829,8 @@ def details(data: dict, answer: dict) -> dict:
             routes.append(route | {
                 "tables": {name: {"how": sorted(t["how"]), "sure": t["sure"]}
                            for name, t in sorted(tables_of(data, route).items())},
-                "steps": {at: data["steps"][at] | {"sure": sure}
-                          for at, (_, sure) in found.items()}})
+                "steps": {at: data["steps"][at] | {"sure": way.sure}
+                          for at, way in found.items()}})
         return {"kind": "routes", "routes": routes}
     if answer["kind"] == "none":
         return answer
@@ -777,7 +843,7 @@ def details(data: dict, answer: dict) -> dict:
             if one in found:
                 users.append({key: route[key] for key in ("method", "url", "kind", "path", "line")} | (
                     {"how": sorted(found[one]["how"]), "sure": found[one]["sure"]} if is_table
-                    else {"sure": found[one][1]}))
+                    else {"sure": found[one].sure}))
         results.append(({"name": one} | data["tables"][one] if is_table else data["steps"][one])
                        | {"routes": users})
     return {"kind": answer["kind"], "found": results}
@@ -806,7 +872,7 @@ def render(data: dict, answer: dict, most: int = 20) -> str:
             else:
                 step = data["steps"][one]
                 out.append(f"{step['name']}（{step['path']}:{step['line']}）")
-                users = [(r, "" if found[one][1] else "不一定走到")
+                users = [(r, "" if found[one].sure else "不一定走到")
                          for r in data["routes"] if one in (found := reach(data, r))]
             if answer["kind"] == "table":
                 out += _requirements(data, table, "改过读写它的代码，或它的模型",
@@ -859,9 +925,11 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     leads = _leading(data)
     shown: set[int] = set()
 
-    def walk(at: int, line: str, way: str, depth: int) -> Iterator[str]:
+    def walk(at: int, line: str, way: str, depth: int,
+             without: frozenset[int] | None = frozenset()) -> Iterator[str]:
         step, pad = data["steps"][at], "  " * depth
-        note = f"  [{WAYS[way]}]" if WAYS[way] else ""
+        note = f"  [{WAYS[way]}]" if WAYS[way] else "" if without is not None else f"  [{UNLIKELY}]"
+        here = Reached(None, True, without or frozenset())
         yield f"{pad}→ {step['name']}  {step['path']}:{step['line']}{line}{note}" + (
             f"  [{'、'.join(data['requirements'][k]['name'] for k in step['reqs'][:4])}"
             f"{' 等' if len(step['reqs']) > 4 else ''}]" if step.get("reqs") else "")
@@ -873,13 +941,15 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
         for sql in step["sql"]:
             yield f"{pad}    SQL 第 {sql['line']} 行：{' '.join(sql['text'].split())[:160]}"
         for access in step["tables"]:
-            yield f"{pad}    {OPERATIONS[access['how']]}表 {access['table']}（第 {access['line']} 行）"
+            yield f"{pad}    {OPERATIONS[access['how']]}表 {access['table']}（第 {access['line']} 行）" + (
+                "" if here.runs(access) else f"  [{UNLIKELY}]")
         for item in (item for item in step["unknown"] if not item["common"]):
             yield f"{pad}    ? 第 {item['line']} 行查不到去向：{item['what']}"
         rest = [call for call in step["calls"] if call["to"] not in leads]
         for call in step["calls"]:
             if call["to"] in leads:
-                yield from walk(call["to"], f"（第 {call['line']} 行调用）", call["way"], depth + 1)
+                yield from walk(call["to"], f"（第 {call['line']} 行调用）", call["way"], depth + 1,
+                                led_to(call, here.skipped))
         if rest:
             yield f"{pad}    另外用到 {len(rest)} 个不碰数据表的函数"
         if common := sum(item["common"] for item in step["unknown"]):

@@ -7,7 +7,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -120,6 +122,42 @@ class Impact(unittest.TestCase):
         page = str(self.root.parent / (self.root.name + ".html"))
         self.addCleanup(os.remove, page)
         self.assertIn("有 2 个代码文件没有分析", self.run_cli("trace", "--out", page)[1])
+
+    def test_ids_told_apart_by_their_zeros(self):
+        self.repo.commit("PRD-04 old", {"lib/old.py": "def old():\n    return 1\n"})
+        self.repo.commit("PRD-004 new", {"lib/new.py": "def new():\n    return 1\n",
+                                         "docs/4.md": "# PRD-004\nReplaces PRD-04.\n"})
+        self.map["requirements"]["PRD-004"] = {
+            "capability": "r", "goal": "New", "source": "docs/4.md",
+            "relations": [{"to": "PRD-04", "why": "replaces it", "lines": [2]}]}
+        self.use_map()
+        self.assertEqual([f["path"] for f in self.ask("PRD-04")["files"]], ["lib/old.py"])
+        answer = self.ask("PRD-004")
+        self.assertEqual(([f["path"] for f in answer["files"]], answer["goal"], answer["related"]),
+                         (["lib/new.py", "docs/4.md"], "New",
+                          [{"from": "PRD-004", "to": "PRD-04", "why": "replaces it"}]))
+        self.assertEqual(sorted(self.ask("PRD-4")["candidates"]), ["PRD-004", "PRD-04"])
+
+    def test_a_question_waits_for_a_long_one(self):
+        """However long the first takes, longer than SQLite waits."""
+        trace, running, most = cli.trace, [], []
+
+        def slow(*args, **options):
+            running.append(1)
+            most.append(len(running))
+            time.sleep(0.5)
+            try:
+                return trace(*args, **options)
+            finally:
+                running.pop()
+
+        with mock.patch("reqkb.cli.trace", slow), mock.patch("reqkb.atoms.LOCK_TIMEOUT", 0.05), \
+                ThreadPoolExecutor() as pool, contextlib.redirect_stdout(io.StringIO()):
+            asked = [pool.submit(main, ["impact", query, "--repo", str(self.root)])
+                     for query in ("save", "plan", "app/plan.py")]
+            self.assertEqual([a.result() for a in asked], [0, 0, 0])
+        # The others take what the first one found.
+        self.assertEqual(most, [1])
 
     def test_questions_at_the_same_time(self):
         script = [sys.executable, "-m", "reqkb", "impact", "save", "--repo", str(self.root)]

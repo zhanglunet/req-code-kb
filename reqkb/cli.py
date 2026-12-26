@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from . import __version__, capabilities, chain, impact, pending
-from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot
+from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import decode_text, parse_repo
@@ -480,40 +480,47 @@ def _trace(args, *, cached: bool = False) -> dict:
         made_from = [read_by, commit, name, pattern, sorted(args.language), outline]
         # Not kept when a parser's version is unknown: it could have changed.
         cached = cached and bool(commit) and not args.kb and read_by.keys() >= set(args.language)
-        if cached:
+
+        def kept_before() -> dict | None:
             try:
                 with open(saved, encoding="utf-8") as fh:
                     found = json.load(fh)
-                if found["from"] == made_from:
-                    return found["trace"]
+                return found["trace"] if found["from"] == made_from else None
             except (OSError, ValueError, KeyError, TypeError):
-                pass
-        data = None
-        for _ in range(5):
-            build_snapshot(repo_path, db, commit=commit or args.commit, languages=args.language,
-                           repo_name=name)
-            with Snapshot(db) as snapshot:
-                # Another question may have put its own commit there since.
-                if not commit or snapshot.info["commit"] == commit:
-                    data = trace(repo_path, snapshot, pattern=pattern, kb_dir=args.kb,
-                                 outline=outline)
-                    break
-        if data is None:
-            raise SnapshotError(f"{db} 一直被别的查询改写，请稍后再试，或用 --db 另存一份。")
-        if is_shallow(repo_path):
-            print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
-                  file=sys.stderr)
-        elif cached:
-            # Its own name for each writer: two questions can come at once.
-            handle, part = tempfile.mkstemp(dir=os.path.dirname(saved) or ".", suffix=".tmp")
-            with open(handle, "w", encoding="utf-8") as fh:
-                # Code is only for the page.
-                kept = data["chains"] and data["chains"] | {"steps": [
-                    {k: v for k, v in step.items() if k not in ("code", "sql")}
-                    for step in data["chains"]["steps"]]}
-                json.dump({"from": made_from, "trace": data | {"chains": kept}}, fh,
-                          ensure_ascii=False)
-            os.replace(part, saved)
+                return None
+
+        if cached and (data := kept_before()):
+            return data
+        with one_at_a_time(db):
+            # Whoever was before may have answered the same.
+            if cached and (data := kept_before()):
+                return data
+            data = None
+            for _ in range(5):
+                build_snapshot(repo_path, db, commit=commit or args.commit, languages=args.language,
+                               repo_name=name)
+                with Snapshot(db) as snapshot:
+                    # Another question may have put its own commit there since.
+                    if not commit or snapshot.info["commit"] == commit:
+                        data = trace(repo_path, snapshot, pattern=pattern, kb_dir=args.kb,
+                                     outline=outline)
+                        break
+            if data is None:
+                raise SnapshotError(f"{db} 一直被别的查询改写，请稍后再试，或用 --db 另存一份。")
+            if is_shallow(repo_path):
+                print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
+                      file=sys.stderr)
+            elif cached:
+                # Its own name for each writer: two questions can come at once.
+                handle, part = tempfile.mkstemp(dir=os.path.dirname(saved) or ".", suffix=".tmp")
+                with open(handle, "w", encoding="utf-8") as fh:
+                    # Code is only for the page.
+                    kept = data["chains"] and data["chains"] | {"steps": [
+                        {k: v for k, v in step.items() if k not in ("code", "sql")}
+                        for step in data["chains"]["steps"]]}
+                    json.dump({"from": made_from, "trace": data | {"chains": kept}}, fh,
+                              ensure_ascii=False)
+                os.replace(part, saved)
         return data
     finally:
         if tmp:
@@ -564,17 +571,18 @@ def cmd_chain(args) -> int:
     db = args.db or _default_db(args.repo)
     repo_path, tmp = _repo_local_path(args.repo, history=True)
     try:
-        pattern = args.id or (_load_map("", repo_path, args.commit) or {}).get("id") \
-            or DEFAULT_PATTERN
-        build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args))
-        with Snapshot(db) as snapshot:
-            data = chain.build_chains(snapshot)
+        outline = _load_map("", repo_path, args.commit)
+        pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
+        with one_at_a_time(db):
+            build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args))
+            with Snapshot(db) as snapshot:
+                data = chain.build_chains(snapshot)
         # The oldest commit of a shallow clone would pass for the author of all before it.
         if shallow := is_shallow(repo_path):
             print("提醒：这是浅克隆，缺少旧提交，没有标出相关需求。可以先运行 git fetch --unshallow。",
                   file=sys.stderr)
         else:
-            mark_chains(repo_path, data, pattern)
+            mark_chains(repo_path, data, pattern, outline)
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)

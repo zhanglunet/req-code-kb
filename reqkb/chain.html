@@ -128,22 +128,35 @@ const urlText = url => url.replaceAll("<dynamic>", "〈运行时确定〉");
 const starts = r => [...(r.handler == null ? [] : [{to: r.handler, line: r.line, path: r.path, way: "call"}]),
   ...r.around.map(a => ({way: "depends", ...a}))];
 
-// Every step an endpoint may run, and whether that is certain.
+// The lines a call keeps from running, by the arguments it passes, when its
+// own function does not run the lines `without`; null if it is not certain.
+const NONE = new Set(), UNLIKELY = "按传入的参数走不到这里，不一定执行";
+function ledTo(call, without) {
+  if (!SURE.has(call.way)) return null;
+  const sites = (call.sites || [[call.line, []]]).filter(([line]) => !without.has(line)).map(([, skips]) => skips);
+  return sites.length ? new Set(sites[0].filter(n => sites.every(s => s.includes(n)))) : null;
+}
+const runs = (use, without) => (use.lines || [use.line]).some(n => !without.has(n));
+// Every step an endpoint may run: null if that is not certain, else the
+// lines of it that no certain way runs. As spread() in chain.py.
 function reach(route) {
-  const found = new Map(starts(route).map(s => [s.to, true]));
-  for (const sure of [true, false]) {
-    const waiting = [...found.keys()];
-    for (const at of waiting) for (const c of D.steps[at].calls)
-      if (!found.has(c.to) && (!sure || SURE.has(c.way))) { found.set(c.to, sure); waiting.push(c.to); }
+  const found = new Map(starts(route).map(s => [s.to, NONE]));
+  let waiting = [...found.keys()];
+  for (const at of waiting) for (const c of D.steps[at].calls) {
+    const skips = ledTo(c, found.get(at)), old = found.get(c.to);
+    if (!skips || old && [...old].every(n => skips.has(n))) continue;
+    found.set(c.to, old ? new Set([...old].filter(n => skips.has(n))) : skips); waiting.push(c.to);
   }
+  waiting = [...found.keys()];
+  for (const at of waiting) for (const c of D.steps[at].calls) if (!found.has(c.to)) { found.set(c.to, null); waiting.push(c.to); }
   return found;
 }
 const reached = D.routes.map(reach);
 const tables = reached.map(steps => {
   const found = new Map();
-  for (const [at, sure] of steps) for (const t of D.steps[at].tables) {
+  for (const [at, without] of steps) for (const t of D.steps[at].tables) {
     const e = found.get(t.table) || found.set(t.table, {how: new Set(), sure: false}).get(t.table);
-    e.how.add(t.how); e.sure ||= sure;
+    e.how.add(t.how); e.sure ||= !!without && runs(t, without);
   }
   return found;
 });
@@ -195,7 +208,8 @@ function showCode(step, line, button, sql) {
   else if (innerWidth <= 900) $("code").scrollIntoView({behavior: "smooth"});
 }
 
-function treeNode(call, above, depth, seen) {
+function treeNode(call, above, depth, seen, from = NONE) {
+  const led = ledTo(call, from), without = led || NONE;
   const s = D.steps[call.to], again = above.includes(call.to), before = seen.has(call.to);
   const item = el("li"), body = el("ul");
   const canOpen = !again && (s.calls.length || s.tables.length || s.sql.length || s.unknown.length);
@@ -203,7 +217,7 @@ function treeNode(call, above, depth, seen) {
   fold.disabled = !canOpen;
   const name = el("button", {class: "name", click: () => showCode(call.to, null, name)}, s.name,
     el("small", {class: "mono"}, `${s.path}:${s.line}`));
-  const notes = [WAY[call.way], again ? "递归，不再展开" : ""].filter(Boolean).join("，");
+  const notes = [WAY[call.way], !led && SURE.has(call.way) ? UNLIKELY : "", again ? "递归，不再展开" : ""].filter(Boolean).join("，");
   item.append(el("div", {class: "step"}, fold, el("div", null, name, notes ? el("small", null, " " + notes) : "", " ", (s.reqs || []).map(k => reqTag(k)))));
   let filled = false;
   const set = open => {
@@ -214,14 +228,14 @@ function treeNode(call, above, depth, seen) {
       const inner = [...above, call.to];
       body.append(
         ...s.sql.map(q => el("li", {class: "leaf"}, "SQL ", at(q.line, q.text), " ", el("code", null, q.text.replace(/\s+/g, " ").slice(0, 110) + (q.text.length > 110 ? "…" : "")))),
-        ...s.tables.map(t => el("li", {class: "leaf"}, el("span", {class: "tag " + t.how}, `${HOW[t.how]}表 ${t.table}`), at(t.line))),
+        ...s.tables.map(t => el("li", {class: "leaf"}, el("span", {class: "tag " + t.how}, `${HOW[t.how]}表 ${t.table}`), at(t.line), runs(t, without) ? "" : el("small", null, " " + UNLIKELY))),
         ...s.unknown.filter(u => !u.common).map(u => el("li", {class: "leaf"}, el("span", {class: "tag warn"}, "查不到去向"), at(u.line), " ", el("code", null, u.what))),
-        ...s.calls.filter(c => leads.has(c.to)).map(c => treeNode(c, inner, depth + 1, seen)));
+        ...s.calls.filter(c => leads.has(c.to)).map(c => treeNode(c, inner, depth + 1, seen, without)));
       const rest = s.calls.filter(c => !leads.has(c.to)), common = s.unknown.filter(u => u.common);
       if (rest.length || common.length) {
         const parts = [rest.length ? `${rest.length} 个不碰数据表的函数` : "", common.length ? `${common.length} 处像是自带类型的方法调用` : ""].filter(Boolean);
         const more = el("button", {class: "more", click: () => more.parentNode.replaceWith(
-          ...rest.map(c => treeNode(c, inner, 99, seen)),
+          ...rest.map(c => treeNode(c, inner, 99, seen, without)),
           ...common.map(u => el("li", {class: "leaf"}, at(u.line), " ", el("code", null, u.what))))}, "再看 " + parts.join("、"));
         body.append(el("li", null, more));
       }
