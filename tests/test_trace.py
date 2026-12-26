@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from reqkb.atoms import Snapshot, SnapshotError, build_snapshot
 from reqkb.cli import main
-from reqkb.trace import DEFAULT_PATTERN, key_of, render_html, requirement_of, title_of, trace
+from reqkb.trace import DEFAULT_PATTERN, key_of, read_commits, render_html, requirement_of, title_of, trace
 
 PATTERN = re.compile(DEFAULT_PATTERN, re.I)
 
@@ -199,6 +199,21 @@ class Trace(unittest.TestCase):
             for pattern in ("(", r"(PRD)-\d+", r"PRD", ""):
                 with self.subTest(pattern), self.assertRaises(SnapshotError):
                     trace(str(self.repo.path), snapshot, pattern=pattern)
+
+
+class Renames(unittest.TestCase):
+    def test_a_name_used_again_for_another_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            first, second = ("".join(f"{word} = {n}\n" for n in range(9)) for word in ("a", "b"))
+            repo.commit("PRD-31 first", {"a.py": first})
+            repo.git("mv", "a.py", "b.py")
+            repo.commit("move", {})
+            repo.commit("PRD-32 second", {"a.py": second})
+            repo.git("mv", "a.py", "c.py")
+            repo.commit("move again", {})
+            paths = {c["req"]: c["paths"] for c in read_commits(tmp, "HEAD", PATTERN) if c["req"]}
+        self.assertEqual(paths, {"PRD-31": ["b.py"], "PRD-32": ["c.py"]})
 
 
 class Map(unittest.TestCase):

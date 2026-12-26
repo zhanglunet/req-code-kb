@@ -73,17 +73,23 @@ def read_commits(repo: str, commit: str, pattern: re.Pattern) -> list[dict]:
     for entry in out.decode("utf-8", "replace").split("\x01")[1:]:
         sha, date, subject, body, changes = entry.split("\x02", 4)
         fields = iter(changes.lstrip("\0\n").split("\0"))
-        paths = []
+        # Before this commit a name may have been another file's: what it
+        # is called now holds from here on back.
+        paths, before = [], {}
         for status in fields:
             if not status:
                 continue
             path = next(fields)
             if status[0] in "RC":
                 new = next(fields)
+                before.setdefault(new, new)
                 if status[0] == "R":
-                    renamed.setdefault(path, renamed.get(new, new))
+                    before[path] = renamed.get(new, new)
                 path = new
+            elif status[0] == "A":
+                before.setdefault(path, path)
             paths.append(renamed.get(path, path))
+        renamed.update(before)
         own = requirement_of(subject, pattern)
         named = {key_of(m): None for m in pattern.findall(f"{subject}\n{body}")}
         commits.append({
