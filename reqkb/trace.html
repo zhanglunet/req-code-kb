@@ -255,7 +255,7 @@ function relationRow(x, key) {
   const name = k => k === key ? el("strong", null, "本条") : [tag(k), O ? goal(reqs.get(k)) : reqs.get(k).title];
   return li(x.why ? el("div", null, name(x.from), " → ", name(x.to)) : el("div", null, name(x.from), " 的代码用到 ", name(x.to)),
     x.why ? el("div", null, x.why) : "",
-    x.files ? small("代码里能看到：", x.files.slice(0, 3).map(([a, b], i) => [i ? "；" : "", base(a), " 用了 ", base(b)]).flat()) : "",
+    x.files ? small("代码里能看到：", x.files.slice(0, 3).map(([a, b], i) => [i ? "；" : "", ...(a === b ? [base(a), " 里的函数"] : [base(a), " 用了 ", base(b)])]).flat()) : "",
     x.quote ? el("details", null, el("summary", null, "设计文档原句"), el("blockquote", null, x.quote.join("\n").slice(0, 400), " ", source(x.source, x.line))) : "");
 }
 function requirementMap(r) {

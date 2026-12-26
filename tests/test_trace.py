@@ -274,6 +274,21 @@ class Map(unittest.TestCase):
         self.assertNotIn("PRD-33", {link["from"] for link in data["links"]})
         self.assertIsNone(data["outline"])
 
+    def test_requirements_that_meet_inside_one_file(self):
+        repo = Repo(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        load = "def load():\n    return 1\n"
+        repo.commit("PRD-31/T1 load", {"app.py": load})
+        show = load + "\n\ndef show():\n    return load()\n"
+        repo.commit("PRD-32/T1 show", {"app.py": show})
+        # Another line of the function is no use of load().
+        repo.commit("PRD-33/T1 log", {"app.py": show.replace("show():\n", "show():\n    print(1)\n")})
+        db = str(repo.path) + ".db"
+        build_snapshot(str(repo.path), db, repo_name="app")
+        with Snapshot(db) as snapshot:
+            data = trace(str(repo.path), snapshot)
+        self.assertEqual(data["links"], [{"from": "PRD-32", "to": "PRD-31",
+                                          "files": [("app.py", "app.py")]}])
+
     def test_a_relation_quotes_the_lines_it_rests_on(self):
         relation, = self.trace(self.outline())["outline"]["requirements"]["PRD-32"]["relations"]
         self.assertEqual(relation, {"to": "PRD-31", "why": "calls it", "line": 2,

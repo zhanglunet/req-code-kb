@@ -161,9 +161,13 @@ def _definitions(snapshot: Snapshot, path: str, authors: dict[int, str],
     for link in snapshot.uses([a["id"] for a in atoms], forward=False):
         if link["candidates"] == 1:
             users[link["target"]].append(link)
+    inside = defaultdict(set)
+    for link in snapshot.uses([a["id"] for a in atoms], forward=False, among=True):
+        if link["candidates"] == 1:
+            inside[link["target"]].add(link["line"])
     return [{"name": a["qualname"], "line": a["start_line"], "end": a["end_line"],
              "test": a["kind"] == TEST, "reqs": sorted(wrote[a["id"]]),
-             "users": users[a["id"]]} for a in atoms]
+             "users": users[a["id"]], "inside": sorted(inside[a["id"]])} for a in atoms]
 
 
 def _imports(snapshot: Snapshot) -> dict[str, dict[str, set[str]]]:
@@ -260,7 +264,9 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
                     | {"pull": m[1] if (m := _PULL_RE.search(c["subject"])) else None}
                     for c in commits],
         "files": files,
-        "links": code_links(files, _owners(commits)),
+        "links": code_links(files, _owners(commits), {
+            (path, line): owner.get(sha) for path, lines in authors.items()
+            for line, sha in lines.items()}),
         "outline": apply_outline(outline, snapshot, files, set(groups))
                    if outline is not None else None,
         "predicted": _predicted(kb_dir, compiled, set(groups)) if kb_dir else [],
@@ -293,10 +299,12 @@ def about(snapshot: Snapshot, path: str, pattern: re.Pattern) -> str:
     return first if len(first) <= 120 else first[:119] + "…"
 
 
-def code_links(files: dict[str, dict], owners: dict[str, set[str | None]]) -> list[dict]:
+def code_links(files: dict[str, dict], owners: dict[str, set[str | None]],
+               wrote: dict[tuple[str, int], str | None]) -> list[dict]:
     """Pairs of requirements where code of one uses code of the other.
-    A file several requirements changed counts by definition only."""
-    wrote = {(path, d["name"]): d["reqs"] for path, file in files.items() for d in file["defs"]}
+    A use belongs to the requirement that wrote its line: others may
+    have changed something else in the same function. A bare import
+    counts for files of one requirement only."""
 
     def whole(path: str) -> set[str]:
         return owners[path] if len(owners[path]) == 1 and None not in owners[path] else set()
@@ -305,8 +313,10 @@ def code_links(files: dict[str, dict], owners: dict[str, set[str | None]]) -> li
     for path, file in files.items():
         if file["kind"] == "test":
             continue
-        uses = [(d["reqs"], u["path"], wrote.get((u["path"], u["name"]), ()))
-                for d in file["defs"] for u in d["users"] if not u["test"]]
+        lines = [(d["reqs"], u["path"], u["line"]) for d in file["defs"]
+                 for u in d["users"] if not u["test"]]
+        lines += [(d["reqs"], path, line) for d in file["defs"] for line in d["inside"]]
+        uses = [(used, user, {req}) for used, user, line in lines if (req := wrote.get((user, line)))]
         uses += [(whole(path), u["path"], whole(u["path"])) for u in file["importers"]
                  if not u["test"]]
         for used, user_path, users in uses:
