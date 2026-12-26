@@ -347,16 +347,17 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
         if path not in files:
             raise SnapshotError(f"图谱里的程序入口 {path} 不在这个提交里。")
     # What runs: the program itself, then files with a main of their own.
-    homes = {path.rpartition("/")[0] for path in entries}
-    program = [p for p, f in files.items() if f["now"] and f["read"] and f["kind"] == "code"
-               and any(p.startswith(home + "/") or not home for home in homes)]
-    for path in program:
-        files[path]["program"] = True
-    alone = [p for p, f in files.items() if f["now"] and f["read"] and f["kind"] == "code"
-             and p not in entries and _has_main(snapshot, p)]
+    code = [p for p, f in files.items() if f["now"] and f["read"] and f["kind"] == "code"]
+    alone = [p for p in code if p not in entries and _has_main(snapshot, p)]
     for name, starts in (("way", list(entries)), ("alone", alone)):
         for path, way in _reach(files, starts).items():
             files[path][name] = way
+    # All of the package an entry point is in belongs to the program,
+    # and so does what it reaches elsewhere.
+    homes = {_package(path, files) for path in entries}
+    for path in code:
+        files[path]["program"] = bool(files[path]["way"]) or any(
+            not home or path.startswith(home + "/") for home in homes)
     return {"capabilities": capabilities, "requirements": requirements, "entries": entries}
 
 
@@ -367,6 +368,14 @@ def _relation(name: str, relation: dict, lines: list[str], known: set[str]) -> d
     if target not in known or not re.search(rf"(?<!\d)0*{number}(?!\d)", " ".join(quoted)):
         raise SnapshotError(f"图谱里 {name} 到 {relation['to']} 的关系，在所引的行里找不到依据。")
     return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
+
+
+def _package(path: str, files: dict[str, dict]) -> str:
+    """The directory of the outermost package a file is in."""
+    home = path.rpartition("/")[0]
+    while (parent := home.rpartition("/")[0]) and parent + "/__init__.py" in files:
+        home = parent
+    return home
 
 
 def _has_main(snapshot: Snapshot, path: str) -> bool:

@@ -249,6 +249,23 @@ class Map(unittest.TestCase):
         self.assertTrue(files["app/plan.py"]["program"])
         self.assertFalse(files["site/a.css"]["program"])
 
+    def test_an_entry_point_deep_in_a_package(self):
+        repo = Repo(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        repo.commit("PRD-31/T1 commands", {
+            "app/__init__.py": "", "app/commands/__init__.py": "",
+            "app/commands/cli.py": "from app import service\nimport shared\n",
+            "app/service.py": "A = 1\n", "app/unused.py": "B = 1\n", "shared.py": "C = 1\n",
+            "other.py": "D = 1\n", "docs/31.md": "# PRD-31\n"})
+        db = str(repo.path) + ".db"
+        build_snapshot(str(repo.path), db, repo_name="app")
+        with Snapshot(db) as snapshot:
+            files = trace(str(repo.path), snapshot, outline={
+                "entries": {"app/commands/cli.py": "app"}, "capabilities": [],
+                "requirements": {}})["files"]
+        self.assertEqual({p for p, f in files.items() if f["program"]},
+                         {"app/__init__.py", "app/commands/__init__.py", "app/commands/cli.py",
+                          "app/service.py", "app/unused.py", "shared.py"})
+
     def test_what_a_file_does_and_which_requirements_use_each_other(self):
         data = self.trace(None)
         self.assertEqual(data["files"]["app/export.py"]["about"], "writes reports.")
