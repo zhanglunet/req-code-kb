@@ -106,6 +106,18 @@ class Impact(unittest.TestCase):
         self.assertEqual([r["name"] for r in self.ask("app/other.py")["requirements"]], ["JOB-7"])
         self.assertEqual(self.ask("app/export.py")["requirements"], [])
 
+    def test_the_map_of_a_repository_without_a_working_tree(self):
+        self.use_map()
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = os.path.join(tmp, "bare.git")
+            self.repo.git("clone", "-q", "--bare", str(self.root), bare)
+            for repo in (bare, "file://" + bare):
+                out = io.StringIO()
+                with self.subTest(repo), contextlib.redirect_stdout(out):
+                    main(["impact", "PRD-31", "--json", "--repo", repo,
+                          "--db", os.path.join(tmp, "atoms.sqlite")])
+                    self.assertEqual(json.loads(out.getvalue())["goal"], "Export")
+
     def test_from_a_folder_inside_the_project(self):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.root / "app")

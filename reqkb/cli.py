@@ -430,13 +430,26 @@ def _default_db(repo: str) -> str:
     return os.path.join(folder, os.path.basename(_ATOM_DB))
 
 
-def _load_map(args) -> dict | None:
-    path = args.map or os.path.join(args.repo, MAP_NAME)
-    if not args.map and not os.path.isfile(path):
-        return None
+def _load_map(path: str, repo: str, commit: str) -> dict | None:
+    """The map at ``path``, or else the one in the project: from its
+    folder, edits not yet committed included, or without a working
+    tree from the commit."""
+    committed = None
+    if not path:
+        path = os.path.join(repo, MAP_NAME)
+        if not os.path.isfile(path):
+            if os.path.exists(os.path.join(repo, ".git")):
+                return None
+            shown = subprocess.run(["git", "-C", repo, "show", f"{commit}:{MAP_NAME}"],
+                                   capture_output=True, check=False)
+            if shown.returncode:
+                return None
+            committed = shown.stdout
     try:
-        with open(path, encoding="utf-8") as fh:
-            outline = json.load(fh)
+        if committed is None:
+            with open(path, "rb") as fh:
+                committed = fh.read()
+        outline = json.loads(committed)
     except (OSError, ValueError) as exc:
         raise SnapshotError(f"读不了图谱文件 {path}：{exc}") from exc
     if not isinstance(outline, dict) or not isinstance(outline.get("id", ""), str):
@@ -449,12 +462,12 @@ def _trace(args, *, cached: bool = False) -> dict:
     the next question about the same commit."""
     args.repo = _repo_root(args.repo)
     db = args.db or _default_db(args.repo)
-    outline = _load_map(args)
-    pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
-    if outline is not None and not outline.keys() - {"id"}:
-        outline = None
     repo_path, tmp = _repo_local_path(args.repo, history=True)
     try:
+        outline = _load_map(args.map, repo_path, args.commit)
+        pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
+        if outline is not None and not outline.keys() - {"id"}:
+            outline = None
         saved = os.path.splitext(db)[0] + ".trace.json"
         name = _repo_name(args)
         commit = subprocess.run(
