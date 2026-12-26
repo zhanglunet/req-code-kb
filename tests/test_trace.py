@@ -201,5 +201,76 @@ class Trace(unittest.TestCase):
                     trace(str(self.repo.path), snapshot, pattern=pattern)
 
 
+class Map(unittest.TestCase):
+    """The hand-written map, checked against the commit, and what runs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        (Path(cls.tmp.name) / "repo").mkdir()
+        cls.repo = Repo(Path(cls.tmp.name) / "repo")
+        cls.repo.commit("PRD-31/T1 export reports", {
+            "app/__init__.py": "", "app/cli.py": "from app import export\n\ndef main():\n    export.save()\n",
+            "app/export.py": '"""PRD-31/T1: writes reports.\n\nMore."""\n\ndef save():\n    return 1\n',
+            "docs/31.md": "# PRD-31\n"})
+        cls.repo.commit("PRD-32/T1 schedule reports", {
+            "app/plan.py": "from app.export import save\n\ndef plan():\n    return save()\n",
+            "docs/32.md": "# PRD-32\nIt calls the export of PRD-31.\n"})
+        cls.repo.commit("PRD-33/T1 check reports", {
+            "app/check.py": 'def check():\n    return 1\n\nif __name__ == "__main__":\n    check()\n',
+            "docs/33.md": "# PRD-33\n"})
+        cls.repo.commit("PRD-34/T1 page", {"site/a.css": "a {}\n"})
+        db = os.path.join(cls.tmp.name, "atoms.db")
+        build_snapshot(str(cls.repo.path), db, repo_name="app")
+        cls.snapshot = cls.enterClassContext(Snapshot(db))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def outline(self, **relation) -> dict:
+        relation = {"to": "PRD-31", "why": "calls it", "lines": [2], **relation}
+        return {"entries": {"app/cli.py": "app"},
+                "capabilities": [{"id": "reports", "name": "Reports", "about": "All reports"}],
+                "requirements": {"PRD-32": {"capability": "reports", "goal": "Send reports on time",
+                                            "source": "docs/32.md", "relations": [relation]}}}
+
+    def trace(self, outline: dict | None) -> dict:
+        return trace(str(self.repo.path), self.snapshot, outline=outline)
+
+    def test_how_the_program_reaches_a_file(self):
+        files = self.trace(self.outline())["files"]
+        self.assertEqual(files["app/export.py"]["way"], ["app/cli.py", "app/export.py"])
+        self.assertEqual(files["app/__init__.py"]["way"], ["app/cli.py", "app/__init__.py"])
+        self.assertEqual((files["app/plan.py"]["way"], files["app/plan.py"]["alone"]), ([], []))
+        self.assertEqual((files["app/check.py"]["way"], files["app/check.py"]["alone"]),
+                         ([], ["app/check.py"]))
+        self.assertTrue(files["app/plan.py"]["program"])
+        self.assertFalse(files["site/a.css"]["program"])
+
+    def test_what_a_file_does_and_which_requirements_use_each_other(self):
+        data = self.trace(None)
+        self.assertEqual(data["files"]["app/export.py"]["about"], "writes reports.")
+        self.assertIn({"from": "PRD-32", "to": "PRD-31", "files": [("app/plan.py", "app/export.py")]},
+                      data["links"])
+        self.assertNotIn("PRD-33", {link["from"] for link in data["links"]})
+        self.assertIsNone(data["outline"])
+
+    def test_a_relation_quotes_the_lines_it_rests_on(self):
+        relation, = self.trace(self.outline())["outline"]["requirements"]["PRD-32"]["relations"]
+        self.assertEqual(relation, {"to": "PRD-31", "why": "calls it", "line": 2,
+                                    "quote": ["It calls the export of PRD-31."]})
+
+    def test_a_map_that_does_not_fit_is_refused(self):
+        bad = [self.outline(lines=[1]), self.outline(lines=[99]), self.outline(to="PRD-99"), {}]
+        for key, value in {"source": "docs/no.md", "capability": "no"}.items():
+            outline = self.outline()
+            outline["requirements"]["PRD-32"][key] = value
+            bad.append(outline)
+        bad.append({**self.outline(), "entries": {"no.py": "no"}})
+        for outline in bad:
+            with self.subTest(outline), self.assertRaises(SnapshotError):
+                self.trace(outline)
+
 if __name__ == "__main__":
     unittest.main()

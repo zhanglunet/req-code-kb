@@ -408,12 +408,20 @@ def cmd_snapshot(args) -> int:
 
 
 def cmd_trace(args) -> int:
+    outline = None
+    if args.map:
+        try:
+            with open(args.map, encoding="utf-8") as fh:
+                outline = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise SnapshotError(f"读不了图谱文件 {args.map}：{exc}") from exc
     repo_path, tmp = _repo_local_path(args.repo, history=True)
     try:
         build_snapshot(repo_path, args.db, commit=args.commit, languages=args.language,
                        repo_name=_repo_name(args))
         with Snapshot(args.db) as snapshot:
-            data = trace(repo_path, snapshot, pattern=args.id, kb_dir=args.kb)
+            data = trace(repo_path, snapshot, pattern=args.id, kb_dir=args.kb,
+                         outline=outline)
         if is_shallow(repo_path):
             print("提醒：这是浅克隆，缺少旧提交，结果不全。可以先运行 git fetch --unshallow。",
                   file=sys.stderr)
@@ -609,6 +617,8 @@ def main(argv=None) -> int:
     p_trace.add_argument("--id", default=DEFAULT_PATTERN,
                          help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
     p_trace.add_argument("--kb", default="", help="知识库目录，列出其中还没有提交的需求")
+    p_trace.add_argument("--map", default="",
+                         help="图谱文件：业务能力、每条需求要解决什么、需求之间的关系")
     p_trace.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
     p_trace.set_defaults(func=cmd_trace)
 

@@ -8,6 +8,7 @@ the code and tests using it today (docs/trace.md).
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -211,7 +212,7 @@ def _kind(path: str) -> str:
 # --- putting it together ------------------------------------------------
 
 def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
-          kb_dir: str = "") -> dict:
+          kb_dir: str = "", outline: dict | None = None) -> dict:
     """Everything the page shows, for the commit of ``snapshot``."""
     commit = snapshot.info["commit"]
     if snapshot.info["root"] != ".":
@@ -235,7 +236,8 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     importers = _imports(snapshot)
     files = {path: {"kind": _kind(path), "now": path in present, "read": path in authors or (
                         path.endswith(".py") and present.get(path) == "ok"),
-                    "defs": [], "importers": [
+                    "defs": [], "about": "",
+                 "program": False, "way": [], "alone": [], "importers": [
                         {"path": user, "names": sorted(names), "test": _kind(user) == "test"}
                         for user, names in sorted(importers.get(path, {}).items())]}
              for path in sorted(changed | set(analysed))}
@@ -243,6 +245,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         for definition in _definitions(snapshot, path, authors[path], owner):
             definition["users"] = [_user(snapshot, link) for link in definition["users"]]
             files[path]["defs"].append(definition)
+        files[path]["about"] = about(snapshot, path, compiled)
     return {
         "repo": snapshot.info["repo"], "commit": commit,
         "date": _git(repo, "log", "-1", "--format=%cs", commit).decode().strip(),
@@ -257,8 +260,137 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
                     | {"pull": m[1] if (m := _PULL_RE.search(c["subject"])) else None}
                     for c in commits],
         "files": files,
+        "links": code_links(files, _owners(commits)),
+        "outline": apply_outline(outline, snapshot, files, set(groups))
+                   if outline is not None else None,
         "predicted": _predicted(kb_dir, compiled, set(groups)) if kb_dir else [],
     }
+
+
+def _owners(commits: list[dict]) -> dict[str, set[str | None]]:
+    """The requirements that changed each file; None for commits without."""
+    owners = defaultdict(set)
+    for commit in commits:
+        for path in commit["paths"]:
+            owners[path].add(commit["req"])
+    return owners
+
+
+# --- from requirements to what they are for -----------------------------
+
+def about(snapshot: Snapshot, path: str, pattern: re.Pattern) -> str:
+    """What a Python file says it does: the start of its docstring."""
+    if not path.endswith(".py"):
+        return ""
+    try:
+        text = ast.get_docstring(ast.parse("\n".join(snapshot.lines(path)))) or ""
+    except (SyntaxError, ValueError):
+        return ""
+    first = " ".join(text.split("\n\n")[0].split())
+    # "PRD-12/T2 (issue #3): what it does"
+    first = re.sub(rf"^(?:{pattern.pattern})(?:[/+~]T?\d+)*\s*(?:[（(][^）)]*[）)])?\s*[:：]?\s*",
+                   "", first, flags=re.I)
+    return first if len(first) <= 120 else first[:119] + "…"
+
+
+def code_links(files: dict[str, dict], owners: dict[str, set[str | None]]) -> list[dict]:
+    """Pairs of requirements where code of one uses code of the other.
+    A file several requirements changed counts by definition only."""
+    wrote = {(path, d["name"]): d["reqs"] for path, file in files.items() for d in file["defs"]}
+
+    def whole(path: str) -> set[str]:
+        return owners[path] if len(owners[path]) == 1 and None not in owners[path] else set()
+
+    pairs = defaultdict(set)
+    for path, file in files.items():
+        if file["kind"] == "test":
+            continue
+        uses = [(d["reqs"], u["path"], wrote.get((u["path"], u["name"]), ()))
+                for d in file["defs"] for u in d["users"] if not u["test"]]
+        uses += [(whole(path), u["path"], whole(u["path"])) for u in file["importers"]
+                 if not u["test"]]
+        for used, user_path, users in uses:
+            # Both may hold lines of one requirement; that is no link.
+            if set(used) & set(users):
+                continue
+            for a in users:
+                for b in used:
+                    pairs[a, b].add((user_path, path))
+    return [{"from": a, "to": b, "files": sorted(where)} for (a, b), where in sorted(pairs.items())]
+
+
+def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
+                  known: set[str]) -> dict:
+    """The hand-written part of the map, checked against the commit:
+    ids must exist, and what is quoted for a relation must name the
+    other requirement. Files get the way the program reaches them."""
+    try:
+        capabilities = [{key: c[key] for key in ("id", "name", "about")}
+                        for c in outline["capabilities"]]
+        ids = {c["id"] for c in capabilities}
+        requirements = {}
+        for name, entry in outline["requirements"].items():
+            key, source = key_of(name), entry["source"]
+            if key not in known or entry["capability"] not in ids:
+                raise SnapshotError(f"图谱里的 {name} 没有提交，或者写了不存在的业务能力。")
+            lines = snapshot.lines(source)
+            if not lines:
+                raise SnapshotError(f"图谱里 {name} 的出处 {source} 不在这个提交里。")
+            requirements[key] = {
+                "capability": entry["capability"], "goal": entry["goal"], "source": source,
+                "relations": [_relation(name, relation, lines, known)
+                              for relation in entry.get("relations", ())]}
+        entries = outline.get("entries", {})
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise SnapshotError(f"图谱文件的格式不对：{exc!r}") from exc
+    for path in entries:
+        if path not in files:
+            raise SnapshotError(f"图谱里的程序入口 {path} 不在这个提交里。")
+    # What runs: the program itself, then files with a main of their own.
+    homes = {path.rpartition("/")[0] for path in entries}
+    program = [p for p, f in files.items() if f["now"] and f["read"] and f["kind"] == "code"
+               and any(p.startswith(home + "/") or not home for home in homes)]
+    for path in program:
+        files[path]["program"] = True
+    alone = [p for p, f in files.items() if f["now"] and f["read"] and f["kind"] == "code"
+             and p not in entries and _has_main(snapshot, p)]
+    for name, starts in (("way", list(entries)), ("alone", alone)):
+        for path, way in _reach(files, starts).items():
+            files[path][name] = way
+    return {"capabilities": capabilities, "requirements": requirements, "entries": entries}
+
+
+def _relation(name: str, relation: dict, lines: list[str], known: set[str]) -> dict:
+    target = key_of(relation["to"])
+    quoted = [lines[n - 1].strip() for n in relation["lines"] if 0 < n <= len(lines)]
+    number = target.rpartition("-")[2]
+    if target not in known or not re.search(rf"(?<!\d)0*{number}(?!\d)", " ".join(quoted)):
+        raise SnapshotError(f"图谱里 {name} 到 {relation['to']} 的关系，在所引的行里找不到依据。")
+    return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
+
+
+def _has_main(snapshot: Snapshot, path: str) -> bool:
+    return any(re.match(r"if\s+__name__\s*==\s*['\"]__main__['\"]", line)
+               for line in snapshot.lines(path))
+
+
+def _reach(files: dict[str, dict], entries: list[str]) -> dict[str, list[str]]:
+    """The shortest chain of imports from an entry point to each file."""
+    imports = defaultdict(list)
+    for path, file in files.items():
+        for user in file["importers"]:
+            imports[user["path"]].append(path)
+    ways = {path: [path] for path in entries}
+    waiting = list(entries)
+    for path in waiting:
+        # Importing a module runs the packages around it as well.
+        parts = path.split("/")
+        around = ["/".join([*parts[:n], "__init__.py"]) for n in range(1, len(parts))]
+        for other in [*imports[path], *(p for p in around if p in files)]:
+            if other not in ways:
+                ways[other] = [*ways[path], other]
+                waiting.append(other)
+    return ways
 
 
 def _compile(pattern: str) -> re.Pattern:
