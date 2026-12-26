@@ -21,6 +21,7 @@ from . import affected
 from .atoms import IMPLEMENTATION, TEST, Snapshot, SnapshotError, _git
 from .chain import build_chains
 from .entries import COMMAND, HTTP, KINDS, MESSAGE
+from .treesitter import EXTENSIONS, SCRIPTS
 
 DEFAULT_PATTERN = r"(?<![A-Za-z])(?:PRD|REQ)[-_ ]?\d+"
 _TEMPLATE = os.path.join(os.path.dirname(__file__), "trace.html")
@@ -47,6 +48,12 @@ _SOURCES = frozenset("""
     .astro .bash .c .cc .cjs .clj .cpp .cs .cts .cxx .dart .erl .ex .exs .fs .go .groovy .h .hpp
     .hrl .hs .java .jl .js .jsx .kt .kts .lua .m .mjs .ml .mm .mts .php .pl .pm .ps1 .py .pyx .r
     .rb .rs .scala .sh .sol .sql .svelte .swift .ts .tsx .vb .vue .zig .zsh""".split())
+_SCRIPTS = tuple(ending for name in SCRIPTS for ending in EXTENSIONS[name])
+# Tools load these by their name.
+_SETTINGS_RE = re.compile(r"(?:^|/)[\w.-]+\.(?:config|setup)\.[mc]?[jt]sx?$")
+_HEAD_RE = re.compile(r"\s*(?:#![^\n]*\n\s*)?(?:<script[^>]*>\s*)?(?:['\"]use \w+['\"];?\s*)?"
+                      r"(/\*.*?\*/|(?://[^\n]*(?:\n[ \t]*|$))+)([ \t]*\n)?(\s*)([\w@]*)", re.S)
+_NOT_ABOUT_RE = re.compile(r"copyright|licen[sc]e|SPDX|eslint|prettier|@ts-|<reference|@jsx", re.I)
 
 
 # --- requirements named by commits --------------------------------------
@@ -220,7 +227,7 @@ def _definitions(snapshot: Snapshot, path: str, authors: dict[int, str],
 
 
 def _imports(snapshot: Snapshot) -> dict[str, dict[str, set[str]]]:
-    """Python files by the files importing them, with the names taken
+    """Files by the files importing them, with the names taken
     ("" for the module). Constants are only seen here, as are modules
     imported by their bare name from a directory put on the path."""
     places = {re.sub(r"(?:/__init__)?\.py$", "", row["path"]): row["path"]
@@ -250,13 +257,15 @@ def _imports(snapshot: Snapshot) -> dict[str, dict[str, set[str]]]:
         place = inner or resolve(module, path)
         if place and places[place] != path:
             importers[places[place]][path].add("" if inner or not name else name)
+    for path, target, name, _ in snapshot.script_imports():
+        importers[target][path].add(name)
     return importers
 
 
 def _kind(path: str) -> str:
     parts = path.lower().split("/")
     if parts[-1].startswith("test_") or any(
-            re.fullmatch(r"(?:[\w]+-)?tests?", part) for part in parts[:-1]) \
+            re.fullmatch(r"(?:[\w]+-)?tests?|__tests__|__mocks__", part) for part in parts[:-1]) \
             or re.search(r"[._](?:test|spec)\.\w+$", parts[-1]):
         return "test"
     return "doc" if parts[-1].endswith(_DOCUMENTS) else "code"
@@ -284,9 +293,10 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     authors = _all_authors(repo, commit, analysed)
 
     importers = _imports(snapshot)
-    # Uses are only followed in Python. Of other languages the definitions
-    # may be known, but never who uses them.
-    read = {path for path, status in present.items() if status == "ok" and path.endswith(".py")}
+    # Uses are only followed in Python, JavaScript and TypeScript. Of other
+    # languages the definitions may be known, but never who uses them.
+    read = {path for path, status in present.items() if status == "ok"
+            and path.endswith((".py", *_SCRIPTS))}
     files = {path: {"kind": _kind(path), "now": path in present, "read": path in read,
                     "unread": path in present and path not in read and _kind(path) == "code"
                               and os.path.splitext(path)[1].lower() in _SOURCES,
@@ -323,6 +333,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
             (path, line): owner.get(sha) for path, lines in authors.items()
             for line, sha in lines.items()}),
         "outline": outline, "exact": sorted(exact),
+        "languages": snapshot.info["languages"],
         "predicted": _predicted(kb_dir, compiled, set(requirements), exact) if kb_dir else [],
         # Endpoints with their functions and tables; None where there are none.
         "chains": chains if chains["routes"] else None,
@@ -429,13 +440,36 @@ def _owners(commits: list[dict]) -> dict[str, set[str | None]]:
 # --- from requirements to what they are for -----------------------------
 
 def about(snapshot: Snapshot, path: str, pattern: re.Pattern) -> str:
-    """What a Python file says it does: the start of its docstring."""
+    """What a file says it does: the start of its docstring, or of the
+    comment it begins with."""
+    if path.endswith(_SCRIPTS):
+        return _shortened(_heading("\n".join(snapshot.lines(path)[:60])), pattern)
     if not path.endswith(".py"):
         return ""
     try:
         text = ast.get_docstring(ast.parse("\n".join(snapshot.lines(path)))) or ""
     except (SyntaxError, ValueError):
         return ""
+    return _shortened(text, pattern)
+
+
+def _heading(text: str) -> str:
+    """The comment about a whole JavaScript or TypeScript file. One right
+    in front of a definition is about that."""
+    match = _HEAD_RE.match(text)
+    if not match or _NOT_ABOUT_RE.search(match[1]):
+        return ""
+    blank = "\n" in match[3] or match[1].startswith("//") and match[1].count("\n") \
+        and match[1].rstrip(" \t").endswith("\n\n")
+    if match[4] not in ("import", "") and not blank and "@file" not in match[1]:
+        return ""
+    lines = [re.sub(r"^\s*(?:/\*+|\*+/|\*|//+)?\s?|\s*\*+/\s*$", "", line)
+             for line in match[1].split("\n")]
+    lines = [re.sub(r"^@(?:file|fileoverview|module|description)\s*", "", line) for line in lines]
+    return "\n".join(lines).strip().split("\n@")[0]
+
+
+def _shortened(text: str, pattern: re.Pattern) -> str:
     first = " ".join(text.split("\n\n")[0].split())
     # "PRD-12/T2 (issue #3): what it does"
     first = re.sub(rf"^(?:{pattern.pattern})(?:[/+~]T?\d+)*\s*(?:[（(][^）)]*[）)])?\s*[:：]?\s*",
@@ -520,10 +554,11 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
             files[path][name] = way
     # All of the package an entry point is in belongs to the program,
     # and so does what it reaches elsewhere and what runs on its own.
-    homes = {_package(path, files) for path in entries}
+    homes = {(_package(path, files, snapshot), path.endswith(_SCRIPTS)) for path in entries}
     for path in code:
         files[path]["program"] = bool(files[path]["way"] or files[path]["alone"]) or any(
-            not home or path.startswith(home + "/") for home in homes)
+            (not home or path.startswith(home + "/")) and path.endswith(_SCRIPTS) == is_script
+            for home, is_script in homes)
     return {"capabilities": capabilities, "requirements": requirements, "entries": entries,
             "problems": problems}
 
@@ -542,15 +577,24 @@ def _relation(relation: dict, lines: list[str], known: set[str], pattern: re.Pat
     return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
 
 
-def _package(path: str, files: dict[str, dict]) -> str:
-    """The directory of the outermost package a file is in."""
+def _package(path: str, files: dict[str, dict], snapshot: Snapshot) -> str:
+    """The directory of the outermost package a file is in; for
+    JavaScript and TypeScript that of the nearest package.json."""
     home = path.rpartition("/")[0]
+    if path.endswith(_SCRIPTS):
+        while home and not snapshot.file(f"{home}/package.json"):
+            home = home.rpartition("/")[0]
+        return home
     while (parent := home.rpartition("/")[0]) and parent + "/__init__.py" in files:
         home = parent
     return home
 
 
 def _has_main(snapshot: Snapshot, path: str) -> bool:
+    """Whether a file is there to be run itself."""
+    if path.endswith(_SCRIPTS):
+        return path in snapshot.info["run"] or bool(_SETTINGS_RE.search(path)) \
+            or "".join(snapshot.lines(path)[:1]).startswith("#!")
     return any(re.match(r"if\s+__name__\s*==\s*['\"]__main__['\"]", line)
                for line in snapshot.lines(path))
 

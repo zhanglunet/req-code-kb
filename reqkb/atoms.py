@@ -51,10 +51,12 @@ from .parse import (
 from .records import Atom, FileRecord, dump, load, parser_versions, readers
 from .retrieve import split_markdown_sections
 from .testlinks import Command, collect, is_overload, link_uses
-from .treesitter import MODULE, load_language, parse_code
+from .treesitter import MODULE, SCRIPTS, load_language, parse_code
+from .tsproject import CONFIG_RE, TsProject, link_modules, read_config
+from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 6
+FORMAT_VERSION = 7
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
@@ -112,6 +114,9 @@ CREATE INDEX results_by_test ON results(test);
 CREATE TABLE imports (
     path TEXT NOT NULL REFERENCES files(path), line INTEGER NOT NULL,
     module TEXT NOT NULL, name TEXT);
+CREATE TABLE script_imports (
+    path TEXT NOT NULL REFERENCES files(path), target TEXT NOT NULL REFERENCES files(path),
+    name TEXT NOT NULL, only_types INTEGER NOT NULL);
 CREATE TABLE kept (path TEXT PRIMARY KEY REFERENCES files(path), result BLOB NOT NULL);
 """
 # Atom types a call can lead to; a script entry point has no callable name.
@@ -197,7 +202,7 @@ def _screen(mode: str, record: FileRecord, languages: set[str]) -> None:
         record.mark("ignored", "directory", skipped)
     elif record.language is None:
         record.mark("unsupported", "file-type", os.path.splitext(name)[1] or None)
-    elif record.language == "javascript" and os.path.splitext(name)[0].endswith(".min"):
+    elif record.language in SCRIPTS and os.path.splitext(name)[0].endswith(".min"):
         record.mark("ignored", "minified")
     elif name.startswith(("~$", ".#")):
         record.mark("ignored", "temp")
@@ -331,12 +336,15 @@ def _add_script(record: FileRecord, name: str, start: int, end: int) -> int:
     return len(record.atoms) - 1
 
 
-_JS_TYPES = {"class_declaration": "class", "class": "class", "method_definition": "method"}
-
-
 def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
-    parsed = parse_code(text, record.language)
-    if parsed.has_error:
+    parsed = parse_code(text, record.language, record.path)
+    is_script = record.language in SCRIPTS
+    if is_script:
+        try:
+            record.module = read_module(parsed)
+        except RecursionError:
+            record.mark("error", "too-complex")
+    if parsed.has_error and record.status == "ok":
         record.mark("error", "partial-parse")
     for index, (qualname, node_type, start, end) in enumerate(parsed.definitions):
         name = qualname.split(".")[-1]
@@ -350,13 +358,14 @@ def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
         if record.language == "sql":
             type_ = "statement" if re.fullmatch(r"statement_\d+_\d+", name) else "object"
         else:
-            type_ = _JS_TYPES.get(node_type, "function")
+            type_ = node_type if is_script else "function"
         record.atoms.append(Atom(IMPLEMENTATION, type_, name, qualname, start, end,
                                  missing=["signature"]))
     record.calls = parsed.call_sites
     record.imports = parsed.import_sites
-    if MODULE in parsed.ranges:
-        index = _add_script(record, MODULE, *parsed.ranges[MODULE])
+    if MODULE in parsed.ranges or record.module and any(
+            unit["owner"] is None and unit["uses"] for unit in record.module.units):
+        index = _add_script(record, MODULE, *parsed.ranges.get(MODULE, (1, len(_lines(text)))))
         record.calls = [(index if owner is None else owner, name, line)
                         for owner, name, line in record.calls]
     _weigh(record, text, {})
@@ -434,9 +443,11 @@ def _reuse(record: FileRecord, content: bytes, kept: bytes, originals: dict[str,
 
 def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
                 previous: dict[tuple[str, str], tuple[bytes, bytes]] | None = None,
+                configs: dict[str, dict] | None = None,
                 ) -> tuple[list[FileRecord], dict[str, int]]:
     """Every file of the commit, with its atoms or the reason it has none;
-    then how many were ``read``, and ``reused`` from ``_previous``."""
+    then how many were ``read``, and ``reused`` from ``_previous``.
+    ``configs`` takes in what says where modules are."""
     enabled = {"python", "markdown", *languages}
     records = []
     for mode, record in _list_files(repo, commit):
@@ -447,6 +458,9 @@ def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
     with closing(_Blobs(repo)) as blobs:
         # Best path first, so that of identical files that one is kept.
         for record in sorted(records, key=lambda r: _path_rank(r.path)):
+            if configs is not None and record.reason == "file-type" and CONFIG_RE.search(record.path) \
+                    and record.size <= MAX_MD_BYTES:
+                configs[record.path] = read_config(decode_text(blobs.read(record.blob))[0])
             if record.status != "ok":
                 continue
             if found := (previous or {}).get((record.path, record.blob)):
@@ -532,9 +546,10 @@ def _previous(connection: sqlite3.Connection, current: dict[str, str],
         f"WHERE language IN ({', '.join('?' * len(same))})", same)}
 
 
-def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]) -> None:
-    for table in ("kept", "words", "results", "reports", "links", "calls", "imports", "atoms",
-                  "files", "meta"):
+def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord],
+           configs: dict[str, dict]) -> None:
+    for table in ("kept", "words", "results", "reports", "links", "calls", "imports",
+                  "script_imports", "atoms", "files", "meta"):
         connection.execute(f"DROP TABLE IF EXISTS {table}")
     for statement in _SCHEMA.split(";\n"):
         if statement.strip():
@@ -550,9 +565,17 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
 
     by_path = {record.path: record for record in records}
     links, explained = link_uses(
-        {r.path: r.module for r in records if r.module},
+        {r.path: r.module for r in records if r.module and r.language == "python"},
         {r.path: r.detail for r in records
          if r.reason == "duplicate" and r.language == "python"})
+    project = TsProject(
+        {r.path: r.module for r in records if isinstance(r.module, TsModule)}, configs,
+        {r.path: r.detail for r in records if r.reason == "duplicate" and r.language in SCRIPTS})
+    script_links, script_explained = link_modules(project, {
+        r.path: len(r.atoms) - 1 for r in records if isinstance(r.module, TsModule)
+        and r.atoms and r.atoms[-1].name == MODULE})
+    links |= script_links
+    explained += script_explained
     for (path, index), found in links.items():
         if by_path[path].atoms[index].kind != TEST:
             continue
@@ -614,6 +637,9 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     connection.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?)", call_rows())
     connection.executemany("INSERT INTO imports VALUES (?, ?, ?, ?)", [
         (r.path, line, module, name) for r in records for module, name, line in r.imports])
+    connection.executemany("INSERT INTO script_imports VALUES (?, ?, ?, ?)",
+                           sorted(set(project.imports())))
+    connection.execute("INSERT INTO meta VALUES ('run', ?)", (json.dumps(sorted(project.places.run())),))
 
 
 def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
@@ -634,7 +660,8 @@ def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
     try:
         current = readers(languages)
         records, counts = scan_commit(
-            repo, sha, languages, _previous(connection, current) if reuse else None)
+            repo, sha, languages, _previous(connection, current) if reuse else None,
+            configs := {} if {*SCRIPTS} & {*languages} else None)
         info = {
             "format": FORMAT_VERSION,
             "repo": repo_name,
@@ -648,7 +675,7 @@ def build_snapshot(repo: str, db_path: str, *, commit: str = "HEAD",
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         connection.execute("BEGIN IMMEDIATE")
-        _write(connection, info, records)
+        _write(connection, info, records, configs or {})
         connection.execute("COMMIT")
         return counts
     except sqlite3.OperationalError as exc:
@@ -836,7 +863,7 @@ class Snapshot:
     def uses(self, atom_ids: Iterable[str], *, forward: bool, among: bool = False) -> list[dict]:
         """Links from (or, not ``forward``, to) any of the atoms; links
         among them are left out, or with ``among`` the only ones. ``line`` and ``kind`` are the source's.
-        Python only. ``via`` is as in ``links``, or ``decorator``, or
+        ``via`` is as in ``links``, or ``decorator``, or
         ``base`` for a class inheriting from the target.
         """
         near, far = ("source", "target") if forward else ("target", "source")
@@ -922,6 +949,12 @@ class Snapshot:
         """(importing file, module as written, imported name or None)."""
         return [tuple(row) for row in self._db.execute(
             "SELECT DISTINCT path, module, name FROM imports ORDER BY path, module, name")]
+
+    def script_imports(self) -> list[tuple[str, str, str, int]]:
+        """Of JavaScript and TypeScript: importing file, imported file,
+        name or "" for the module, whether only for its types."""
+        return [tuple(row) for row in self._db.execute(
+            "SELECT * FROM script_imports ORDER BY path, target, name")]
 
     def candidates(self, call: dict) -> list[dict]:
         """Definitions a call may refer to, matched by name alone.

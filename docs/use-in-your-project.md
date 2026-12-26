@@ -32,6 +32,12 @@
 pipx install git+https://github.com/zhanglunet/req-code-kb
 ```
 
+项目里有 TypeScript 或 JavaScript 时，连同它们的解析器一起装，再在 `reqkb.json` 里写上 `"languages"`，见下面的字段说明：
+
+```bash
+pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
+```
+
 没有 `pipx` 时，可以在虚拟环境里用 `pip install`，地址一样。以后想更新，运行 `pipx reinstall reqkb`。
 
 ## 2. 改代码之前先查
@@ -72,7 +78,7 @@ Python 网站还可以查一个接口经过哪些函数、读写哪些表，以�
 ```markdown
 改一个文件之前，先运行 `reqkb impact <文件路径>`，看它为哪些需求改过，不要破坏这些需求。
 结果列出了用到它的代码和测试时，逐个检查，改完跑这些测试。
-结果说“没有分析”时（不是 Python 的文件都是这样），用文本搜索文件名和函数名，确认谁在用它。
+结果说“没有分析”时，用文本搜索文件名和函数名，确认谁在用它。
 没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
 列出 0 个文件不等于没人用：按名字动态调用的看不出来。
 ```
@@ -107,6 +113,7 @@ Python 网站还可以查一个接口经过哪些函数、读写哪些表，以�
 | 字段 | 写什么 |
 | --- | --- |
 | `id` | 需求编号的写法，用正则表达式。编号是 `PRD-12` 或 `REQ-12` 时可以不写 |
+| `languages` | Python 以外要分析的语言，例如 `["typescript", "javascript"]`。只有 Python 时不写 |
 | `entries` | 程序从哪个文件启动，用来判断代码有没有接进程序 |
 | `capabilities` | 几项业务能力，每条需求归到其中一项。三个字段都要写 |
 | `goal` | 这条需求要解决什么，用没参与的人也能懂的一句话 |
@@ -149,12 +156,14 @@ jobs:
 
 **保留多久。** 按仓库的设置，默认 90 天，可以用 `retention-days` 改。每次合并都会生成新的一份。
 
+`reqkb.json` 里写了 `languages` 时，工作流会自己装需要的解析器。
+
 `@main` 会跟着本仓库更新。想固定版本，换成某个提交号。
 
 ## 目前的限制
 
-- “被谁用到”和“有没有接进程序”只支持 Python。别的语言能查到为哪些需求改过，
-  查不到被谁用到，结果和网页里会写“没有分析”。
+- “被谁用到”和“有没有接进程序”支持 Python、TypeScript 和 JavaScript，后两种[要启用](trace.md#别的语言)。
+  别的语言能查到为哪些需求改过，查不到被谁用到，结果和网页里会写“没有分析”。
 - 只看得出写明的导入、调用、继承和引用。按名字动态加载的、通过命令行或网络调用的都看不到，实际波及面可能更大。
 - 没写编号的提交对不上需求，查文件时会说明有几个。
 - `reqkb.json` 要由人或 AI 起草，没有自动生成的命令。文档改了，里面的行号也要跟着改。

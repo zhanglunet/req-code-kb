@@ -19,14 +19,14 @@ python -m reqkb results --report junit.xml --commit <提交号> --runtime "Pytho
 
 | 类型 | 收录 | 记为未知（`missing`） |
 | --- | --- | --- |
-| 实现 `implementation` | 函数、类、方法、脚本入口。Python 带签名，装饰器算在行区间内；调用和导入另存 | 非 Python 代码和脚本入口的签名 |
+| 实现 `implementation` | 函数、类、方法、脚本入口，以及 TypeScript 的接口、类型、枚举，和它与 JavaScript 文件最外层的常量。Python 带签名，装饰器算在行区间内；调用和导入另存 | 非 Python 代码和脚本入口的签名 |
 | 说明 `document` | Markdown 二级标题小节，以及第一个小节之前的文字 | 证据状态、对应的实现 |
 | 验证 `test` | 按 pytest、unittest 的命名规则识别的 Python 测试 | 没找到用到的定义时的检查对象；没导入报告时的运行时版本和结果 |
 | 数据与接口 `interface` | click 命令、环境变量、SQL 表和视图，见下节 | 命令的输出、没找到的关联测试，以及要运行才知道的部分 |
 
 同一文件里重名的定义都保留，编号依次加 `@2`、`@3`。名称里原有的 `@`、`%` 以及路径里的 `:`、`%` 在编号中写成 `%40` 这类形式，避免撞号。
 
-测试只按名字判断，没有真的运行测试工具，所以可能和实际收集结果不同。JavaScript、Bash 和 SQL 的测试不识别。
+测试只按名字判断，没有真的运行测试工具，所以可能和实际收集结果不同。JavaScript、TypeScript、Bash 和 SQL 的测试不识别。
 
 ## 数据与接口
 

@@ -20,6 +20,7 @@ from importlib import metadata
 from pathlib import Path
 
 from .testlinks import Command, Module, Use
+from .tsread import TsModule
 
 
 @dataclass
@@ -50,7 +51,7 @@ class FileRecord:
     # (index into atoms or None, called name or None, line)
     calls: list[tuple[int | None, str | None, int]] = field(default_factory=list)
     imports: list[tuple[str, str | None, int]] = field(default_factory=list)
-    module: Module | None = None  # for linking uses across files
+    module: Module | TsModule | None = None  # for linking uses across files
     content: bytes | None = None  # compressed text, if the file was read
     digest: str | None = None  # of the text, if long enough to look for copies
     kept: bytes | None = None  # all this for the next snapshot, see ``dump``
@@ -98,14 +99,14 @@ def dump(record: FileRecord) -> bytes:
     return zlib.compress(json.dumps([
         record.status, record.reason, record.detail, record.digest,
         [list(vars(atom).values()) for atom in record.atoms], record.calls, record.imports,
-        module and [
+        module and (vars(module) if isinstance(module, TsModule) else [
             module.definitions, list(module.classes.items()), module.exports,
             sorted(module.properties), sorted(module.lazy), module.stars,
             *([(index, [list(vars(use).values()) for use in uses])
                for index, uses in table.items()] for table in (module.uses, module.others)),
             [(c.function, c.interface, c.name, c.parameters, None, c.parent)
              for c in module.commands],
-            module.attached],
+            module.attached]),
     ], separators=(",", ":")).encode("ascii"))
 
 
@@ -118,7 +119,9 @@ def load(record: FileRecord, kept: bytes) -> None:
     for atom in record.atoms:
         atom.words = None if atom.words is None else Counter(atom.words)
     record.calls = [tuple(call) for call in calls]
-    if module:
+    if isinstance(module, dict):
+        record.module = TsModule(**module)
+    elif module:
         (definitions, classes, exports, properties, lazy, stars,
          tests, others, commands, attached) = module
         uses, other_uses = ({index: [Use(*values) for values in found] for index, found in table}

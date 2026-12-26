@@ -32,8 +32,8 @@ reqkb impact PRD-31 --json                     # 需求
   为 `false` 是只经过。`reqkb impact <表名> --json` 列出读写一张表的接口和相关需求。见[调用链](chain.md)。
 - 查的是最近一次提交，你还没提交的改动不在里面。
 - `used_by` 为空不等于没人用。按名字动态加载的、通过命令行或网络调用的都看不到，删代码前要另外用文本搜索确认。
-- 只有 Python 有 `used_by`。别的语言只能查到为哪些需求改过，`analysed` 是 `false`；加了 `--language javascript` 也一样，
-  只多列出函数。这时用文本搜索文件名和函数名，确认谁在用它。
+- 默认只有 Python 有 `used_by`。TypeScript 和 JavaScript 要启用（见第 1 步），别的语言只能查到为哪些需求改过，
+  `analysed` 是 `false`。这时用文本搜索文件名和函数名，确认谁在用它。
 
 ## 接入
 
@@ -45,6 +45,12 @@ reqkb impact PRD-31 --json                     # 需求
 ```bash
 command -v reqkb || pipx install git+https://github.com/zhanglunet/req-code-kb
 git rev-parse --is-shallow-repository
+```
+
+项目里有 `.ts`、`.tsx`、`.vue`、`.js` 或 `.jsx` 时，改用下面这条安装，并在 `reqkb.json` 里写 `"languages": ["typescript", "javascript"]`（只写项目里有的）：
+
+```bash
+pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
 ```
 
 需要 Python 3.10 以上。没有 `pipx` 就建一个虚拟环境，在里面用 `pip install`，不要改系统自带的 Python。
@@ -91,7 +97,7 @@ reqkb trace --id 'JOB-\d+' --out "$(mktemp -d)/map.html"
 ```
 
 默认写法不用加 `--id`。换成别的写法时，这里的反斜杠只写一个。它会输出“46 条需求，来自 422 个提交里能对上编号的 274 个”这样一行，记下来，最后告诉用户。
-如果还输出“有 7 个代码文件没有分析”，说明项目里有 Python 以外的代码，这些文件查不到被谁用到，也要告诉用户。
+如果还输出“有 7 个代码文件没有分析”，说明有不支持或没启用的语言。提示可以加 `--language` 时照做，其余的查不到被谁用到，告诉用户。
 
 ### 第 3 步：起草 reqkb.json
 
@@ -119,8 +125,8 @@ reqkb trace --id 'JOB-\d+' --out "$(mktemp -d)/map.html"
 }
 ```
 
-- `entries`：程序真正的启动文件，从 `pyproject.toml` 的 `[project.scripts]`、`Dockerfile`、启动脚本里找，写仓库里的路径。
-  漏写会让用到的代码显示成“程序没用到”。不是 Python 项目就不写。
+- `entries`：程序真正的启动文件，从 `pyproject.toml` 的 `[project.scripts]`、`package.json`、`wrangler.toml`、`Dockerfile`、启动脚本里找，写仓库里的路径。
+  漏写会让用到的代码显示成“程序没用到”。只有 Python、TypeScript 和 JavaScript 的文件能写。
 - `capabilities`：从用户的角度归成几项业务能力，一般 3 到 10 项，不要照抄目录名。`id`、`name`、`about` 都要写。
 - `requirements`：只写提交里出现过、又有文档可依据的需求。`capability`、`goal`、`source` 都要写。
 - `goal`：读完 `source` 再写，用没参与的人也能懂的一句话说明要解决什么，不写怎么实现。
@@ -178,18 +184,18 @@ jobs:
 
 改一个文件之前，先运行 `reqkb impact <文件路径> --json`，看它为哪些需求改过，不要破坏这些需求。
 结果里 `analysed` 是 `true` 时，再看 `used_by`：逐个检查用到它的代码，改完跑列出的测试。
-`analysed` 是 `false` 时（不是 Python 的文件都是这样），它不知道谁在用这个文件，要用文本搜索文件名和函数名来确认。
+`analysed` 是 `false` 时，它不知道谁在用这个文件，要用文本搜索文件名和函数名来确认。
 没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
 结果为空不等于没人用：按名字动态调用的看不出来。
 提交标题要写需求编号，例如 `[PRD-31] 导出报表`。
 ```
 
-最后一行的编号换成项目自己的写法。项目里没有 Python 代码时，删掉 `analysed` 是 `true` 的那一行。
+最后一行的编号换成项目自己的写法。项目里没有 Python、TypeScript 和 JavaScript 代码时，删掉 `analysed` 是 `true` 的那一行。
 
 ### 第 7 步：告诉用户
 
 - 多少个提交对上了编号，有几条需求，其中有没有把 PR 号算成需求；
-- 有没有代码文件没分析。不是 Python 的，只能查为哪些需求改过，查不到被谁用到；
+- 有没有代码文件没分析。这些文件只能查为哪些需求改过，查不到被谁用到；
 - 哪些需求因为没有文档而没写 `goal`；
 - `goal` 是你归纳的，请用户看一遍再合并；
 - 合并后在仓库的 Actions 里打开“需求和代码图谱”最近一次运行，点摘要里的链接就能看到网页。
