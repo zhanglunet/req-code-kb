@@ -267,7 +267,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         "links": code_links(files, _owners(commits), {
             (path, line): owner.get(sha) for path, lines in authors.items()
             for line, sha in lines.items()}),
-        "outline": apply_outline(outline, snapshot, files, set(groups))
+        "outline": apply_outline(outline, snapshot, files, set(groups), compiled)
                    if outline is not None else None,
         "predicted": _predicted(kb_dir, compiled, set(groups)) if kb_dir else [],
     }
@@ -330,7 +330,7 @@ def code_links(files: dict[str, dict], owners: dict[str, set[str | None]],
 
 
 def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
-                  known: set[str]) -> dict:
+                  known: set[str], pattern: re.Pattern) -> dict:
     """The hand-written part of the map, checked against the commit:
     ids must exist, and what is quoted for a relation must name the
     other requirement. Files get the way the program reaches them."""
@@ -348,7 +348,7 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
                 raise SnapshotError(f"图谱里 {name} 的出处 {source} 不在这个提交里。")
             requirements[key] = {
                 "capability": entry["capability"], "goal": entry["goal"], "source": source,
-                "relations": [_relation(name, relation, lines, known)
+                "relations": [_relation(name, relation, lines, known, pattern)
                               for relation in entry.get("relations", ())]}
         entries = outline.get("entries", {})
     except (KeyError, TypeError, AttributeError) as exc:
@@ -363,19 +363,23 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
         for path, way in _reach(files, starts).items():
             files[path][name] = way
     # All of the package an entry point is in belongs to the program,
-    # and so does what it reaches elsewhere.
+    # and so does what it reaches elsewhere and what runs on its own.
     homes = {_package(path, files) for path in entries}
     for path in code:
-        files[path]["program"] = bool(files[path]["way"]) or any(
+        files[path]["program"] = bool(files[path]["way"] or files[path]["alone"]) or any(
             not home or path.startswith(home + "/") for home in homes)
     return {"capabilities": capabilities, "requirements": requirements, "entries": entries}
 
 
-def _relation(name: str, relation: dict, lines: list[str], known: set[str]) -> dict:
+def _relation(name: str, relation: dict, lines: list[str], known: set[str],
+              pattern: re.Pattern) -> dict:
     target = key_of(relation["to"])
     quoted = [lines[n - 1].strip() for n in relation["lines"] if 0 < n <= len(lines)]
-    number = target.rpartition("-")[2]
-    if target not in known or not re.search(rf"(?<!\d)0*{number}(?!\d)", " ".join(quoted)):
+    # The whole id, or its number with a task, as in 031/T2.
+    task = re.compile(rf"(?<![\w#-])0*{re.escape(target.rpartition('-')[2])}/T\d")
+    if target not in known or not any(
+            task.search(line) or target in {key_of(m[0]) for m in pattern.finditer(line)}
+            for line in quoted):
         raise SnapshotError(f"图谱里 {name} 到 {relation['to']} 的关系，在所引的行里找不到依据。")
     return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
 

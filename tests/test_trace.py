@@ -215,7 +215,7 @@ class Map(unittest.TestCase):
             "docs/31.md": "# PRD-31\n"})
         cls.repo.commit("PRD-32/T1 schedule reports", {
             "app/plan.py": "from app.export import save\n\ndef plan():\n    return save()\n",
-            "docs/32.md": "# PRD-32\nIt calls the export of PRD-31.\n"})
+            "docs/32.md": "# PRD-32\nIt calls the export of PRD-31.\nIt has 31 columns, unlike REQ-31/T1.\nOn top of 031/T1.\n"})
         cls.repo.commit("PRD-33/T1 check reports", {
             "app/check.py": 'def check():\n    return 1\n\nif __name__ == "__main__":\n    check()\n',
             "docs/33.md": "# PRD-33\n"})
@@ -255,7 +255,8 @@ class Map(unittest.TestCase):
             "app/__init__.py": "", "app/commands/__init__.py": "",
             "app/commands/cli.py": "from app import service\nimport shared\n",
             "app/service.py": "A = 1\n", "app/unused.py": "B = 1\n", "shared.py": "C = 1\n",
-            "other.py": "D = 1\n", "docs/31.md": "# PRD-31\n"})
+            "other.py": "D = 1\n", "docs/31.md": "# PRD-31\n",
+            "tools/report.py": "if __name__ == '__main__':\n    print(1)\n"})
         db = str(repo.path) + ".db"
         build_snapshot(str(repo.path), db, repo_name="app")
         with Snapshot(db) as snapshot:
@@ -264,7 +265,7 @@ class Map(unittest.TestCase):
                 "requirements": {}})["files"]
         self.assertEqual({p for p, f in files.items() if f["program"]},
                          {"app/__init__.py", "app/commands/__init__.py", "app/commands/cli.py",
-                          "app/service.py", "app/unused.py", "shared.py"})
+                          "app/service.py", "app/unused.py", "shared.py", "tools/report.py"})
 
     def test_what_a_file_does_and_which_requirements_use_each_other(self):
         data = self.trace(None)
@@ -294,8 +295,12 @@ class Map(unittest.TestCase):
         self.assertEqual(relation, {"to": "PRD-31", "why": "calls it", "line": 2,
                                     "quote": ["It calls the export of PRD-31."]})
 
+    def test_a_task_number_names_its_requirement(self):
+        relation, = self.trace(self.outline(lines=[4]))["outline"]["requirements"]["PRD-32"]["relations"]
+        self.assertEqual(relation["quote"], ["On top of 031/T1."])
+
     def test_a_map_that_does_not_fit_is_refused(self):
-        bad = [self.outline(lines=[1]), self.outline(lines=[99]), self.outline(to="PRD-99"), {}]
+        bad = [self.outline(lines=[n]) for n in (1, 3, 99)] + [self.outline(to="PRD-99"), {}]
         for key, value in {"source": "docs/no.md", "capability": "no"}.items():
             outline = self.outline()
             outline["requirements"]["PRD-32"][key] = value

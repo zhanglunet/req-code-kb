@@ -54,7 +54,7 @@ li details { margin: 0; font-size: 13px; } li summary { margin: 0; }
 .col { position: relative; display: grid; gap: 8px; } .col > h3 { margin: 0; }
 .node { background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--s, var(--line)); border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .node small { display: block; font-size: 12px; } .node.me { background: var(--soft); }
-blockquote { margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: 13px; }
+blockquote { white-space: pre-line; margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: 13px; }
 details { margin-top: 12px; } summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
 </style>
 </head>
@@ -256,7 +256,7 @@ function relationRow(x, key) {
   return li(x.why ? el("div", null, name(x.from), " → ", name(x.to)) : el("div", null, name(x.from), " 的代码用到 ", name(x.to)),
     x.why ? el("div", null, x.why) : "",
     x.files ? small("代码里能看到：", x.files.slice(0, 3).map(([a, b], i) => [i ? "；" : "", ...(a === b ? [base(a), " 里的函数"] : [base(a), " 用了 ", base(b)])]).flat()) : "",
-    x.quote ? el("details", null, el("summary", null, "设计文档原句"), el("blockquote", null, x.quote.join("\n").slice(0, 400), " ", source(x.source, x.line))) : "");
+    x.quote ? el("details", null, el("summary", null, "设计文档原句"), el("blockquote", null, x.quote.join("\n").slice(0, 1500), " ", source(x.source, x.line))) : "");
 }
 function requirementMap(r) {
   const paths = program(r), [tail, edges] = ends(paths), a = about(r.key), c = O.capabilities.find(c => c.id === a.capability);
