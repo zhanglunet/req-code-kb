@@ -647,6 +647,35 @@ class Django(unittest.TestCase):
         self.assertIn("IsOwner.has_object_permission", reached("PUT /v1/dogs/<slug>"))
         self.assertIn("DogSerializer.update", reached("PUT /v1/dogs/<slug>"))
 
+    def test_hooks_run_only_when_the_method_asks_for_them(self):
+        """An object's permissions are checked by ``get_object``, and rows
+        are filtered by ``filter_queryset``: neither by the address."""
+        files = self.API | {"api/views.py": (
+            "from rest_framework import viewsets\nfrom rest_framework.decorators import action\n"
+            "from api.models import Dog, Kennel, Log\n"
+            "class Owner:\n    def has_object_permission(self, request, view, dog): Log.objects.get()\n"
+            "class Mine:\n    def filter_queryset(self, request, rows, view): Kennel.objects.get()\n"
+            "class Dogs(viewsets.ModelViewSet):\n    queryset = Dog.objects.all()\n"
+            "    permission_classes = [Owner]\n    filter_backends = [Mine]\n"
+            "    @action(detail=True)\n    def bare(self, request, pk): pass\n"
+            "    @action(detail=True)\n    def one(self, request, pk): self.get_object()\n"
+            "    @action(detail=True, permission_classes=[])\n    def free(self, request, pk): self.get_object()\n"
+            "    @action(detail=True)\n    def asks(self, request, pk): self.check_object_permissions(request, 1)\n"
+            "    @action(detail=False)\n    def later(self, request): request.run(self.get_object)\n"),
+            "api/urls.py": (
+            "from rest_framework.routers import SimpleRouter\nfrom api.views import Dogs\n"
+            "router = SimpleRouter()\nrouter.register('dogs', Dogs)\nurlpatterns = router.urls\n")}
+        data = chain.chains_of(files)
+        tables = {f"{r['method']} {r['url']}": {name: t["sure"] for name, t in chain.tables_of(data, r).items()}
+                  for r in data["routes"]}
+        self.assertEqual(tables["GET /dogs/<pk>/bare/"], {})
+        self.assertEqual(tables["GET /dogs/<pk>/one/"], {"api_dog": True, "api_kennel": True, "api_log": True})
+        self.assertEqual(tables["GET /dogs/<pk>/free/"], {"api_dog": True, "api_kennel": True})
+        self.assertEqual(tables["GET /dogs/<pk>/asks/"], {"api_log": True})
+        self.assertEqual(tables["GET /dogs/later/"], {"api_kennel": False, "api_log": False})
+        self.assertEqual(tables["POST /dogs/"], {})  # no serializer to save with
+        self.assertEqual(tables["GET /dogs/"], {"api_dog": True, "api_kennel": True})
+
 
 class Unsure(unittest.TestCase):
     """What the source does not settle is said, not guessed."""

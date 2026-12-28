@@ -725,23 +725,28 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
     unclear = sorted({*unclear, *entries.unclear})
     reader = _Reader(project, entries)
     steps: dict[Key, Step] = {}
-    waiting = deque()
+
+    def follow(waiting: deque[Key]) -> None:
+        while waiting:
+            key = waiting.popleft()
+            if key in steps:
+                continue
+            steps[key] = step = reader.read(key)
+            if isinstance(project.node(key), ast.ClassDef):  # a view answering through its methods
+                for index in project.class_of(key).methods.values():
+                    if isinstance(project.node((key[0], index)), FUNCTIONS):
+                        reader._lead(step, (key[0], index), project.node((key[0], index)).lineno,
+                                     REFERENCE)
+            if key[0] in project.outside:
+                reader.fields(key, step)
+            waiting += step.calls
+
+    follow(deque(key for route in routes for key in (
+        *([route.handler] if route.handler else []),
+        *(key for key, _, _ in (*route.before, *route.around)))))
     for route in routes:
-        waiting += [route.handler] if route.handler else []
-        waiting += [key for key, _, _ in (*route.before, *route.around)]
-    while waiting:
-        key = waiting.popleft()
-        if key in steps:
-            continue
-        steps[key] = step = reader.read(key)
-        if isinstance(project.node(key), ast.ClassDef):  # a view answering through its methods
-            for index in project.class_of(key).methods.values():
-                if isinstance(project.node((key[0], index)), FUNCTIONS):
-                    reader._lead(step, (key[0], index), project.node((key[0], index)).lineno,
-                                 REFERENCE)
-        if key[0] in project.outside:
-            reader.fields(key, step)
-        waiting += step.calls
+        _hooked(project, route, steps)
+    follow(deque(key for route in routes for key, _, _ in (*route.around, *route.perhaps)))
     if project.outside:
         steps = _folded(project, routes, steps)
     steps, same = _merged(steps)
@@ -759,6 +764,27 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
         "unclear": [list(place) for place in unclear],
         "unread": sorted(project.unread),
     }
+
+
+def _hooked(project: Project, route: Route, steps: dict[Key, Step]) -> None:
+    """Which of its hooks an endpoint runs: those whose method of the
+    framework its handler leads to."""
+    if not route.hooks or not route.handler:
+        return
+    ran: dict[str, bool] = {}
+    work, seen = [(route.handler, True)], set()
+    while work:
+        key, sure = work.pop()
+        if (key, sure) in seen or (key, True) in seen:
+            continue
+        seen.add((key, sure))
+        if key[0] in project.outside:
+            name = project.qualname(key).rpartition(".")[2]
+            ran[name] = ran.get(name, False) or sure
+        work += [(to, sure and way in SURE) for to, (_, way) in steps[key].calls.items()]
+    for trigger, place in route.hooks:
+        if trigger in ran:
+            (route.around if ran[trigger] else route.perhaps).append(place)
 
 
 def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> dict[Key, Step]:
@@ -889,7 +915,8 @@ def _route(route: Route, number: dict[Key, int]) -> dict:
             "path": route.path, "line": route.line,
             "handler": number.get(route.handler),
             "around": [{"to": number[key], "line": line, "path": path, "way": way}
-                       for places, way in ((route.before, GROUP), (route.around, DEPENDS))
+                       for places, way in ((route.before, GROUP), (route.around, DEPENDS),
+                                           (route.perhaps, REFERENCE))
                        for key, line, path in places],
             "unknown": [*route.unknown, *([] if route.handler else ["没有找到处理它的函数"])]}
 
@@ -951,8 +978,9 @@ def led_to(call: dict, without: frozenset[int]) -> frozenset[int] | None:
     return frozenset.intersection(*map(frozenset, sites)) if sites else None
 
 
-def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
-    """Every step that some steps may run, themselves included."""
+def spread(data: dict, starts: Iterable[int], perhaps: Iterable[int] = ()) -> dict[int, Reached]:
+    """Every step that some steps may run, themselves included; also what
+    those that ``perhaps`` run lead to."""
     found = {start: Reached(None, True) for start in starts}
     # First along certain calls only. A step is looked at again when
     # another way to it runs more of its lines.
@@ -970,6 +998,8 @@ def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
             else:
                 found[call["to"]] = old._replace(skipped=old.skipped & skips)
             waiting.append(call["to"])
+    for start in perhaps:
+        found.setdefault(start, Reached(None, False))
     waiting = deque(found)
     while waiting:
         at = waiting.popleft()
@@ -983,7 +1013,8 @@ def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
 def reach(data: dict, route: dict) -> dict[int, Reached]:
     """Every step an endpoint may run."""
     handler = [] if route["handler"] is None else [route["handler"]]
-    return spread(data, [*handler, *(a["to"] for a in route["around"])])
+    return spread(data, [*handler, *(a["to"] for a in route["around"] if a["way"] in SURE)],
+                  [a["to"] for a in route["around"] if a["way"] not in SURE])
 
 
 def tables_of(data: dict, route: dict) -> dict[str, dict]:

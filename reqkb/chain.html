@@ -143,13 +143,14 @@ const runs = (use, without) => (use.lines || [use.line]).some(n => !without.has(
 // Every step an endpoint may run: null if that is not certain, else the
 // lines of it that no certain way runs. As spread() in chain.py.
 function reach(route) {
-  const found = new Map(starts(route).map(s => [s.to, NONE]));
+  const first = starts(route), found = new Map(first.filter(s => SURE.has(s.way)).map(s => [s.to, NONE]));
   let waiting = [...found.keys()];
   for (const at of waiting) for (const c of D.steps[at].calls) {
     const skips = ledTo(c, found.get(at)), old = found.get(c.to);
     if (!skips || old && [...old].every(n => skips.has(n))) continue;
     found.set(c.to, old ? new Set([...old].filter(n => skips.has(n))) : skips); waiting.push(c.to);
   }
+  for (const s of first) if (!found.has(s.to)) found.set(s.to, null);
   waiting = [...found.keys()];
   for (const at of waiting) for (const c of D.steps[at].calls) if (!found.has(c.to)) { found.set(c.to, null); waiting.push(c.to); }
   return found;

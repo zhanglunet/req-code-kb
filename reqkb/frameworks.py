@@ -19,7 +19,8 @@ REST_FRAMEWORK = {
     "rest_framework/__init__.py": "",
     "rest_framework/views.py": """
 class APIView:
-    pass
+    def check_object_permissions(self, request, obj):
+        pass
 """,
     "rest_framework/generics.py": """
 from rest_framework import mixins, views
@@ -34,6 +35,7 @@ class GenericAPIView(views.APIView):
     def get_object(self):
         queryset = self.get_queryset()
         self.filter_queryset(queryset)
+        self.check_object_permissions(self.request, None)
         return queryset.get()
 
     def filter_queryset(self, queryset: get_queryset):

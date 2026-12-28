@@ -53,6 +53,9 @@ class Route:
     kind: str = "http"  # or one of those in entries.py
     trigger: str = ""  # when it runs, or its queue
     before: list[tuple[Key, int, str]] = field(default_factory=list)  # groups of a command
+    # Those of ``around`` that run only if a method of a framework does.
+    hooks: list[tuple[str, tuple[Key, int, str]]] = field(default_factory=list)
+    perhaps: list[tuple[Key, int, str]] = field(default_factory=list)  # it is not certain to run them
 
 
 @dataclass
@@ -449,9 +452,8 @@ class _Finder:
             if isinstance(view, ast.Attribute) and view.attr == "urls":
                 continue  # admin.site.urls: made by the framework
             if made := self._as_view(view, path):
-                single = "<" in own  # may ask for a permission on one object
                 for method, key in self._class_methods(made, actions=self._actions(view, path)):
-                    self._django(method, whole, key, path, item, self._checked(made, single))
+                    self._django(method, whole, key, path, item, *self._checked(made))
                 continue
             keys = [k for k in self.functions(view, path)]
             while isinstance(view, ast.Call) and not keys and view.args:
@@ -464,9 +466,10 @@ class _Finder:
                 self._django(ANY, whole, None, path, item)
 
     def _django(self, method: str, url: str, key: Key | None, path: str, node: ast.AST,
-                around: Iterable[tuple[Key, int, str]] = ()) -> None:
+                around: Iterable[tuple[Key, int, str]] = (),
+                hooks: Iterable[tuple[str, tuple[Key, int, str]]] = ()) -> None:
         self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, node.lineno,
-                                 list(around)))
+                                 list(around), hooks=list(hooks)))
 
     def _allowed(self, key: Key) -> list[str]:
         """The methods the decorators of a view let through."""
@@ -555,7 +558,7 @@ class _Finder:
             shown = True
             if verbs is None or verb in verbs or DYNAMIC in verbs:
                 self._django(verb, url, self._bound(key, method), path, call,
-                             self._checked(key, one in url, settings, method[0]))
+                             *self._checked(key, settings, method[0]))
 
         for action, (verb, single) in _VIEWSET.items():
             if method := self.project.method(key, action):
@@ -598,20 +601,22 @@ class _Finder:
         """A method as it runs for a class that may only inherit it."""
         return self.project.bind(Value("instance", *key), method)
 
-    def _checked(self, key: Key, single: bool, settings: ast.Call | None = None, where: str = "",
-                 ) -> list[tuple[Key, int, str]]:
+    def _checked(self, key: Key, settings: ast.Call | None = None, where: str = "",
+                 ) -> tuple[list[tuple[Key, int, str]], list[tuple[str, tuple[Key, int, str]]]]:
         """What Django REST framework runs before the method: the
-        permissions of a view, and the hooks it has for them."""
-        project, found = self.project, []
+        permissions of a view, and the hooks it has for them. Then what it
+        runs only if the method asks for an object or filters its rows."""
+        project, found, hooks = self.project, [], []
         owners = project.bases(key)[0]
         if not project.outside or not any(owner[0] in project.outside for owner in owners):
-            return found
+            return found, hooks
         for name in ("initial", "perform_authentication", "check_permissions", "get_permissions",
                      "get_throttles"):
             if (method := project.method(key, name)) and method[0] not in project.outside:
                 found.append((self._bound(key, method), project.node(method).lineno, method[0]))
-        for name, asked in (("permission_classes", ("has_permission", "has_object_permission")),
-                            ("filter_backends", ("filter_queryset",))):
+        for name, asked in (("permission_classes", {"has_permission": "",
+                                                    "has_object_permission": "check_object_permissions"}),
+                            ("filter_backends", {"filter_queryset": "filter_queryset"})):
             place, given = "", self.keyword(settings, name) if settings else None
             if given is not None:
                 place = where
@@ -628,10 +633,14 @@ class _Finder:
                 for value in project.eval(part, place):
                     if not project.is_class(value):
                         continue
-                    for method in asked[:None if single else 1]:
+                    for method, trigger in asked.items():
                         if (at := project.method(value.key, method)) and at[0] not in project.outside:
-                            found.append((self._bound(value.key, at), part.lineno, place))
-        return list(dict.fromkeys(found))
+                            item = self._bound(value.key, at), part.lineno, place
+                            if trigger:
+                                hooks.append((trigger, item))
+                            else:
+                                found.append(item)
+        return list(dict.fromkeys(found)), list(dict.fromkeys(hooks))
 
 
 def _plain_path(pattern: str) -> str:
