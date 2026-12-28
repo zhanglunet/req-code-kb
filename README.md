@@ -133,6 +133,10 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交>
 reqkb mcp --store <存放发布包的目录>
 ```
 
+## 准不准
+
+用 12 个开源项目自动打分，标准答案来自这些项目自己的测试和编译器。怎么跑、目前多少分，见[自我评测](docs/self-eval.md)。
+
 网站上也能看这些文档：<https://req-code-kb.pages.dev/docs/>
 
 ## 它怎么做
