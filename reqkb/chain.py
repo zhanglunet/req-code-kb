@@ -606,7 +606,7 @@ def build_chains(snapshot: Snapshot) -> dict:
     texts, copies = _texts(snapshot)
     data = chains_of(texts, copies)
     if {*SCRIPTS} & {*snapshot.info["languages"]}:
-        connect(data, _add_scripts(data, snapshot), snapshot.lines)
+        connect(data, *_add_scripts(data, snapshot), snapshot.lines)
     return data | {
         "not_enabled": _not_enabled(data, snapshot),
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
@@ -621,9 +621,9 @@ def _not_enabled(data: dict, snapshot: Snapshot) -> list[str]:
     return [name for name in SCRIPTS if name in names and (name == "typescript" or not data["routes"])]
 
 
-def _add_scripts(data: dict, snapshot: Snapshot) -> dict[int, list[dict]]:
+def _add_scripts(data: dict, snapshot: Snapshot) -> tuple[dict[int, list[dict]], dict[str, set[str]]]:
     """The chains of JavaScript and TypeScript, after those of Python;
-    gives the requests that steps send."""
+    gives the requests that steps send, and the addresses by file."""
     from .tschain import script_chains  # needs the names above
 
     modules, settings = snapshot.scripts()
@@ -647,7 +647,7 @@ def _add_scripts(data: dict, snapshot: Snapshot) -> dict[int, list[dict]]:
     data["unclear"] += [list(place) for place in found["unclear"]]
     data["unread"] += sorted(row["path"] for row in rows if row["path"] not in modules
                              and row["reason"] != "duplicate" and row["status"] == "error")
-    return {at + start: requests for at, requests in found["sent"].items()}
+    return {at + start: requests for at, requests in found["sent"].items()}, found["asked"]
 
 
 def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> dict:
@@ -835,6 +835,11 @@ def summary(data: dict) -> str:
                          + ("：" if sent["unmatched"] else "。"))
             lines += [f"  {r['path']}:{r['line']}  {request_text(r)}（{r['why']}）" for r in sent["unmatched"][:20]]
             lines += [f"  …… 还有 {len(sent['unmatched']) - 20} 处"] if len(sent["unmatched"]) > 20 else []
+        if unseen := sent["unseen"]:
+            lines.append(f"页面用到的文件里，另有 {len(unseen)} 处写了接口地址，但没连到页面发出的请求上。"
+                         "可能漏了请求，也可能只是图片地址或说明文字：")
+            lines += [f"  {r['path']}:{r['line']}  {r['url']}" for r in unseen[:5]]
+            lines += [f"  …… 还有 {len(unseen) - 5} 处，--json 里有全部"] if len(unseen) > 5 else []
     if data["unclear"]:
         lines.append(f"有 {len(data['unclear'])} 处声明看不懂，没有收录："
                      + "、".join(f"{path}:{line}" for path, line in data["unclear"][:5])

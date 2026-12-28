@@ -19,11 +19,12 @@ from .entries import COMMAND, HTTP, LABELS, MESSAGE, SCHEDULE, TASK
 from .interfaces import DYNAMIC
 from .routes import ANY
 from .sqltables import HOLE
-from .tsproject import TsProject, Value, _is_test, read_config
+from .tsproject import EACH, TsProject, Value, _is_test, read_config
 from .tstables import Tables
 
 VERBS = {"get", "post", "put", "patch", "delete", "head", "options"}
 REST = "{path:*}"  # any end of a path
+PARAM = "{param}"
 BEFORE, MIDDLEWARE = "before", "middleware"
 BY_HAND = "自己判断路径"
 _PLACED = "path", "part", "length"
@@ -48,6 +49,10 @@ _API_FILE_RE = re.compile(r"(?:^|/)pages/(api(?:/.*)?)\.[mc]?[jt]sx?$")
 # Of a list of routes written as objects.
 _PATHS = ("path", "url", "pattern", "route", "match", "regex", "regexp", "pathname")
 _RUN = ("handler", "handle", "run", "fn", "action", "controller", "execute", "callback")
+# What runs a function it is given before anything else goes on.
+AT_ONCE = EACH | {"reduce", "sort", "then", "catch", "finally", "transaction", "$transaction", "Promise",
+                  "from", "call", "apply", "replace", "run"}
+_RESPONSE_RE = re.compile(r"(?:^|[:.])\w*Response(?:\.\w+)?\(\)$")
 _MAX_FACTS = 64
 Unit = tuple[str, int]  # file, index of a function in it
 
@@ -129,10 +134,11 @@ def both(one: list[Asked] | None, other: list[Asked] | None) -> list[Asked] | No
 
 
 def _merged(a: Asked, b: Asked) -> Asked | None:
-    if a.method and b.method and a.method != b.method or a.url and b.url and a.url != b.url \
-            and not (DYNAMIC in a.url or DYNAMIC in b.url):
+    if a.method and b.method and a.method != b.method:
         return None
-    url = min(a.url, b.url, key=lambda u: (not u, DYNAMIC in u))
+    url = _narrower(a.url, b.url) if a.url and b.url else a.url or b.url
+    if url is None:
+        return None
     prefixes = sorted((a.prefix, b.prefix), key=len)
     if not _begins(prefixes[1], prefixes[0]) or url and not all(_begins(url, p) for p in prefixes):
         return None
@@ -166,6 +172,23 @@ def _merged(a: Asked, b: Asked) -> Asked | None:
     return one._replace(method=a.method or b.method, prefix=prefixes[1], suffix=suffix)
 
 
+def _narrower(one: str, other: str) -> str | None:
+    """The path that is both: /a/{param} and /a/all are /a/all."""
+    if one == other or DYNAMIC in one or DYNAMIC in other:
+        return min(one, other, key=lambda u: DYNAMIC in u)
+    open_ = sorted((u for u in (one, other) if u.endswith("/" + REST)), key=lambda u: u.count("/"))
+    if open_:  # the rest is one part or more
+        short, size = open_[0], open_[0].count("/")
+        parts = (other if one == short else one).split("/")
+        head = _narrower(short[:-len(REST) - 1], "/".join(parts[:size]))
+        return None if head is None or len(parts) <= size else "/".join([head, *parts[size:]])
+    pairs = list(zip(one.split("/"), other.split("/")))
+    if len(one.split("/")) != len(other.split("/")) or not all(
+            a == b or PARAM in (a, b) and REST not in (a, b) for a, b in pairs):
+        return None
+    return "/".join(b if a == PARAM else a for a, b in pairs)
+
+
 def _has_parts(url: str, asked: Asked) -> bool:
     if not url.startswith(asked.cut) and "{" not in url:
         return False
@@ -185,15 +208,42 @@ def _begins(text: str, start: str) -> bool:
 
 def url_of(regex: str) -> list[Asked] | None:
     """The path a regular expression takes, /^\\/users\\/(\\d+)$/."""
+    found = _written_paths(regex)
+    return found and list(dict.fromkeys(asked for asked, _ in found))
+
+
+# Which group a part is: one that may be any text, and any rest.
+_GROUP_RE = re.compile("\x01\\d+([\x02\x03])")
+
+
+def _plain(path: str) -> str:
+    return _GROUP_RE.sub(lambda m: PARAM if m[1] == "\x02" else REST, path)
+
+
+def _written_paths(regex: str) -> list[tuple[Asked, str]] | None:
+    """The paths of a regular expression, one for each choice of its
+    optional parts; also with the groups that are a part marked."""
     m = re.fullmatch(r"/(.*)/[a-z]*", regex, re.S)
     if not m or not m[1].startswith("^"):
         return None
-    text, out, at = m[1][1:], "", 0
-    text = re.sub(r"(?:\\?/\?|\(\?:\\?/\)\?)\$$", "$", text)  # an optional slash at the end
+    text = re.sub(r"(?:\\?/\?|\(\?:\\?/\)\?)\$$", "$", m[1][1:])  # an optional slash at the end
     whole = text.endswith("$") and not text.endswith("\\$")
-    text = text[:-1] if whole else text
+    outs = _spelled(text[:-1] if whole else text, 0)
+    if outs is None:
+        return None
+    found = {}
+    for out in outs:
+        plain = _plain(out)
+        found[Asked(url=plain) if whole else Asked(prefix=plain.partition("{")[0])] = out
+    return list(found.items())
+
+
+def _spelled(text: str, group: int) -> list[str] | None:
+    """What an expression without ``^`` and ``$`` takes. ``group`` counts
+    those in front of it."""
+    outs, at = [""], 0
     while at < len(text):
-        char = text[at]
+        char, inner, taken = text[at], None, group
         if char == "\\" and at + 1 < len(text):
             piece, at = text[at:at + 2], at + 2
             literal = not piece[1].isalnum()
@@ -204,22 +254,23 @@ def url_of(regex: str) -> list[Asked] | None:
                 return None
             literal, at = False, end + 1
         elif char == "(":
-            depth, end = 0, at
-            while end < len(text):
-                if text[end] == "\\":
-                    end += 1
-                elif text[end] == "(":
-                    depth += 1
-                elif text[end] == ")":
-                    depth -= 1
-                    if not depth:
-                        break
-                end += 1
+            end = _closing(text, at)
             inner, literal, at = text[at + 1:end], False, end + 1
+            named = re.match(r"\?<\w+>", inner)
+            captures = named or not inner.startswith("?")
+            taken, group = group + 1, group + bool(captures) + len(_CAPTURE_RE.findall(inner))
+            if not captures and not inner.startswith("?:"):
+                return None  # looks ahead or behind
+            inner = inner[named.end():] if named else inner[0 if captures else 2:]
             if ".+" in inner or ".*" in inner:
-                out += REST
-                if text[at:at + 1] in "?*+" and at < len(text):
-                    at += 1
+                many = text[at:at + 1] in "?*+" and at < len(text)
+                at += many
+                if re.match(r"\\?/", inner):  # (?:\/.*)? is the rest, or nothing
+                    outs = [out + part for out in outs for part in (("", "/" + REST) if many else ("/" + REST,))]
+                    if len(outs) > _MOST_SPELLED:
+                        return None
+                else:
+                    outs = [out + (f"\x01{taken}\x03" if captures else REST) for out in outs]
                 continue
         elif char in "|^$":
             return None
@@ -227,13 +278,50 @@ def url_of(regex: str) -> list[Asked] | None:
             literal, at = char != ".", at + 1
         many = re.match(r"[*+?]\??|\{[\d,]+\}\??", text[at:])
         at += many.end() if many else 0
+        if inner is not None and many and many[0] == "?" or inner is not None and not many and "/" in inner:
+            parts = _spelled(inner, taken if captures else taken - 1)
+            if parts is not None:
+                if captures and len(parts) == 1 and parts[0] == PARAM:
+                    parts = [f"\x01{taken}\x02"]
+                elif captures and "/" not in inner:
+                    parts = [f"\x01{taken}\x02"]
+                outs = [out + part for out in outs for part in ([*parts, ""] if many else parts)]
+                if len(outs) > _MOST_SPELLED:
+                    return None
+                continue
+            if captures and "/" not in inner:
+                outs = [out + part for out in outs for part in (f"\x01{taken}\x02", "")]
+                if len(outs) > _MOST_SPELLED:
+                    return None
+                continue
         if literal and not many:
-            out += char
+            outs = [out + char for out in outs]
         elif char == "." and many:
-            out += REST
-        elif not out.endswith("}"):
-            out += "{param}"
-    return [Asked(url=out)] if whole else [Asked(prefix=out.partition("{")[0])]
+            outs = [out + REST for out in outs]
+        else:
+            new = f"\x01{taken}\x02" if inner is not None and captures and not many else PARAM
+            outs = [out if out.endswith(("}", "\x02", "\x03")) else out + new for out in outs]
+    return outs
+
+
+_CAPTURE_RE = re.compile(r"(?<!\\)\((?!\?)|\(\?<\w+>")
+_MOST_SPELLED = 8
+
+
+def _closing(text: str, at: int) -> int:
+    """Where the bracket opened at a place is closed."""
+    depth, end = 0, at
+    while end < len(text):
+        if text[end] == "\\":
+            end += 1
+        elif text[end] == "(":
+            depth += 1
+        elif text[end] == ")":
+            depth -= 1
+            if not depth:
+                break
+        end += 1
+    return end
 
 
 def joined(*parts: str) -> str:
@@ -251,6 +339,7 @@ class Finder:
         self.unclear: set[tuple[str, int]] = set()
         self._regions: dict[Unit, list[Region]] = {}
         self._branches: dict[str, dict[int, list[dict]]] = {}
+        self._parts: dict[tuple[str, int], set[int]] = {}
         self._inside = 0  # conditions looked into for one call of theirs
         self._sites: dict[tuple[str, int], list[tuple[tuple, str, str]]] = {}
         self.plugins: set[tuple] = set()  # parameters that are a Fastify app
@@ -258,12 +347,17 @@ class Finder:
         self._asks: dict[tuple[str, int], tuple | None] = {}
         self.sorting: set[Unit] = set()  # functions that only tell requests apart
         self.callers: dict[Unit, list[tuple[str, int, int]]] = defaultdict(list)
+        # Of those calls, the ones of a parameter: (function, file, caller, line).
+        self.handed_to: set[tuple[Unit, str, int, int]] = set()
         for path in self.files:
             for index, unit in enumerate(project.modules[path].units):
                 for number, line, via, _ in unit["uses"]:
                     if via == "call" and project.node(path, number)[0] == "c":
+                        callee = project.node(path, project.node(path, number)[1])
                         for value in self.functions(path, project.node(path, number)[1]):
                             self.callers[value].append((path, index, line))
+                            if callee[0] == "v" and project.modules[path].variables[callee[1]][3]:
+                                self.handed_to.add((value, path, index, line))
 
     def functions(self, path: str, number: int) -> list[Unit]:
         """The functions an expression may be."""
@@ -439,11 +533,16 @@ class Finder:
                 if self.project.node(path, b)[1:] in (["undefined"], ["null"]) \
                         and (asked := self.asks(path, a)) and asked[0] == "part":
                     return self._there(asked, (kind == "eq") != holds)
+                if self.project.node(path, b)[1:] in (["undefined"], ["null"], [""]) \
+                        and (captured := self._captured(path, a)):
+                    return self._group_says(captured, (kind == "eq") != holds)
             if (kind == "eq") != holds:
                 return None
             for a, b in ((node[1], node[2]), (node[2], node[1])):
                 if asked := self.asks(path, a):
                     return self._equal(asked, self.tables.texts(path, b, given=True))
+                if captured := self._captured(path, a):
+                    return self._group_says(captured, True, self.tables.texts(path, b, given=True))
             for a, b in ((node[1], node[2]), (node[2], node[1])):
                 if self.project.node(path, b)[0] == "s":
                     return self._sorted(path, a, self.project.node(path, b)[1], depth)
@@ -452,12 +551,57 @@ class Finder:
             return None if (node[1:] == ["true"]) == holds else [] if node[1:] in (["true"], ["false"]) else None
         if kind in ("v", "x") and (asked := self.asks(path, number)) and asked[0] == "part":
             return self._there(asked, holds)
+        if kind in ("v", "x", "c", "||") and (captured := self._captured(path, number)):
+            return self._group_says(captured, holds)
         if kind in ("v", "d", "i"):
             found = self.project.origins(path, number, given=True)
             if len(found) == 1 and found[0] != (path, number):
                 return self.facts(*found[0], holds, depth + 1)
             return None
         return self._call_says(path, node, depth) if kind == "c" and holds else None
+
+    def _captured(self, path: str, number: int) -> tuple[list[tuple[Asked, str]], str] | None:
+        """Of ``path.match(/^\\/a(?:\\/(\\w+))?$/)[1]`` the paths that may be
+        there, and what finds the group in them."""
+        def one(at: str, n: int) -> tuple[str, int] | None:
+            found = [o for o in self.project.origins(at, n) if self.project.node(*o) not in (
+                ["s", ""], ["k", "null"], ["k", "undefined"], ["g", "undefined"])]
+            return found[0] if len(found) == 1 else None
+
+        at = one(path, number)
+        if at and (node := self.project.node(*at))[0] == "c" and node[2] and (
+                called := self.project.node(at[0], node[1]))[0] == "g" and called[1].startswith("decodeURI"):
+            at = one(at[0], node[2][0])
+        if at is None or (node := self.project.node(*at))[0] != "x" \
+                or (index := self.project.node(at[0], node[2]))[0] != "n" or not index[1]:
+            return None
+        made = one(at[0], node[1])
+        if made is None or (node := self.project.node(*made))[0] != "c" or not node[2]:
+            return None
+        called = self.project.node(made[0], node[1])
+        if called[0] != "." or called[2] not in ("match", "exec"):
+            return None
+        subject, regex = (called[1], node[2][0]) if called[2] == "match" else (node[2][0], called[1])
+        asked = self.asks(made[0], subject)
+        if not asked or asked[0] != "path":
+            return None
+        for p, n in self.project.origins(made[0], regex):
+            written = self.project.node(p, n)
+            if written[0] == "k" and written[1:] and (found := _written_paths(written[1])):
+                group = f"\x01{index[1]}[\x02\x03]"
+                if any(a.url and re.search(group, out) for a, out in found):  # a part of its own
+                    return [(a, asked[1] + out) for a, out in found if a.url], group
+        return None
+
+    def _group_says(self, captured: tuple[list[tuple[Asked, str]], str], is_there: bool,
+                    texts: list[str] | None = None) -> list[Asked] | None:
+        """What the path is like if a group took something, or a text."""
+        outs, group = captured
+        if texts is not None and any(HOLE in t for t in texts):
+            return None
+        return [Asked(url=_plain(re.sub(group, lambda m: m[0] if text is None else text, out)))
+                for _, out in outs if bool(re.search(group, out)) == is_there
+                for text in (texts if texts is not None and is_there else [None])]
 
     def _there(self, asked: tuple, is_there: bool) -> list[Asked] | None:
         """Whether a path goes on to a part."""
@@ -501,6 +645,9 @@ class Finder:
                 texts = [t for t in self.tables.texts(path, first, given=True) if t and HOLE not in t]
                 return [Asked(prefix=asked[1] + t) if name == "startsWith" else Asked(
                     prefix=asked[1], suffix=t) for t in texts] or None
+            if name == "startsWith" and (captured := self._captured(path, called[1])):
+                return self._group_says(captured, True, [
+                    t + REST for t in self.tables.texts(path, first, given=True)])
             if name in ("test", "exec") and (asked := self.asks(path, first)) and asked[0] == "path":
                 return self._pattern(path, called[1], asked[1])
             if name in ("includes", "has") and (asked := self.asks(path, first)):
@@ -603,6 +750,15 @@ class Finder:
                        if at != (path, number))
         return any(self.about(path, p, which, depth + 1) for p in parts)
 
+    def _on_captured(self, path: str, number: int) -> bool:
+        """Whether a condition is about a part that an expression took out."""
+        node = self.project.node(path, number)
+        if node[0] in ("&&", "||", "eq", "ne", "not"):
+            return any(self._on_captured(path, n) for n in node[1:])
+        if node[0] == "c" and (called := self.project.node(path, node[1]))[0] == ".":
+            return self._on_captured(path, called[1])
+        return node[0] in ("v", "x") and self._captured(path, number) is not None
+
     def regions(self, path: str, unit: int) -> list[Region]:
         """The lines of a function that depend on a condition."""
         if path not in self._branches:
@@ -614,14 +770,14 @@ class Finder:
             self._regions[key] = found = []
             for branch in self._branches[path].get(unit, ()):
                 condition, line = branch["if"], branch["line"]
-                about = self.about(path, condition)
-                found.append(Region(unit, line, line, branch["end"],
-                                    self.facts(path, condition, True), about, condition))
+                about, holds = self.about(path, condition), self.facts(path, condition, True)
+                about = about or bool(holds) and self._on_captured(path, condition)
+                found.append(Region(unit, line, line, branch["end"], holds, about, condition))
                 for start, end in filter(None, (branch["else"], branch["rest"] and (
                         branch["end"] + 1, branch["rest"]))):
                     says = self.facts(path, condition, False)
                     if says is not None:
-                        found.append(Region(unit, line, start, end, says, about))
+                        found.append(Region(unit, line, start, end, says, about, condition))
         return self._regions[key]
 
     def _branches_of(self, path: str) -> list[int]:
@@ -640,16 +796,44 @@ class Finder:
             found = both(found, self.context(path, made["parent"], made["line"]))
         return found
 
-    def passed(self, path: str, unit: int, line: int, to: int) -> bool:
-        """Whether a line may have run when a later one is reached: not
-        one of a branch that ends the function."""
+    def passed(self, path: str, unit: int, line: int, to: int, number: int) -> bool:
+        """Whether a use on a line may have run when a later one is
+        reached: not in a branch that ends the function, but in its
+        condition, as of ``if (!(await allowed(env))) return no();``."""
         return not any(b["unit"] == unit and b["leaves"] and b["line"] <= line <= b["end"]
                        and not b["line"] <= to <= b["end"] and line != to
+                       and not (line == b["line"] and number in self._within(path, b["if"]))
                        for b in self.project.modules[path].branches)
+
+    def _within(self, path: str, number: int) -> set[int]:
+        """The nodes an expression is made of."""
+        if (path, number) not in self._parts:
+            self._parts[path, number] = found = set()
+            waiting = [number]
+            while waiting:
+                at = waiting.pop()
+                if at in found:
+                    continue
+                found.add(at)
+                node = self.project.node(path, at)
+                if node[0] in ("&&", "||", "eq", "ne", "not", "x", "+"):
+                    waiting += node[1:]
+                elif node[0] in ("c", "new"):
+                    waiting += [node[1], *node[2]]
+                elif node[0] == ".":
+                    waiting.append(node[1])
+                elif node[0] in ("?", "a", "t"):
+                    waiting += [n for n in node[1] if isinstance(n, int)]
+                elif node[0] == "o":
+                    waiting += [*node[1].values(), *node[2]]
+        return self._parts[path, number]
 
     def fits(self, asked: Asked, path: str, unit: int, line: int) -> bool:
         """Whether a request may get to a line."""
-        return any(_merged(asked, one) for one in self.context(path, unit, line))
+        # What only runs for /a/all is not part of /a/{param}.
+        return any((both_ := _merged(asked, one)) and (not asked.url or DYNAMIC in asked.url
+                                                       or REST in asked.url or both_.url == asked.url)
+                   for one in self.context(path, unit, line))
 
     # --- functions that compare the path themselves --------------------------
 
@@ -703,8 +887,49 @@ class Finder:
             out += here
         return list(dict.fromkeys(out)) or None
 
+    def _answered_by(self, path: str, number: int) -> set[Unit]:
+        """The functions whose result a condition is about."""
+        node = self.project.node(path, number)
+        if node[0] == "not":
+            return self._answered_by(path, node[1])
+        if node[0] in ("eq", "ne"):
+            return self._answered_by(path, node[1]) | self._answered_by(path, node[2])
+        return {unit for at, n in self.project.origins(path, number)
+                if (made := self.project.node(at, n))[0] == "c" for unit in self.functions(at, made[1])}
+
+    def _answering(self) -> set[Unit]:
+        """Of the functions whose result a condition looks at, those that
+        answer the request: ``const done = await notes(request); if (done)
+        return done;``. The others only tell what is asked for."""
+        def responds(unit: Unit) -> bool:
+            made = self.project.unit(unit)
+            values = [made["gives"]] if made["gives"] is not None else made["returns"]
+            return any(v.kind == "ext" and _RESPONSE_RE.search(v.name)
+                       for n in values for v in self.project.eval(unit[0], n)) or any(
+                           via == "call" and called in _ANSWERS - {"json"} for _, _, via, called in made["uses"])
+
+        found, before = {unit for unit in self.sorting if responds(unit)}, None
+        while before != len(found):  # or what they return is handed on as the answer
+            before = len(found)
+            for unit in self.sorting - found:
+                for path, above, _ in self.callers.get(unit, ()):
+                    if (path, above) not in self.sorting - found and any(
+                            (node := self.project.node(at, n))[0] == "c" and unit in self.functions(at, node[1])
+                            for back in self.project.unit((path, above))["returns"]
+                            for at, n in self.project.origins(path, back)):
+                        found.add(unit)
+        return found
+
     def _by_hand(self) -> None:
         found: dict[tuple[str, str, Unit], tuple[Region, Asked]] = {}
+
+        def closer_than(path: str, new: Region, old: Region) -> bool:
+            """The innermost lines say most; of others those that do not only refuse."""
+            sizes = new.end - new.start, old.end - old.start
+            if new.start <= old.start and old.end <= new.end or old.start <= new.start and new.end <= old.end:
+                return sizes[0] <= sizes[1]
+            return (self._only_refuses(path, new), sizes[0]) <= (self._only_refuses(path, old), sizes[1])
+
         framed = {(r.handler.path, r.handler.unit) for r in self.routes if r.handler}
         for path in self.files:
             for branch in self.project.modules[path].branches:
@@ -735,10 +960,14 @@ class Finder:
                         if (url := asked.place()) and not (only_method and REST in url):
                             key = asked.method or ANY, url, (path, unit)
                             old = found.get(key)
-                            # The innermost lines say most.
-                            if old is None or region.end - region.start < old[0].end - old[0].start:
+                            if old is None or closer_than(path, region, old[0]):
                                 found[key] = region, asked
-        kept = [(m, u, at, *what) for (m, u, at), what in found.items() if at not in self.sorting]
+        answering = self._answering()
+        kept = [(m, u, at, *what) for (m, u, at), what in found.items() if at not in self.sorting - answering]
+        # ``if (done) return done;`` only hands on what is answered elsewhere.
+        handing = {id(r): r for _, _, at, r, _ in kept if self._answered_by(at[0], r.condition) & answering}
+        own = {(m, u) for m, u, _, r, _ in kept if id(r) not in handing}
+        kept = [one for one in kept if id(one[3]) not in handing or one[:2] not in own]
         exact = {(m, u) for m, u, *_ in kept if REST not in u}
         for method, url, (path, unit), region, asked in kept:
             if method == ANY and any(u == url and m != ANY for m, u, at, *_ in kept
@@ -748,6 +977,8 @@ class Finder:
                 r.about and r.facts for r in self.regions(p, u))] if REST in url and any(
                     u.startswith(url.partition("{")[0]) and u.endswith(asked.suffix)
                     and method in (ANY, m) for m, u in exact) else []
+            if closer and self._answers_itself(path, region, closer):
+                closer = []
             place = Place(path, unit, region.start, region.end, asked)
             inside = any(at == (path, unit) and r is not region and region.start <= r.start
                          and r.end <= region.end for _, _, at, r, _ in kept)
@@ -755,6 +986,34 @@ class Finder:
                             inner=inside and (REST in url or region.start > region.line))
             route.around = [(p, line, at, BEFORE) for p, line, at in self._ahead(place, region.line)]
             self.routes.append(route)
+
+    def _answers_itself(self, path: str, region: Region, closer: list[Unit]) -> bool:
+        """Whether lines answer with more than what other functions give
+        back, and other than that nothing is there."""
+        unit = self.project.modules[path].units[region.unit]
+        for back, line in zip(unit["returns"], unit["answered"]):
+            if not region.start <= line <= region.end or not self._may_answer(path, back):
+                continue
+            made = [(at, node) for at, n in self.project.origins(path, back)
+                    if (node := self.project.node(at, n))[0] in ("c", "new")]
+            if made and not any(set(self.functions(at, node[1])) & set(closer) for at, node in made) \
+                    and not any(self._refuses(at, node) for at, node in made):
+                return True
+        return False
+
+    def _only_refuses(self, path: str, region: Region) -> bool:
+        """Whether lines give no other answer than an error, as those that
+        check who may see something."""
+        unit = self.project.modules[path].units[region.unit]
+        made = [self.project.origins(path, back) for back, line in zip(unit["returns"], unit["answered"])
+                if region.start <= line <= region.end and self._may_answer(path, back)]
+        return bool(made) and all((node := self.project.node(at, n))[0] in ("c", "new") and self._refuses(at, node)
+                                  for found in made for at, n in found)
+
+    def _refuses(self, path: str, node: list) -> bool:
+        given = [self.project.node(path, n) for n in node[2]]
+        given += [self.project.node(path, one[1]["status"]) for one in given if one[0] == "o" and "status" in one[1]]
+        return any(one[0] == "n" and one[1] in (400, 401, 403, 404, 405) for one in given)
 
     def _tables_of_routes(self) -> None:
         """Lists like ``[{ method: "GET", path: "/a", handler }, ...]``."""
@@ -823,12 +1082,65 @@ class Finder:
 
     def _ahead(self, place: Place, line: int, depth: int = 0) -> Iterator[tuple[Place, int, str]]:
         """What runs before a function comes to some lines of it: the
-        lines ahead, and the same for the functions calling it."""
-        yield Place(place.path, place.unit, 0, place.start - 1, place.asked, True), line, place.path
-        for path, unit, at in sorted(self.callers.get((place.path, self.home(place.path, place.unit)), ())):
-            if depth < 5 and (path, unit) != (place.path, place.unit) \
-                    and self.fits(place.asked, path, unit, at):
+        lines ahead, and the same for the functions calling it. One that
+        is only made or handed over somewhere, as to ``createServer``,
+        runs later: what is ahead of that place, like the start of the
+        server, is not part of a request."""
+        path, unit = place.path, place.unit
+        yield Place(path, unit, 0, place.start - 1, place.asked, True), line, path
+        above, made = sorted(self.callers.get((path, unit), ())), self.project.unit((path, unit))
+        if made["def"] is None and made["parent"]:
+            # Others call what runs it as well: only its own lines are ahead.
+            through = [at for at in above if ((path, unit), *at) in self.handed_to]
+            for p, u, at in through:
+                yield Place(p, u, 0, at - 1, place.asked, True), at, p
+                while (inner := self.project.unit((p, u)))["def"] is None and inner["parent"] and self._at_once(p, u):
+                    u, at = inner["parent"], inner["line"]
+                    yield Place(p, u, 0, at - 1, place.asked, True), at, p
+            above = [at for at in above if at not in through]
+            if not above and self._at_once(path, unit):
+                above = [(path, made["parent"], made["line"])]
+        for path, unit, at in above if depth < 8 else ():
+            if (path, unit) != (place.path, place.unit) and self.fits(place.asked, path, unit, at):
                 yield from self._ahead(Place(path, unit, at, at, place.asked), at, depth + 1)
+
+    def _at_once(self, path: str, unit: int) -> bool:
+        """Whether an unnamed function runs where it is written, as in
+        ``guarded(env, () => routes(request))``."""
+        nodes, wanted = self.project.modules[path].nodes, ["f", unit]
+        for number, _, via, called in self.project.unit((path, self.project.unit((path, unit))["parent"]))["uses"]:
+            node = nodes[number]
+            if via != "call" or node[0] not in ("c", "new"):
+                continue
+            if nodes[node[1]] == wanted:
+                return True
+            for index, part in enumerate(node[2]):
+                if nodes[part] == wanted:
+                    units = self.functions(path, node[1])
+                    return any(self._runs(u, index) for u in units) if units else called in AT_ONCE
+        return False
+
+    def _runs(self, unit: Unit, index: int, depth: int = 0) -> bool:
+        """Whether a function calls what it is given itself."""
+        path, made = unit[0], self.project.unit(unit)
+        if index >= len(made["params"]) or depth > 4:
+            return False
+        module, wanted = self.project.modules[path], ["v", made["params"][index]]
+        nodes = module.nodes
+        inner = [u for i, u in enumerate(module.units) if u["parent"] == unit[1] and u["def"] is None
+                 and u["kind"] == "function" and self._at_once(path, i)]
+        for number, _, via, called in (use for u in (made, *inner) for use in u["uses"]):
+            node = nodes[number]
+            if via != "call" or node[0] not in ("c", "new"):
+                continue
+            if nodes[node[1]] == wanted:
+                return True
+            for at, part in enumerate(node[2]):
+                if nodes[part] == wanted:
+                    units = self.functions(path, node[1])
+                    if any(self._runs(u, at, depth + 1) for u in units) if units else called in AT_ONCE:
+                        return True
+        return False
 
     # --- frameworks -----------------------------------------------------------
 

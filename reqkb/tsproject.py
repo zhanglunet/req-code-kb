@@ -25,6 +25,8 @@ _MAX_CALLS = 200  # that give a parameter something
 _MAX_GIVEN = 8  # different things a parameter is given, to tell anything
 _ENDINGS = (".ts", ".tsx", ".mts", ".cts", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".vue")
 _WRITTEN = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
+_GLOBAL = {":window", ":globalThis", ":self"}
+_PLATFORM = {"fetch", "XMLHttpRequest", "EventSource", "WebSocket", "navigator", "location", "document", "console"}
 _BUILT = {"dist", "lib", "build", "out", "output", "es", "esm", "cjs"}
 _ONE_OF = {"find", "findLast", "at", "pop", "shift", "get"}
 _SOME_OF = {"filter", "slice", "concat", "reverse", "sort", "toSorted", "values", "splice"}
@@ -304,6 +306,8 @@ class TsProject:
         for path, module in modules.items():
             # Tests put stand-ins there.
             for name, number in () if _is_test(path) else module.globals.items():
+                if name in _PLATFORM:  # put around what is there, for a while
+                    continue
                 self.globals[self._package(path), name].append((path, number))
 
     def _package(self, path: str) -> str | None:
@@ -313,6 +317,10 @@ class TsProject:
         """What a name that nothing in the file declares means."""
         found = self.globals.get((self._package(path), name), ())
         return found[0] if len(found) == 1 else None
+
+    def shared(self, value: Value, name: str) -> tuple[str, int] | None:
+        """What a file here has put on ``window`` under a name."""
+        return self.global_(value.path, name) if value.name in _GLOBAL and value.path else None
 
     # --- modules
 
@@ -395,7 +403,8 @@ class TsProject:
         kind = node[0]
         if kind == "v":
             _, values, type_, _ = self.modules[path].variables[node[1]]
-            known = self.eval(path, type_) if type_ is not None else ()
+            known = self.typed(self.eval(path, type_) if type_ is not None else (),
+                               [(path, value) for value in values])
             if (given := self.given.get((path, node[1]))) and len(given) <= _MAX_CALLS:
                 found = {v for at in given for v in self.eval(*at)}
                 if len(found) <= _MAX_GIVEN and not any(v.kind == "inst" and self.definition(
@@ -409,7 +418,8 @@ class TsProject:
         elif kind == "d":
             made = self.definition((path, node[1]))
             if made["type"] == "constant":
-                known = self.eval(path, made["is"]) if "is" in made else ()
+                known = self.typed(self.eval(path, made["is"]) if "is" in made else (),
+                                   [(path, made["value"])] if "value" in made else [])
                 yield from known or (self.eval(path, made["value"]) if "value" in made else ())
             else:
                 yield Value("def", path, node[1])
@@ -522,8 +532,16 @@ class TsProject:
         unit = self.unit_of(value)
         if unit is None or unit["kind"] != "function":
             return frozenset()
-        found = self.eval(value.path, unit["gives"]) if unit["gives"] is not None else frozenset()
+        found = self.typed(self.eval(value.path, unit["gives"]) if unit["gives"] is not None else frozenset(),
+                           [(value.path, r) for r in unit["returns"]])
         return found or frozenset(v for r in unit["returns"] for v in self.eval(value.path, r))
+
+    def typed(self, known, written: list[tuple[str, int]]):
+        """What a declared type says. Of a function it only says what that
+        returns: then also the functions that are written there."""
+        if not known or any(v.kind != "ft" for v in known):
+            return known
+        return frozenset(known) | {v for at in written for v in self.eval(*at) if self.unit_of(v)}
 
     def unit_of(self, value: Value) -> dict | None:
         if value.kind == "fn":
@@ -584,6 +602,8 @@ class TsProject:
                 found += self.properties(value, name)
             elif value.kind == "mod":
                 found += [at] if (at := self.exported(value.path, name)) else []
+            elif value.kind == "ext":
+                found += [at] if (at := self.shared(value, name)) else []
             elif value.kind in ("def", "inst"):
                 for owner in self.line(value.key):
                     if name in (fields := self.definition(owner).get("fields", {})):
@@ -605,7 +625,10 @@ class TsProject:
     def member(self, value: Value, name: str) -> Iterator[Value]:
         """``value.name``"""
         if value.kind == "ext":
-            yield value._replace(name=f"{value.name}.{name}")
+            if found := self.shared(value, name):
+                yield from self.eval(*found)
+            else:
+                yield value._replace(name=f"{value.name}.{name}")
         elif value.kind == "mod":
             if found := self.exported(value.path, name):
                 yield from self.eval(*found)
@@ -629,8 +652,9 @@ class TsProject:
                     return
                 if name in (fields := made.get("fields", {})):
                     # The declared type comes first and settles it.
-                    for number in fields[name]:
-                        if found := self.eval(owner[0], number):
+                    for at, number in enumerate(fields[name]):
+                        if found := self.typed(self.eval(owner[0], number),
+                                               [(owner[0], n) for n in fields[name][at + 1:]]):
                             yield from found
                             break
                     break
@@ -813,8 +837,8 @@ class TsProject:
 
     def _part(self, value: Value, name: str) -> set[Key]:
         """The definitions behind ``value.name``."""
-        if value.kind == "mod":
-            found = self.exported(value.path, name)
+        if value.kind in ("mod", "ext"):
+            found = self.exported(value.path, name) if value.kind == "mod" else self.shared(value, name)
             return set(self.named(*found)) if found else set()
         if value.kind == "obj":
             # A property that names a function, not one made by calling it

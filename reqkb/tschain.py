@@ -123,7 +123,7 @@ class _Reader:
                 if place.asked is not None:
                     if not (place.start <= line <= place.end) or not self.finder.fits(
                             place.asked, path, index, line) or place.before and not self.finder.passed(
-                                path, index, line, place.end + 1):
+                                path, index, line, place.end + 1, number):
                         continue
                 self._use(step, place, number, line, via, called)
         self._event = None
@@ -331,7 +331,7 @@ def script_chains(modules: dict[str, TsModule], settings: dict[str, str], copies
             kept.append(place)
         number[place] = same[key]
         waiting += step.calls
-    sent = _sent(project, finder, pages, reader, steps, number)
+    sent, asked = _sent(project, finder, pages, reader, steps, number)
     used = {name for place in kept for name, _, _ in steps[place].tables}
     for route in finder.routes:
         routes.append({
@@ -346,17 +346,18 @@ def script_chains(modules: dict[str, TsModule], settings: dict[str, str], copies
         "steps": [_shape(project, finder, place, steps[place], number, texts) for place in kept],
         "tables": {name: tables.known.get(name) or tables.known.get(name.rpartition(".")[2])
                    or Table(name) for name in sorted(used)},
-        "unclear": sorted(finder.unclear), "sent": sent}
+        "unclear": sorted(finder.unclear), "sent": sent, "asked": asked}
 
 
 def _sent(project: TsProject, finder: Finder, pages: Pages, reader: _Reader, steps: dict[Place, _Step],
-          number: dict[Place, int]) -> dict[int, list[dict]]:
-    """The requests of what pages lead to, by step."""
+          number: dict[Place, int]) -> tuple[dict[int, list[dict]], dict[str, set[str]]]:
+    """The requests of what pages lead to, by step, and the addresses in
+    each file, also where a function leaves a part to its callers."""
     waiting = [p for r in finder.routes if r.kind == PAGE for p in (r.handler, *(a[0] for a in r.around)) if p]
     if not waiting:
-        return {}
+        return {}, {}
     requests = Requests(project, finder)
-    seen, found = set(waiting), {}
+    seen, found, asked = set(waiting), {}, {}
     for place in waiting:
         new = [to for to in steps[place].calls if to not in seen]
         seen.update(new)
@@ -365,11 +366,14 @@ def _sent(project: TsProject, finder: Finder, pages: Pages, reader: _Reader, ste
             continue
         own = found[number[place]] = []
         for unit in reader.units(place.path, place.unit):
+            asked.setdefault(place.path, set()).update(
+                "".join(p if isinstance(p, str) else HOLE for p in url)
+                for one in requests.of((place.path, unit)) for url in one.urls)
             for one in requests.sent((place.path, unit)):
                 if place.asked is None or place.start <= one.line <= place.end:
                     own.append({"line": one.line, "methods": list(one.methods), "urls": list(one.urls),
                                 "event": pages.event(place.path, unit) or ""})
-    return {at: own for at, own in found.items() if own}
+    return {at: own for at, own in found.items() if own}, asked
 
 
 def _touches(starts: Iterable[Place], steps: dict[Place, _Step]) -> bool:

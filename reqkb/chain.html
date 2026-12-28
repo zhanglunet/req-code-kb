@@ -295,6 +295,8 @@ function drawSent(i) {
 function drawEmpty() {
   const notes = [];
   if (D.requests?.matched || SENT.length) notes.push(`页面发出的请求：${D.requests.matched} 处对上了后端接口，${SENT.length} 处没有对上。`);
+  const unseen = D.requests?.unseen || [];
+  if (unseen.length) notes.push(`另有 ${unseen.length} 处写了接口地址，但没连到页面发出的请求上。可能漏了请求，也可能只是图片地址或说明文字：${unseen.slice(0, 20).map(r => `${r.path}:${r.line}`).join("、")}${unseen.length > 20 ? " 等" : ""}`);
   if (D.unclear.length) notes.push(`有 ${D.unclear.length} 处声明看不懂，没有收录：${D.unclear.map(p => p.join(":")).join("、")}`);
   if (D.unread.length) notes.push(`有 ${D.unread.length} 个文件读不了：${D.unread.join("、")}`);
   $("chain").replaceChildren(el("h2", null, D.routes.length ? `在左边选一个${NOUN}或一张表` : "没有找到页面、接口、任务或命令"),

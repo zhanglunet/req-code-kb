@@ -103,6 +103,7 @@ class _Reader:
         self.units: dict[int, int] = {}  # the same
         self.waiting: list[tuple] = []  # work for when all names are declared
         self._declared: set[int] = set()
+        self.handed: dict[int, list[int]] = {}  # to a function called where it is written
 
     # --- small helpers
 
@@ -621,6 +622,13 @@ class _Reader:
                     c.type in ("accessibility_modifier", "readonly", "override_modifier")
                     for c in part.children):
                 self.later(self.kept, this, self.text(pattern), inner)
+        around = node.parent
+        while around is not None and around.type == "parenthesized_expression":
+            around = around.parent
+        if around is not None and around.type == "call_expression" and js_bare(
+                around.child_by_field_name("function")) == node \
+                and around.child_by_field_name("arguments").type == "arguments":
+            self.later(self.called_here, own, around, scope, this)
         if gives := node.child_by_field_name("return_type"):
             self.later(self.gives, own, gives, inner, this)
             found.append((gives, inner, own, inner_owner, this))
@@ -792,6 +800,9 @@ class _Reader:
             if re.fullmatch(r"(?:window|globalThis|self)\.[\w$]+", name):
                 self.later(self.common, name.partition(".")[2], right, scope, this, number,
                            self.module.globals)
+            elif left.child_by_field_name("object").type == "identifier" and re.fullmatch(r"[\w$]+\.[\w$]+", name) \
+                    and not name.startswith(("module.", "exports.")):
+                self.later(self.put, name, right, scope, this, number)
             elif name == "module.exports":
                 self.later(self.common, "=", right, scope, this, number)
             elif name.startswith(("module.exports.", "exports.")):
@@ -806,6 +817,29 @@ class _Reader:
         """An export as Node.js used to write them, or a global name."""
         (self.module.exports if into is None else into)[name] = \
             self.expression(node, scope, this) if number is None else self.add("d", number)
+
+    def put(self, name: str, node, scope: _Scope, this: int, number: int | None) -> None:
+        """``root.App = ...`` where ``root`` is ``window``."""
+        owner, _, name = name.partition(".")
+        found = scope.find(owner)
+        if found and found[0] == "v" and self._is_window(self.named(found)):
+            self.common(name, node, scope, this, number, self.module.globals)
+
+    def _is_window(self, number: int, depth: int = 0) -> bool:
+        node = self.module.nodes[number]
+        if node[0] == "g":
+            return node[1] in ("window", "globalThis", "self")
+        if node[0] == "v" and depth < 5:
+            return any(self._is_window(n, depth + 1) for n in (
+                *self.module.variables[node[1]][1], *self.handed.get(node[1], ())))
+        return node[0] in ("?", "||") and depth < 5 and any(
+            self._is_window(n, depth + 1) for n in (node[1] if node[0] == "?" else node[1:]))
+
+    def called_here(self, unit: int, call, scope: _Scope, this: int) -> None:
+        """``(function (root) { ... })(window)``"""
+        given = [c for c in call.child_by_field_name("arguments").named_children if c.type != "comment"]
+        for variable, part in zip(self.module.units[unit]["params"], given):
+            self.handed.setdefault(variable, []).append(self.expression(part, scope, this))
 
     def prototype(self, name: str, scope: _Scope, number: int) -> None:
         owner, _, method = name.partition(".prototype.")
