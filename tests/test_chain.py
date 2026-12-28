@@ -734,6 +734,34 @@ class Django(unittest.TestCase):
             "/dogs/": {"api_dog", "api_kennel"}, "/dogs/<pk>/": {"api_dog", "api_kennel"},
             "/dogs/usual/": {"api_kennel"}, "/dogs/other/": {"api_log"}, "/logs/": {"api_log"}})
 
+    def test_fields_a_serializer_changes_or_leaves_out(self):
+        def used(below: str, meta: str = "fields = '__all__'") -> dict:
+            files = self.API | {"api/serializers.py": (
+                "from rest_framework import serializers\nfrom api.models import Dog, Kennel, Log\n"
+                "class Base(serializers.ModelSerializer):\n    seen = serializers.SerializerMethodField()\n"
+                "    home = serializers.CharField()\n"
+                "    def get_seen(self, dog): Log.objects.get()\n"
+                "    def validate_home(self, home): Kennel.objects.get()\n"
+                f"class DogSerializer(Base):\n    {below}\n"
+                f"    class Meta:\n        model = Dog\n        {meta}\n")}
+            data = chain.chains_of(files)
+            route = next(r for r in data["routes"] if r["method"] == "POST")
+            return {name: t["sure"] for name, t in chain.tables_of(data, route).items() if name != "api_dog"}
+
+        log, kennel = {"api_log": True}, {"api_kennel": True}
+        for expected, *given in (
+                (log | kennel, "pass"),
+                (kennel, "seen = None"),
+                (kennel, "seen = serializers.CharField()"),
+                (kennel, "pass", "fields = ['home']"),
+                (kennel, "pass", "exclude = ['seen']"),
+                (log, "home = serializers.CharField(read_only=True)"),
+                (log, "def to_internal_value(self, data): return data"),
+                (log | kennel, "def to_internal_value(self, data): return super().to_internal_value(data)"),
+                (log, "def run_validation(self): return {}")):
+            with self.subTest(given):
+                self.assertEqual(used(*given), expected)
+
     def test_hooks_run_only_when_the_method_asks_for_them(self):
         """An object's permissions are checked by ``get_object``, and rows
         are filtered by ``filter_queryset``: neither by the address."""

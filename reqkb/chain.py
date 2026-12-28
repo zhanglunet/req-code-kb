@@ -298,7 +298,7 @@ class _Reader:
     def fields(self, key: Key, step: Step) -> None:
         """What a serializer of Django REST framework does for its fields."""
         project, name = self.project, self.project.qualname(key).rpartition(".")[2]
-        if name not in ("to_representation", "run_validation") or len(key) < 3:
+        if name not in ("to_representation", "to_internal_value") or len(key) < 3:
             return
         owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
         value = Value("instance", *key[2][:2], made=key[2][2])
@@ -308,71 +308,80 @@ class _Reader:
                 if project.is_function(found) and found.path not in project.outside:
                     self._lead(step, found.runs, 0, way)
 
-        for owner in owners:
-            if name == "run_validation":
-                for method in project.class_of(owner).methods:
-                    if method.startswith("validate_") \
-                            and (way := self._validated(owners, method.removeprefix("validate_"))):
-                        lead(method, way)
+        fields, meta = self._declared(owners), self._meta(owners)
+        if name == "to_internal_value":
+            for method in dict.fromkeys(m for owner in owners for m in project.class_of(owner).methods):
+                if method.startswith("validate_") \
+                        and (way := self._validated(fields, meta, method.removeprefix("validate_"))):
+                    lead(method, way)
+            return
+        for field_, (call, path) in fields.items():
+            if not isinstance(call, ast.Call) or _says(call, "write_only") or self._left_out(meta, field_):
                 continue
-            for field_, given in project.class_of(owner).attributes.items():
-                for call, _ in given:
-                    if not isinstance(call, ast.Call):
-                        continue
-                    if tail(call.func) == "SerializerMethodField":
-                        named = call.args[0] if call.args else next(
-                            (k.value for k in call.keywords if k.arg == "method_name"), None)
-                        lead(named.value if isinstance(named, ast.Constant) else f"get_{field_}")
-                        continue
-                    # Another serializer: there may be no rows for it.
-                    for other in project.eval(call, owner[0]):
-                        if other.kind != "instance" or other.path not in project.files:
-                            continue
-                        for shows in project.attribute(other, "to_representation"):
-                            if project.is_function(shows):
-                                self._lead(step, shows.runs, 0, REFERENCE)
+            if tail(call.func) == "SerializerMethodField":
+                named = call.args[0] if call.args else next(
+                    (k.value for k in call.keywords if k.arg == "method_name"), None)
+                lead(named.value if isinstance(named, ast.Constant) else f"get_{field_}")
+                continue
+            # Another serializer: there may be no rows for it.
+            for other in project.eval(call, path):
+                if other.kind != "instance" or other.path not in project.files:
+                    continue
+                for shows in project.attribute(other, "to_representation"):
+                    if project.is_function(shows):
+                        self._lead(step, shows.runs, 0, REFERENCE)
 
-    def _validated(self, owners: list[Key], name: str) -> str | None:
+    def _declared(self, owners: list[Key]) -> dict[str, tuple[ast.expr, str]]:
+        """The names a serializer has, the nearest class first, and the
+        file of each. ``name = None`` takes away a field of a base."""
+        found: dict[str, tuple[ast.expr, str]] = {}
+        for owner in owners:
+            for name, given in self.project.class_of(owner).attributes.items():
+                if given[-1][0] is not None:
+                    found.setdefault(name, (given[-1][0], owner[0]))
+        return {name: (value, path) for name, (value, path) in found.items()
+                if not (isinstance(value, ast.Constant) and value.value is None)}
+
+    def _meta(self, owners: list[Key]) -> dict[str, tuple[ast.expr, str]]:
+        """What the ``Meta`` of a serializer says."""
+        for owner in owners:
+            if (at := self.project.class_of(owner).methods.get("Meta")) is not None:
+                return self._declared(self.project.bases((owner[0], at))[0])
+        return {}
+
+    def _left_out(self, meta: dict[str, tuple[ast.expr, str]], name: str) -> bool:
+        """Whether a serializer of a model does without a field."""
+        if "model" not in meta:
+            return False
+        names, whole = self._names(*meta["fields"]) if "fields" in meta else (set(), False)
+        return whole and name not in names or "exclude" in meta and name in self._names(*meta["exclude"])[0]
+
+    def _validated(self, fields: dict[str, tuple[ast.expr, str]], meta: dict[str, tuple[ast.expr, str]],
+                   name: str) -> str | None:
         """How a serializer runs ``validate_<name>``: for a field that may
         be written. None if there is no such field, or it is only read."""
         project = self.project
-
-        def true(node: ast.expr | None) -> bool:
-            return isinstance(node, ast.Constant) and node.value is True
-
-        for owner in owners:
-            if given := [value for value, _ in project.class_of(owner).attributes.get(name, ()) if value]:
-                field_ = given[-1]
-                if not isinstance(field_, ast.Call):
-                    return REFERENCE
-                only = tail(field_.func) in ("SerializerMethodField", "ReadOnlyField") or any(
-                    k.arg == "read_only" and true(k.value) for k in field_.keywords)
-                return None if only else CALL
-        meta: dict[str, tuple[ast.expr, str]] = {}
-        for owner in owners:
-            if (at := project.class_of(owner).methods.get("Meta")) is not None:
-                for path, index in project.bases((owner[0], at))[0]:
-                    for key, given in project.class_of((path, index)).attributes.items():
-                        if given[-1][0] is not None:
-                            meta.setdefault(key, (given[-1][0], path))
-                break
+        if self._left_out(meta, name):
+            return None
+        if name in fields:
+            field_ = fields[name][0]
+            if not isinstance(field_, ast.Call):
+                return REFERENCE
+            only = tail(field_.func) in ("SerializerMethodField", "ReadOnlyField") or _says(field_, "read_only")
+            return None if only else CALL
         if "model" not in meta:
             return None  # only the fields written out
-        names, whole = self._names(*meta["fields"]) if "fields" in meta else (set(), False)
-        if whole and name not in names:
-            return None
-        left_out, _ = self._names(*meta["exclude"]) if "exclude" in meta else (set(), True)
-        only, _ = self._names(*meta["read_only_fields"]) if "read_only_fields" in meta else (set(), True)
-        if name in left_out | only:
+        if "read_only_fields" in meta and name in self._names(*meta["read_only_fields"])[0]:
             return None
         if "extra_kwargs" in meta:
             extra, _ = project.alias(*meta["extra_kwargs"])
             for key, options in zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ():
                 if isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict) \
-                        and any(isinstance(k, ast.Constant) and k.value == "read_only" and true(v)
+                        and any(isinstance(k, ast.Constant) and k.value == "read_only"
+                                and isinstance(v, ast.Constant) and v.value is True
                                 for k, v in zip(options.keys, options.values)):
                     return None
-        if name in names or any(name in project.class_of(base).attributes
+        if "fields" in meta and name in self._names(*meta["fields"])[0] or any(name in project.class_of(base).attributes
                                 for model in project.eval(*meta["model"]) if project.is_class(model)
                                 for base in project.bases(model.key)[0]):
             return CALL
@@ -822,6 +831,11 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
         "unclear": [list(place) for place in unclear],
         "unread": sorted(project.unread),
     }
+
+
+def _says(call: ast.Call, name: str) -> bool:
+    """Whether a call is given ``name=True``."""
+    return any(k.arg == name and isinstance(k.value, ast.Constant) and k.value.value is True for k in call.keywords)
 
 
 def _hooked(project: Project, route: Route, steps: dict[Key, Step]) -> None:
