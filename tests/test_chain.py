@@ -238,6 +238,16 @@ class Flask(unittest.TestCase):
             "GET /api/v1/tags/all": read, "POST /api/v1/tags/all": write,
             "DELETE /api/v1/people/<int:id>": {}, "GET /api/v1/mine/": {}})
 
+    def test_an_api_by_another_name_and_a_namespace_in_its_own_file(self):
+        urls = found({
+            "app.py": ("from flask import Flask, Blueprint\nfrom flask_restx import Api as RestApi\n"
+                       "app = Flask(__name__)\nbp = Blueprint('b', __name__, url_prefix='/api')\n"
+                       "api = RestApi(bp, prefix='/v1')\napp.register_blueprint(bp)\n"),
+            "spaces.py": "from app import api\nitems = api.namespace('items')\n",
+            "views.py": ("from flask_restx import Resource\nfrom spaces import items\n"
+                         "@items.route('/all')\nclass All(Resource):\n    def get(self): return 1\n")})
+        self.assertEqual(urls, {"GET /api/v1/items/all": {}})
+
     def test_resources_added_to_an_api(self):
         code = ("from flask import Flask\nfrom flask_restful import Api, Resource\n"
                 "app = Flask(__name__)\nclass Post(Resource):\n"
