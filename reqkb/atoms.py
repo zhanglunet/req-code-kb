@@ -55,7 +55,7 @@ from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 12
+FORMAT_VERSION = 14
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace

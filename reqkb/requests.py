@@ -11,7 +11,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable
 
-from .entries import HTTP
+from .entries import HTTP, PAGE
 from .interfaces import DYNAMIC
 from .routes import ANY
 from .sqltables import HOLE
@@ -24,6 +24,7 @@ NO_ADDRESS = "地址要运行时才知道"
 OTHER_SITE = "请求的是别的网站"
 NO_ENDPOINT = "没有找到对应的后端接口"
 NO_METHOD = "有这个路径的接口，但方法对不上"
+NO_METHOD_KNOWN = "方法不确定"
 A_FILE = "像是静态文件"
 TOO_MANY = "路径里有一段要运行时才知道，定不下是哪个接口"
 NO_SERVER = "这个仓库里没有找到后端接口"
@@ -82,6 +83,12 @@ class Endpoints:
                 guessed += 1
         return (False, guessed, other) if len(asked) == len(parts) else None
 
+    def has(self, url: str) -> bool:
+        """Whether some endpoint is meant, not only one that takes anything."""
+        asked = url.strip("/").split("/")
+        return any(parts and parts[0][1] is None and parts[0][0] != "**" and (fit := self._fits(parts, asked))
+                   and (not fit[0] or len(parts) > 2) for _, _, parts in self.routes)
+
     def find(self, methods: list[str], url: str) -> tuple[list[int], str]:
         """The endpoints a request may reach, or none and the reason."""
         path, host = place(url)
@@ -117,7 +124,8 @@ class Endpoints:
         return [], NO_METHOD if wrong else TOO_MANY
 
 
-def connect(data: dict, sent: dict[int, list], lines: Callable[[str], list[str]]) -> None:
+def connect(data: dict, sent: dict[int, list], asked: dict[str, set[str]],
+            lines: Callable[[str], list[str]]) -> None:
     """Leads the requests of steps to steps standing for the endpoints."""
     from .chain import CANDIDATES, REQUEST  # needs this module
 
@@ -138,7 +146,7 @@ def connect(data: dict, sent: dict[int, list], lines: Callable[[str], list[str]]
                 "tables": [], "sql": [], "unknown": []})
         return made[index]
 
-    matched, unmatched = 0, []
+    matched, unmatched, unseen = 0, [], _unseen(data, asked, endpoints, lines)
     for at, requests in sorted(sent.items()):
         step = data["steps"][at]
         for request in requests:
@@ -152,7 +160,7 @@ def connect(data: dict, sent: dict[int, list], lines: Callable[[str], list[str]]
             if found:
                 matched += 1
                 # Methods of one path that all fit are as good as one.
-                way = REQUEST if len(found) == 1 else CANDIDATES
+                way = REQUEST if len(found) == 1 and HOLE not in "".join(request["methods"]) else CANDIDATES
                 for index in found:
                     to = step_of(index)
                     if all(call["to"] != to for call in step["calls"]):
@@ -161,13 +169,51 @@ def connect(data: dict, sent: dict[int, list], lines: Callable[[str], list[str]]
                 continue
             shown = min(zip(why, request["urls"]), key=lambda one: (one[0] != TOO_MANY, _ORDER.index(one[0])))
             entry = {"line": request["line"], "method": "、".join(
-                m.replace(HOLE, DYNAMIC) for m in request["methods"]),
+                NO_METHOD_KNOWN if HOLE in m else m for m in request["methods"]),
                 "url": re.sub("(?<!:)//+", "/", shown[1]).replace(HOLE, DYNAMIC) or DYNAMIC, "why": shown[0]}
             step.setdefault("unmatched", []).append(entry)
             unmatched.append({"path": step["path"]} | entry)
         step["calls"].sort(key=lambda call: call["line"])
     data["requests"] = {"matched": matched, "unmatched": sorted(
-        unmatched, key=lambda r: (_ORDER.index(r["why"]), r["path"], r["line"]))}
+        unmatched, key=lambda r: (_ORDER.index(r["why"]), r["path"], r["line"])), "unseen": unseen}
+
+
+def _unseen(data: dict, asked: dict[str, set[str]], endpoints: Endpoints,
+            lines: Callable[[str], list[str]]) -> list[dict]:
+    """Addresses of endpoints written in files that pages load, where no
+    request was found that uses them: a way to send one not known here."""
+    waiting = [at for route in data["routes"] if route["kind"] == PAGE
+               for at in (route["handler"], *(a["to"] for a in route["around"])) if at is not None]
+    seen = set(waiting)
+    for at in waiting:
+        new = [call["to"] for call in data["steps"][at]["calls"] if call["to"] not in seen]
+        seen.update(new)
+        waiting += new
+    known = {path: {place(url)[0] for url in urls} for path, urls in asked.items()}
+    everywhere = {url for urls in known.values() for url in urls}
+    servers = {route["path"] for route in data["routes"] if route["kind"] == HTTP}
+    pages = {route["url"] for route in data["routes"] if route["kind"] == PAGE}
+    found = []
+    for path in sorted({data["steps"][at]["path"] for at in seen} - servers):
+        for number, line in enumerate(lines(path), 1):
+            if line.lstrip().startswith(("//", "*", "/*")) or len(line) > 2000:  # a comment; made by a tool
+                continue
+            for m in _WRITTEN_RE.finditer(line):
+                text, before = m[1], line[:m.start()]
+                known_here = everywhere if re.search(r"[\w$\"']\s*[:=]\s*$", before) else known.get(path, ())
+                if text in pages or _LINK_RE.search(before) or any(url.startswith(text) for url in known_here):
+                    continue
+                if before.rstrip().endswith("+") and _WRITTEN_RE.search(before + '"'):
+                    continue  # "/notes/" + id + "/archive": the end of one
+                url = text + HOLE if text.endswith("/") or line[m.end():m.end() + 2] == "${" else text
+                if endpoints.has(url):
+                    found.append({"path": path, "line": number, "url": url.replace(HOLE, DYNAMIC)})
+    return found
+
+
+# An address written out, up to what is put in; and where one is only linked to.
+_WRITTEN_RE = re.compile(r"""["'`](/[\w~.%-]+(?:/[\w~.%-]*)*)(?=["'`?#]|\$\{)""")
+_LINK_RE = re.compile(r"\b(?:href|to|src|action)\s*[=:]\s*\{?$|\b(?:navigate|push|redirect|import|require|from)\s*\(?\s*$")
 
 
 _ORDER = [NO_METHOD, NO_ENDPOINT, TOO_MANY, NO_SERVER, NO_ADDRESS, A_FILE, OTHER_SITE]

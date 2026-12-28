@@ -105,7 +105,7 @@ reqkb chain --language typescript --language javascript
 | --- | --- |
 | 接口 | Hono、Express、Koa、Fastify、itty-router、NestJS，Next.js 的 `route.ts` 和 `pages/api` |
 | 自己判断路径 | 不用框架，在 `fetch` 或 `createServer` 里比较路径和方法。认 `===`、`startsWith`、正则表达式、`switch`、拆成几段再比，以及写成列表的路由 |
-| 定时任务 | Cloudflare Workers 的 `scheduled`，NestJS 的 `@Cron`，node-cron、node-schedule、cron、croner |
+| 定时任务 | Cloudflare Workers 的 `scheduled`，NestJS 的 `@Cron`，node-cron、node-schedule、cron、croner，`setInterval` |
 | 消息和后台任务 | Cloudflare Workers 的 `queue` 和 `email`，NestJS 的 `@MessagePattern`、`@EventPattern`，BullMQ |
 | 命令 | `package.json` 的脚本运行的文件，只列会用到表的 |
 
@@ -122,6 +122,11 @@ if (m && request.method === "PUT") return save(m[1]);     // PUT /api/notes/{par
 
 - 路径里会变的一段写成 `{param}`，后面还能接任意多段的写成 `{path:*}`。
 - 条件可以隔着函数：先由一个函数给路径分类，再按分类交给不同函数，也能对上。
+  逐个交给子函数、有结果就返回的写法也认，例如 `const done = await notes(request); if (done) return done;`。
+- 正则表达式里可有可无的一段会分开列。`/^\/notes(?:\/(\d+))?$/` 列成 `/notes` 和 `/notes/{param}`，后面按取出的值再判断时，也归到对应的那条。
+  取出的值作为参数交给别的函数再判断，也能对上。
+- 服务启动时只执行一次的代码，例如建表和写初始数据，不算进接口。交给 `createServer` 等以后才运行的函数，它外面的代码就属于这一类。
+- `setInterval` 反复执行、又没有别的起点会走到的代码，如果读写了表，就列成定时任务。
 - 有的条件说到了路径，但看不懂。它里面有回应请求的代码时，会列出位置，不猜路径。
 
 ## 前端
@@ -142,12 +147,14 @@ reqkb chain users                    # 一张表：哪些接口和页面会用�
 | --- | --- |
 | 页面 | React Router 的 `<Route>` 和路由表，Vue Router 的路由表，Next.js 的 `app` 和 `pages` 目录，带 `<script src>` 的 HTML 文件，以及调用 `createRoot` 或 `createApp` 的启动文件 |
 | 组件 | React 和 Vue（`.vue` 文件），包括 `lazy` 和 `import()` 按需加载的 |
-| 操作 | `onClick`、`@click`、`addEventListener` 等，写成“点击“保存”时” |
-| 请求 | `fetch`、axios、ky、ofetch、jQuery、Angular 的 `HttpClient`，以及项目自己包了一层或几层的函数 |
+| 操作 | `onClick`、`@click`、`addEventListener`、`button.onclick = …` 等，写成“点击“保存”时” |
+| 请求 | `fetch`、axios、ky、ofetch、jQuery、Angular 的 `HttpClient`，以及项目自己包了一层或几层的函数。几个脚本通过 `window.名字` 共用的也认，包括 `(function (root) { root.App = … })(window)` |
 
 - 请求按方法和路径对应接口，路径里的参数按位置比：`/users/${id}` 对应 `/users/{id}`。
 - 请求标在写出地址的那一行。例如 `api.get("/users")`，标在调用它的地方，不标在 `api.get` 里面。
+- 方法看不出来时写“方法不确定”，这个路径的接口都标成“可能”，不当作 `GET`。用 `Object.assign` 合并的选项能看出方法。
 - 有一段路径要运行时才知道，又可能是几个接口时，标“可能是这几个里的一个”，最多列 8 个。
+- 页面用到的文件里写了接口地址，却没有连到任何请求时，会列出文件和行号。可能是漏了请求，也可能只是图片地址或说明文字。
 - 对不上的请求单独列出来，写明位置和原因，不猜。命令行最多列 20 处，网页和 `--json` 里有全部：
 
 | 原因 | 意思 |
@@ -220,6 +227,10 @@ TypeScript 和 JavaScript：
 - 传入的参数会不会让某一段不执行。例如 `parse(req, {skipAuth: true})` 仍会列出登录检查要读的表。
 - 只在运行时才知道的函数，例如 `handlers[name]` 里的 `name`。能看出有哪几个时，每个都列出。
 - 类型写成 `any`、又看不出是什么的对象。项目里有同名方法时会标为“查不到去向”。
+- 启动时或后台执行一次的代码读写的表，例如只在启动时写入的表。反复执行的见上面的 `setInterval`，用 `setTimeout` 一次次重新安排的不算。
+- 自己判断路径时用 `includes` 判断，例如 `const isPlan = path.includes("/plan")`。正则表达式里可选的段再靠它区分时，会列出不存在的接口。
+- 从路径里取出的值先是空、后面再补上时，没有值就提前返回的代码，后面读写的表仍会算给所有接口。
+- 几个判断写在同一行时，例如 `if (id) { if (req.method !== "PUT") return null; … }`，方法可能显示成 `ANY`，也可能漏掉这个接口。
 - 按域名分开的接口。同一个路径在两个域名下做不同的事时，会列成两条，不写域名。
 - 单独 `.sql` 文件里的查询，以及 Sequelize、Objection 等其他库。
 
@@ -228,6 +239,7 @@ TypeScript 和 JavaScript：
 - Svelte、Angular 的模板和路由、Nuxt、TanStack Router、React Router 的文件路由，以及模板引擎生成的页面。
 - 链接、图片、`location.href` 和表单 `action` 打开的地址，WebSocket，以及用生成的客户端代码或 tRPC 发的请求。
 - 一个变量可能是 8 种以上的组件或函数时不展开，例如很长的插件列表。
+- 分几次往同一个全局对象上加的内容，例如先写 `window.App = {}`，再写 `window.App.api = …`。
 - 存在变量里、后来才改的地址，例如 `ref("")`，当作运行时才知道。
 - 页面里的条件：只有管理员看得到的按钮，也会列在这个页面下。
 
@@ -287,14 +299,18 @@ TypeScript 和 JavaScript：
 | [documenso](https://github.com/documenso/documenso) | Hono 和 Next.js，Prisma 和 Kysely | 110 | 63 | 约 36 秒 |
 | [node-express-realworld-example-app](https://github.com/gothinkster/node-express-realworld-example-app) | Express，Prisma | 20 | 19 | 不到 1 秒 |
 | [nestjs-realworld-example-app](https://github.com/lujakob/nestjs-realworld-example-app) | NestJS，TypeORM | 21 | 20 | 不到 1 秒 |
-| [DoulorCloud](https://github.com/Doulor/DoulorCloud) | 路由列表，D1 | 671 | 642 | 约 47 秒 |
-| [calends](https://github.com/imetn/calends) | 自己判断路径，D1 | 144 | 144 | 约 48 秒 |
+| [DoulorCloud](https://github.com/Doulor/DoulorCloud) | 路由列表，D1 | 672 | 642 | 约 47 秒 |
+| [calends](https://github.com/imetn/calends) | 自己判断路径，D1 | 155 | 155 | 约 33 秒 |
 | [OpenArtifacts](https://github.com/Brevilabs/OpenArtifacts) | 自己判断路径，D1 | 73 | 60 | 约 6 秒 |
-| [ovid](https://github.com/GabrielDrapor/ovid) | 自己判断路径和 Hono，D1 | 47 | 41 | 约 6 秒 |
+| [ovid](https://github.com/GabrielDrapor/ovid) | 自己判断路径和 Hono，D1 | 56 | 49 | 约 6 秒 |
 | [sharemylogin](https://github.com/elandio-com/sharemylogin) | 自己判断路径，D1 | 12 | 7 | 不到 1 秒 |
 
 同样由 Claude 读源码核对，没有实际运行，也没有别人复核：
 
+- calends、ovid 和 DoulorCloud 的数字是 2026-12-28 改进“自己判断路径”以后的，其余是 2026-12-26 的。
+  改进前后逐条比较了 7 个项目的接口和表。多出来的接口来自正则表达式里可选的段和取出的值，例如 ovid 的 `/api/book/{param}/chapters`。
+  calends 有 6 条不存在的接口去掉了，例如 `POST /api/people/{param}`，它其实只在路径末尾有 `/merge` 时才接受 `POST`。
+  calends 需要登录的写接口原来漏了检查登录要读的表，现在列出。没有再随机抽查。
 - 用文字搜索另数了两个项目的声明：umami 的 `src/app` 里导出了 214 个处理函数，cloudflare_temp_email 有 142 处，都收录了。
 - 随机抽了 24 个接口，对照源码看路径、函数和表。抽查时发现 calends 有 5 个以上的接口方法写错，
   OpenArtifacts 有 12 条其实不是接口，都已修正。修正后还有 1 个多列了表：umami 的 `/api/2fa/verify`
@@ -304,15 +320,15 @@ TypeScript 和 JavaScript：
 
 ### 前端的页面和请求
 
-2026-12-26 在前后端都公开、放在同一个仓库里的项目上运行：
+2026-12-26 在前后端都公开、放在同一个仓库里的项目上运行，其中 DoulorCloud、calends 和 ovid 是 2026-12-28 重新运行的：
 
 | 项目 | 前端写法 | 页面 | 对上接口的请求 | 没对上的 | 页面能走到的接口 |
 | --- | --- | --- | --- | --- | --- |
 | cloudflare_temp_email | Vue 和 React，axios | 8 | 247 | 3 | 143 个里的 133 |
 | umami | Next.js，自己包的 `useApi()` | 64 | 166 | 13 | 217 个里的 172 |
-| DoulorCloud | React Router，自己包的 `request()` | 49 | 557 | 6 | 670 个里的 535 |
-| calends | React，自己包的 `api()` | 3 | 114 | 5 | 141 个里的 90 |
-| ovid | React，`fetch` | 1 | 40 | 1 | 47 个里的 27 |
+| DoulorCloud | React Router，自己包的 `request()` | 49 | 560 | 8 | 672 个里的 538 |
+| calends | React，自己包的 `api()` | 3 | 114 | 5 | 155 个里的 94 |
+| ovid | React，`fetch` | 1 | 42 | 1 | 56 个里的 29 |
 | sharemylogin | React Router，`fetch` | 3 | 7 | 0 | 7 个里的 5 |
 
 同样由 Claude 读源码核对，没有别人复核：

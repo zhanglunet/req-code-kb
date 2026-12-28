@@ -23,6 +23,24 @@ if HAS_PARSERS:
     from reqkb.tsroutes import Asked, joined, url_of
 
 
+# A Node.js server around a worker: what start does happens once.
+SERVER = """import { createServer } from "node:http";
+import worker from "./w";
+function makeHandler(d: { env: any }) {
+  return async (req: any, res: any) => {
+    const r = await worker.fetch(new Request("http://x" + req.url), d.env);
+    res.end(await r.text());
+  };
+}
+export async function start(db: any) {
+  await db.prepare("INSERT INTO boot_log (id) VALUES (1)").run();
+  const handler = makeHandler({ env: { DB: db } });
+  createServer((q, s) => void handler(q, s)).listen(80);
+}
+start({});
+"""
+
+
 @unittest.skipUnless(HAS_PARSERS, "install requirements-treesitter.txt")
 class Paths(unittest.TestCase):
     def test_regular_expressions(self):
@@ -32,6 +50,11 @@ class Paths(unittest.TestCase):
                 (r"/^\/(?:[a-f0-9]{8})$/", "/{param}")):
             with self.subTest(regex):
                 self.assertEqual(url_of(regex), [Asked(url=expected)])
+        for regex, expected in (
+                (r"/^\/a(?:\/(\d+)(?:\/(x|y))?)?$/", ["/a/{param}/{param}", "/a/{param}", "/a"]),
+                (r"/^\/a\/(\w+)(\/.*)?$/", ["/a/{param}", "/a/{param}/{path:*}"])):
+            with self.subTest(regex):
+                self.assertEqual(url_of(regex), [Asked(url=url) for url in expected])
         self.assertEqual(url_of(r"/^\/a\/b/"), [Asked(prefix="/a/b")])
         self.assertIsNone(url_of(r"/a|b/"))
 
@@ -212,6 +235,195 @@ class Chains(unittest.TestCase):
         self.assertEqual({k: v for k, v in found.items() if k != "ANY /old/{path:*}"}, {
             "ANY /old": {"old": "w"}, "GET /api/docs": {"docs": "r"}, "PUT /api/docs/{param}": {"docs": "w"},
             "ANY /api/tags": {"tags": "r"}})
+
+    def test_functions_that_answer_or_leave_it_to_others(self):
+        """``const a = await notes(...); if (a) return a;`` hands an answer on."""
+        found = self.chains({
+            "package.json": '{"name": "x"}',
+            "server.ts": SERVER,
+            "w.ts":
+                "import { notes, logReader, type Deps } from './parts';\n"
+                "const q = (env: any, sql: string) => env.DB.prepare(sql).all();\n"
+                "async function route(req: Request, env: any, deps: Deps): Promise<Response> {\n"
+                "  const url = new URL(req.url);\n"
+                "  const a = await notes(req, url, env, deps); if (a) return a;\n"
+                "  const b = await users(req, env);\n  if (b !== null) return b;\n"
+                "  if (await plain({}, url.pathname, env)) return new Response('');\n"
+                "  if (url.pathname === '/api/logs' && req.method === 'GET') {\n"
+                "    return Response.json(deps.logs ? await deps.logs(5) : []);\n  }\n"
+                "  if (url.pathname.startsWith('/api/more/')) { const d = await more(url.pathname, env); if (d) return d; }\n"
+                "  return Response.json({}, { status: 404 });\n}\n"
+                "async function users(req: Request, env: any) {\n"
+                "  if (new URL(req.url).pathname !== '/api/users' || req.method !== 'GET') return null;\n"
+                "  return json(await q(env, 'SELECT * FROM users'));\n}\n"
+                "async function plain(res: any, path: string, env: any) {\n"
+                "  if (path === '/plain') { res.end(await q(env, 'SELECT * FROM plain')); return true; }\n"
+                "  return false;\n}\n"
+                "async function more(path: string, env: any) {\n  const rest = path.slice('/api/more'.length);\n"
+                "  const x = await deeper(rest, env); if (x) return x;\n"
+                "  if (rest === '/one') return json(await q(env, 'SELECT * FROM one'));\n  return null;\n}\n"
+                "async function deeper(rest: string, env: any): Promise<Response | null> {\n"
+                "  if (rest === '/deep/a') return json(await q(env, 'SELECT * FROM deep'));\n  return null;\n}\n"
+                "const json = (x: any) => new Response(JSON.stringify(x));\n"
+                "const make = (env: any): Deps => ({ logs: logReader(env.DB) });\n"
+                "const worker = { async fetch(req: Request, env: any): Promise<Response> {\n"
+                "  return route(req, env, make(env));\n} };\nexport default worker;\n",
+            "parts.ts":
+                "export type Deps = { logs?: (n: number) => Promise<unknown> };\n"
+                "export function logReader(db: any): (n: number) => Promise<unknown> {\n"
+                "  return async (n) => db.prepare('SELECT id FROM logs LIMIT ?').bind(n).all();\n}\n"
+                "export async function notes(req: Request, url: URL, env: any, deps: Deps): Promise<Response | null> {\n"
+                "  if (url.pathname === '/api/notes' && req.method === 'GET') {\n"
+                "    return Response.json(await env.DB.prepare('SELECT * FROM notes').all());\n  }\n"
+                "  return null;\n}\n"})
+        # The start of the server, that writes boot_log, is part of none.
+        self.assertEqual(found, {
+            "GET /api/notes": {"notes": "r"}, "GET /api/users": {"users": "r"}, "ANY /plain": {"plain": "r"},
+            "GET /api/logs": {"logs": "r"}, "ANY /api/more/one": {"one": "r"}, "ANY /api/more/deep/a": {"deep": "r"}})
+
+    def test_what_is_ahead_of_a_function_handed_over(self):
+        found = self.chains({"w.ts":
+            "const q = (env: any, sql: string) => env.DB.prepare(sql).all();\n"
+            "async function guard(env: any, run: any) {\n  await q(env, 'SELECT * FROM locks');\n"
+            "  return await scope(() => run(1));\n}\n"
+            "function scope(f: any) { return f(); }\n"
+            "async function job(env: any) {\n  await q(env, 'DELETE FROM old');\n"
+            "  return guard(env, () => q(env, 'SELECT 1 FROM job'));\n}\n"
+            "export default { async fetch(req: Request, env: any) {\n"
+            "  const path = new URL(req.url).pathname;\n"
+            "  if (path === '/job') return job(env);\n"
+            "  await q(env, 'SELECT * FROM sessions');\n"
+            "  return guard(env, async () => {\n"
+            "    if (path === '/g') return Response.json(await q(env, 'SELECT * FROM g'));\n"
+            "    return new Response('', { status: 404 });\n  });\n} };\n"})
+        self.assertEqual(found["ANY /g"], {"g": "r", "sessions": "r", "locks": "r"})
+
+    def test_a_wrapper_that_calls_itself(self):
+        found = self.chains({"w.ts":
+            "function retry(run: any): any {\n  try {\n    return run();\n  } catch {\n"
+            "    return retry(() => run());\n  }\n}\n"
+            "function again(run: any): any {\n  return again(() => run);\n}\n"
+            "export default { async fetch(req: Request, env: any) {\n"
+            "  const path = new URL(req.url).pathname;\n"
+            "  await env.DB.prepare('SELECT * FROM sessions').all();\n"
+            "  again(async () => { if (path === '/b') return new Response('b'); });\n"
+            "  return retry(async () => {\n"
+            "    if (path === '/a') return Response.json(await env.DB.prepare('SELECT * FROM a').all());\n"
+            "    return new Response('', { status: 404 });\n  });\n} };\n"})
+        self.assertEqual(found["ANY /a"], {"a": "r", "sessions": "r"})
+
+    def test_parts_an_expression_takes_out(self):
+        found = self.chains({"w.ts":
+            "export default { async fetch(req: Request, env: any) {\n"
+            "  const q = (sql: string) => env.DB.prepare(sql).all();\n"
+            "  const path = new URL(req.url).pathname;\n"
+            "  const m = path.match(/^\\/spaces(?:\\/([^/]+)(?:\\/(open|people))?)?$/);\n"
+            "  if (m) {\n    const id = m[1];\n    const sub = m![2];\n"
+            "    if (!id && req.method === 'GET') return Response.json(await q('SELECT * FROM spaces'));\n"
+            "    if (id && !sub && req.method === 'DELETE') return Response.json(await q('DELETE FROM spaces'));\n"
+            "    if (sub === 'people') {\n"
+            "      if (req.method === 'GET') return Response.json(await q('SELECT * FROM people'));\n    }\n"
+            "    return new Response('', { status: 405 });\n  }\n"
+            "  const book = path.match(/^\\/api(?:\\/v2)?\\/book\\/([^/]+)\\/(.+)$/);\n"
+            "  if (book) {\n    const what = book[2];\n"
+            "    if (what === 'list' || what.startsWith('one/')) {\n"
+            "      if (!(await q('SELECT * FROM users'))) return new Response('', { status: 404 });\n    }\n"
+            "    if (what === 'list') return Response.json(await q('SELECT * FROM parts'));\n"
+            "    if (what.startsWith('one/')) {\n\n\n"
+            "      return Response.json(await q('SELECT * FROM part'));\n    }\n  }\n"
+            "  return new Response('', { status: 404 });\n} };\n"})
+        books = {f"ANY /api{v}/book/{{param}}/{end}": {table: "r", "users": "r"} for v in ("", "/v2")
+                 for end, table in (("list", "parts"), ("one/{path:*}", "part"))}
+        self.assertEqual({k: v for k, v in found.items() if k in books}, books)
+        self.assertEqual({k: v for k, v in found.items() if "spaces" in k and not k.startswith("ANY")}, {
+            "GET /spaces": {"spaces": "r"}, "DELETE /spaces/{param}": {"spaces": "w"},
+            "GET /spaces/{param}/people": {"people": "r"}})
+
+    def test_a_part_handed_to_another_function(self):
+        found = self.chains({"w.ts": """async function inner(req: Request, s: any, path: string, noteId: string | null) {
+  const tree = path.match(/^\\/api\\/folders\\/([\\w-]+)\\/tree$/);
+  if (!tree && !noteId) return null;
+  if (noteId) {
+    if (req.method !== "PUT") return null;
+    await s.move();
+    return Response.json({ ok: true });
+  }
+  if (req.method !== "GET") return null;
+  return Response.json(await s.list());
+}
+async function outer(req: Request, s: any): Promise<Response | null> {
+  const path = new URL(req.url).pathname;
+  const isFolders = path === "/api/folders" || path.startsWith("/api/folders/");
+  const noteFolder = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/folder$/);
+  if (!isFolders && !noteFolder) return null;
+  const r = await inner(req, s, path, noteFolder?.[1] ?? null);
+  if (r) return r;
+  if (path === "/api/folders" && req.method === "GET") return Response.json(await s.list());
+  return null;
+}
+export default { async fetch(req: Request, env: any) {
+  const s = {
+    move: () => env.DB.prepare("UPDATE folders SET n = 1").run(),
+    list: () => env.DB.prepare("SELECT * FROM notes").all(),
+  };
+  const a = await outer(req, s);
+  if (a) return a;
+  return new Response("", { status: 404 });
+} };
+"""})
+        self.assertEqual(found, {"GET /api/folders": {"notes": "r"}, "GET /api/folders/{param}/tree": {"notes": "r"},
+                                 "PUT /api/notes/{param}/folder": {"folders": "w"}})
+
+    def test_a_group_with_words_and_what_only_some_paths_reach(self):
+        found = self.chains({"w.ts": """async function seen(req: Request, env: any, path: string, viewer: any) {
+  const id = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/plan/)?.[1] ?? null;
+  if (!id) return viewer;
+  await env.DB.prepare("SELECT * FROM plans").all();
+  return viewer;
+}
+export default { async fetch(req: Request, env: any) {
+  const path = new URL(req.url).pathname;
+  await seen(req, env, path, {});
+  if (path === "/api/notes") return Response.json(await env.DB.prepare("SELECT * FROM notes").all());
+  const m = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/tags(\\/history)?$/);
+  if (m && !m[2] && req.method === "PUT") return Response.json(await env.DB.prepare("DELETE FROM tags").run());
+  if (m && m[2] && req.method === "GET") return Response.json(await env.DB.prepare("SELECT * FROM log").all());
+  const kind = path.match(/^\\/api\\/kinds\\/(\\w+)$/);
+  if (kind) {
+    if (kind[1] === "big") await env.DB.prepare("SELECT * FROM big").all();
+    return Response.json(await env.DB.prepare("SELECT * FROM kinds").all());
+  }
+  if (m && m[2] === "/history" && req.method === "POST") return Response.json(await env.DB.prepare("DELETE FROM log").run());
+  const plan = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/plan$/);
+  if (plan) return Response.json(await env.DB.prepare("SELECT * FROM notes").all());
+  return new Response("", { status: 404 });
+} };
+"""})
+        self.assertEqual(found, {
+            "ANY /api/kinds/{param}": {"kinds": "r", "big": "r"},  # nothing else would show that table
+            "ANY /api/notes": {"notes": "r"}, "PUT /api/notes/{param}/tags": {"tags": "w"},
+            "GET /api/notes/{param}/tags/history": {"log": "r"}, "POST /api/notes/{param}/tags/history": {"log": "w"},
+            "ANY /api/notes/{param}/plan": {"notes": "r", "plans": "r"}})
+
+    def test_what_runs_again_and_again(self):
+        found = self.chains({"server.ts": """import { createServer } from "node:http";
+function startSync(db: any) {
+  setInterval(async () => { await db.prepare("UPDATE sync_state SET at = ?").bind(1).run(); }, 60000);
+  setInterval(() => console.log("up"), 1000);
+}
+export function start(db: any) {
+  startSync(db);
+  createServer(async (req, res) => {
+    const path = req.url;
+    if (path === "/live") {
+      setInterval(async () => { await db.prepare("SELECT * FROM events").all(); }, 5000);
+      res.end("");
+    }
+  }).listen(80);
+}
+"""})
+        self.assertEqual(found, {"ANY /live": {"events": "r"}, "定时 startSync.（匿名函数）": {"sync_state": "w"}})
+        self.assertEqual([r["trigger"] for r in self.data["routes"] if r["kind"] == "schedule"], ["每 1 分钟"])
 
     def test_a_list_of_routes(self):
         found = self.chains({"w.ts":

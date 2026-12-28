@@ -80,9 +80,10 @@ class Pages:
                         self._mark(path, value, EVENT, _event(name, said))
             elif node[0] == "c" and len(node[2]) > 1 and nodes[node[1]][0] == "." \
                     and nodes[node[1]][2] in ("addEventListener", "on") \
-                    and nodes[node[2][0]][0] == "s" and nodes[node[2][0]][1] in _LISTENED:
+                    and nodes[node[2][0]][0] == "s" and (
+                        (name := nodes[node[2][0]][1]) in _LISTENED or nodes[node[2][1]][0] == "d"):
                 self._mark(path, node[2][-1] if nodes[node[2][-1]][0] in ("f", "d", "v", ".") else node[2][1],
-                           EVENT, _event(nodes[node[2][0]][1]))
+                           *((EVENT, _event(name)) if name in _LISTENED else (CALL, "")))
             elif node[0] == "o":
                 for name in _OPTIONS & node[1].keys():
                     self.mentions[path, node[1][name]] = CALL, ""
