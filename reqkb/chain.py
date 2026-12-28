@@ -15,7 +15,7 @@ import os
 import re
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 from .atoms import Snapshot, SnapshotError
@@ -56,6 +56,9 @@ _WRITING = {"create", "acreate", "bulk_create", "abulk_create", "get_or_create",
             "aupdate", "delete", "adelete", "insert"}
 _JOINING = {"add", "aadd", "remove", "aremove", "set", "aset", "clear", "aclear"}
 _SAVING = {"save", "asave", "delete", "adelete"}
+# How SQLAlchemy loads the other side of a relation: in the same query, or in
+# one of its own that is only sent when there are rows to load it for.
+_LOADING = {"joinedload": READ, "selectinload": MENTION, "subqueryload": MENTION}
 _SESSION_WRITES = {"add", "add_all", "delete", "merge", "bulk_save_objects",
                    "bulk_insert_mappings", "bulk_update_mappings"}
 _SESSION_READS = {"get", "query", "get_one", "refresh", "get_or_404", "first_or_404"}
@@ -229,6 +232,10 @@ class _Reader:
     def read(self, key: Key) -> Step:
         """What a definition does itself: functions inside it speak for
         themselves, and so do the methods of a class."""
+        with self.project.running_for(key[2] if len(key) > 2 else ()):
+            return self._read(key)
+
+    def _read(self, key: Key) -> Step:
         project, path, node = self.project, key[0], self.project.node(key)
         file, step = self.project.files[path], Step()
         self.seen: dict[tuple[str, str], Access] = {}
@@ -328,12 +335,12 @@ class _Reader:
         """The functions of the project that calling a value runs."""
         project = self.project
         if project.is_function(value):
-            return [value.key]
+            return [value.runs]
         if project.is_class(value):
             return [key for name in ("__init__", "__post_init__")
                     if (key := project.method(value.key, name))]
         if value.kind == "instance" and value.path in project.files:
-            return [key] if (key := project.method(value.key, "__call__")) else []
+            return [project.bind(value, key)] if (key := project.method(value.key, "__call__")) else []
         return []
 
     def _call(self, node: ast.Call, path: str, step: Step) -> None:
@@ -347,6 +354,8 @@ class _Reader:
                 self._lead(step, key, line, CALL, self._skips(node, value, key, path))
                 for other in self._overrides(key):
                     self._lead(step, other, line, OVERRIDE)
+        if name == "setattr" and not values and len(node.args) == 3:
+            self._changed(node.args[0], line, path, step)
         method = isinstance(node.func, ast.Attribute)
         uses = self.uses
         self._orm(node, name, values, path, step)
@@ -403,6 +412,8 @@ class _Reader:
         qualname, node, in_class = self.project.files[key[0]].definitions[key[1]]
         if not in_class or not _is_abstract(node):
             return []
+        if len(key) > 2 and key[2][2]:
+            return []  # the class of the object is known
         owner = key[0], self.project.files[key[0]].top[qualname.rpartition(".")[0]]
         return sorted({(path, methods[node.name]) for path, index in
                        self.project.subclasses.get(owner, ()) if node.name in
@@ -424,6 +435,15 @@ class _Reader:
                 for table in self.tables(part, path):
                     self._use(step, line, _STATEMENTS[name], table)
             return
+        if name in _LOADING:
+            # selectinload(User.posts).joinedload(Post.tags)
+            first = next((c for c in reversed(list(_chain(node))) if tail(c.func) in _LOADING), node)
+            if any(v.package in _ORM for v in self.project.eval(first.func, path) if v.kind == "ext"):
+                for part in node.args[:1]:
+                    for value in self.project.eval(part, path):
+                        if value.kind in ("instance", "rows") and (key := self.model(value)):
+                            self._use(step, line, _LOADING[tail(first.func)], self.models[key].name)
+                return
         if name in ("get_object_or_404", "get_list_or_404", "aget_object_or_404") and node.args:
             for table in self.tables(node.args[0], path):
                 self._use(step, line, READ, table)
@@ -434,6 +454,8 @@ class _Reader:
             self._use(step, line, WRITE if name in _JOINING else READ, table)
             if name in _JOINING:
                 return  # the rows at both ends stay as they are
+        if any(tail(c.func) in _LOADING for c in _chain(base)):
+            return  # .options(...), .load_only(...)
         bases = self.project.eval(base, path)
         for value in bases:
             model = self.model(value)
@@ -542,6 +564,7 @@ class _Reader:
                     continue
                 key = project.method(value.key, node.attr)
                 if key and project.is_property(key):
+                    key = project.bind(value, key)
                     self._lead(step, key, node.end_lineno, CALL)
                     for other in self._overrides(key):
                         self._lead(step, other, node.end_lineno, OVERRIDE)
@@ -564,10 +587,13 @@ class _Reader:
         """``user.name = x``: SQLAlchemy writes it at the next commit."""
         if getattr(function, "name", "") == "__init__":
             return
-        for value in self.project.eval(node.value, path):
+        self._changed(node.value, node.lineno, path, step)
+
+    def _changed(self, node: ast.expr, line: int, path: str, step: Step) -> None:
+        for value in self.project.eval(node, path):
             if value.kind == "instance" and (key := self.model(value)) \
                     and not self._is_django(key):
-                self._use(step, node.lineno, WRITE, self.models[key].name)
+                self._use(step, line, WRITE, self.models[key].name)
 
 
 def _chain(node: ast.expr) -> Iterator[ast.Call]:
@@ -673,6 +699,7 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
                     reader._lead(step, (key[0], index), project.node((key[0], index)).lineno,
                                  REFERENCE)
         waiting += step.calls
+    steps = _merged(steps)
     number = {key: i for i, key in enumerate(steps)}
     tables: dict[str, Table] = {}
     for table in reader.models.values():
@@ -686,6 +713,50 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
         "unclear": [list(place) for place in unclear],
         "unread": sorted(project.unread),
     }
+
+
+def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
+    """One step for a function that does the same whatever it runs for."""
+    versions = defaultdict(list)
+    for key in steps:
+        versions[key[:2]].append(key)
+    if all(len(keys) == 1 for keys in versions.values()):
+        return steps
+    # Alike until something tells them apart, and then those calling them.
+    group = {key: (key[:2], 0) for key in steps}
+    itself = {key: (tuple((a.how, a.table, a.by, frozenset(a.lines)) for a in step.accesses),
+                    tuple(step.sql), tuple(step.unknown)) for key, step in steps.items()}
+    while True:
+        new, count = {}, 0
+        for own, keys in versions.items():
+            if len(keys) == 1:
+                new[keys[0]], count = group[keys[0]], count + 1
+                continue
+            numbers: dict[tuple, int] = {}
+            for key in keys:
+                leads = frozenset((group[to], line, way) for to, (line, way) in steps[key].calls.items())
+                new[key] = own, numbers.setdefault((group[key], itself[key], leads), len(numbers))
+            count += len(numbers)
+        done = count == len(set(group.values()))
+        group = new
+        if done:
+            break
+    first: dict[tuple, Key] = {}
+    for key in sorted(steps, key=len):  # routes name the one for nothing in particular
+        first.setdefault(group[key], key)
+    kept = {}
+    for key, step in steps.items():
+        if first[group[key]] != key:
+            continue
+        calls, sites = {}, {}
+        for to, place in step.calls.items():
+            calls.setdefault(first[group[to]], place)
+        for to, lines in step.sites.items():
+            into = sites.setdefault(first[group[to]], {})
+            for line, skips in lines.items():
+                into[line] = into.get(line, skips) & skips
+        kept[key] = replace(step, calls=calls, sites=sites)
+    return kept
 
 
 def _table(name: str, tables: dict[str, Table]) -> dict:

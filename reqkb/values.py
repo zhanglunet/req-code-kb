@@ -13,6 +13,7 @@ import re
 import warnings
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from functools import cached_property
 from itertools import islice
 from typing import NamedTuple
@@ -27,7 +28,13 @@ _MAX_DEPTH = 24
 _MAX_TEXTS = 8  # versions kept of a text put together in branches
 _MAX_STEPS = 5000  # expressions gone through for one text
 _EXCEPT_RE = re.compile(r"^(\s*except\*?\s+)([\w.]+(?:\s*,\s*[\w.]+)+)\s*:", re.M)
-Key = tuple[str, int]  # (path, index among its definitions)
+# (path, index among its definitions); a method running for a more
+# precise object than one of its own class has that Self as a third part.
+Key = tuple[str, int]
+# What ``self`` is: the path and index of its class, and where it was made,
+# as (path, index of the call, the Self there); () where that tells nothing.
+Self = tuple
+_MAX_MADE = 3  # objects made with objects made with objects ...
 # Annotations that stand for what is in them, and those holding many.
 _AROUND = {"Optional", "Annotated", "Mapped", "Final", "ClassVar", "Awaitable", "Type", "type",
            "Union", "ForeignKey", "OneToOneField"}
@@ -56,16 +63,26 @@ class Value(NamedTuple):
     dotted ``name``, with ``()`` after each call; ``path`` and ``index``
     are then the place of the call that made it. ``super``: the bases
     of a class.
+
+    ``made`` tells objects of one class apart that were given different
+    classes, ``Repository(session, User)``: where an instance was made,
+    and for a method the Self it runs for.
     """
 
     kind: str
     path: str = ""
     index: int = -1
     name: str = ""
+    made: tuple = ()
 
     @property
     def key(self) -> Key:
         return self.path, self.index
+
+    @property
+    def runs(self) -> Key:
+        """The key of a function, with what it runs for."""
+        return (self.path, self.index, self.made) if self.made else self.key
 
     @property
     def last(self) -> str:
@@ -210,6 +227,9 @@ class Project:
         self._reading: set[ast.expr] = set()
         self._steps = 0  # taken for the text being read
         self._cut = 0  # how often a question was left unanswered to end a loop
+        self.me: Self = ()  # what ``self`` is in the function being read
+        self._keeping: dict[Key, bool] = {}
+        self._changing: dict[tuple[Key, Key], bool] = {}
 
     # --- definitions ---------------------------------------------------
 
@@ -260,6 +280,10 @@ class Project:
     def bases(self, key: Key) -> tuple[list[Key], list[str]]:
         """All classes a class inherits from, nearest first, itself
         included; then the names of those from other packages."""
+        key = key[:2]
+        if self.me:
+            with self.running_for(()):
+                return self.bases(key)
         found, outside, waiting = [], [], [key]
         for current in waiting:
             if current in found or current[0] not in self.files:
@@ -298,6 +322,128 @@ class Project:
         return any(ast.unparse(d).endswith("property")
                    for d in getattr(self.node(key), "decorator_list", ()))
 
+    # --- what self is ---------------------------------------------------
+
+    @contextmanager
+    def running_for(self, me: Self) -> Iterator[None]:
+        before, self.me = self.me, me
+        try:
+            yield
+        finally:
+            self.me = before
+
+    def bind(self, value: Value, method: Key) -> Key:
+        """A method as it runs for a value, ``self`` of a class or an
+        instance: with its Self where that can change what it does."""
+        if value.kind == "super":
+            return (*method[:2], self.me) if self.me else method
+        if value.kind != "instance" or value.path not in self.files:
+            return method
+        if value.made or self._changes(value.key, method[:2]):
+            return *method[:2], (*value.key, value.made)
+        return method
+
+    def _changes(self, key: Key, method: Key) -> bool:
+        """Whether a class has names of its own that the methods it
+        inherits, together with this one, use of ``self``."""
+        qualname = self.qualname(method)
+        owner = method[0], self.files[method[0]].top.get(qualname.rpartition(".")[0], -1)
+        if owner == key or owner[1] < 0:
+            return False
+        if (key, owner) not in self._changing:
+            above = self.bases(owner)[0]
+            names: set[str] = set()
+            for path, index in above:
+                file = self.files[path]
+                for at in self.class_of((path, index)).methods.values():
+                    for part in ast.walk(file.definitions[at][1]):
+                        if isinstance(part, ast.Attribute) and isinstance(part.value, ast.Name) \
+                                and any(file.selves.get(b, (None,))[0] == index
+                                        for b in file.names.bindings(part.value)
+                                        if isinstance(b, ast.arg)):
+                            names.add(part.attr)
+            own = [self.class_of(k) for k in self.bases(key)[0] if k not in above]
+            self._changing[key, owner] = any(
+                names & (class_.methods.keys() | class_.attributes.keys()) for class_ in own)
+        return self._changing[key, owner]
+
+    def _keeps(self, key: Key) -> bool:
+        """Whether objects of a class may differ by a class they were
+        given: ``self.model = model``, or an object that has one."""
+        if key not in self._keeping:
+            self._keeping[key] = False  # for circles
+            self._keeping[key] = any(self._keeps_given(owner) for owner in self.bases(key)[0])
+        return self._keeping[key]
+
+    def _keeps_given(self, owner: Key) -> bool:
+        file, class_ = self.files[owner[0]], self.class_of(owner)
+        for pairs in class_.attributes.values():
+            for given, _ in pairs:
+                if not isinstance(given, ast.Name):
+                    continue
+                for arg in file.names.bindings(given):
+                    if not isinstance(arg, ast.arg) or arg not in file.functions \
+                            or getattr(file.functions[arg], "name", "") != "__init__":
+                        continue
+                    if arg.annotation is None or any(
+                            tail(part) in ("type", "Type") for part in ast.walk(arg.annotation)
+                            if isinstance(part, ast.Subscript)):
+                        return True
+                    with self.running_for(()):
+                        values = self.annotated(arg.annotation, owner[0])
+                    if any(v.kind == "instance" and v.path in self.files and self._keeps(v.key)
+                           for v in values):
+                        return True
+        return False
+
+    def _maker(self, node: ast.Call, file: SourceFile, key: Key) -> tuple:
+        """Where an object is made, if it is given a class to keep."""
+        if not self._keeps(key):
+            return ()
+        depth, outer = 0, self.me
+        while outer and outer[2]:
+            depth, outer = depth + 1, outer[2][2]
+        if depth >= _MAX_MADE:
+            return ()
+        given = [*node.args, *(k.value for k in node.keywords)]
+        if any(self.is_class(v) or v.kind == "instance" and v.made
+               for part in given for v in self.eval(part, file.path)):
+            return file.path, file.call_index[node], self.me
+        return ()
+
+    def _given(self, arg: ast.arg, file: SourceFile) -> frozenset[Value]:
+        """What a parameter of ``__init__`` was given for this Self."""
+        function = file.functions.get(arg)
+        if not self.me or not self.me[2] or getattr(function, "name", "") != "__init__":
+            return Answer()
+        path, index, outer = self.me[2]
+        call, where = self.files[path].calls[index], path
+        for owner in self.bases(self.me[:2])[0]:
+            at = self.class_of(owner).methods.get("__init__")
+            if at is None:
+                continue
+            init = self.node((owner[0], at))
+            if init is function:
+                part = _argument(call, init, arg)
+                with self.running_for(outer):
+                    return self.eval(part, where)
+            # super().__init__(session, model): the names here stand for
+            # what this __init__ was given in turn.
+            above = next((c for c in ast.walk(init) if isinstance(c, ast.Call)
+                          and isinstance(c.func, ast.Attribute) and c.func.attr == "__init__"
+                          and c.func.value in self.files[owner[0]].supers), None)
+            if above is None:
+                return Answer()
+            call, where, outer = above, owner[0], self.me
+        return Answer()
+
+    def _precise(self, found: Iterable[Value]) -> set[Value]:
+        """Without the instances that another one tells more of."""
+        found = set(found)
+        above = {key for v in found if v.kind == "instance" and v.made
+                 for key in self.bases(v.key)[0]}
+        return {v for v in found if v.kind != "instance" or v.made or v.key not in above}
+
     # --- names across files --------------------------------------------
 
     def _file(self, path: str) -> SourceFile | None:
@@ -305,7 +451,8 @@ class Project:
 
     def lookup(self, dotted: str, path: str) -> frozenset[Value]:
         """What an imported name, as Names writes it, stands for."""
-        return self._answer(("lookup", dotted, path), lambda: self._lookup(dotted, path))
+        with self.running_for(()):
+            return self._answer(("lookup", dotted, path), lambda: self._lookup(dotted, path))
 
     def _lookup(self, dotted: str, path: str) -> Iterable[Value]:
         level = len(dotted) - len(dotted.lstrip("."))
@@ -332,7 +479,8 @@ class Project:
 
     def member(self, path: str, name: str) -> frozenset[Value]:
         """What a name of a module stands for."""
-        return self._answer(("member", path, name), lambda: self._member(path, name))
+        with self.running_for(()):
+            return self._answer(("member", path, name), lambda: self._member(path, name))
 
     def _member(self, path: str, name: str) -> Iterable[Value]:
         file = self._file(path)
@@ -397,7 +545,11 @@ class Project:
     def _parameter(self, arg: ast.arg, file: SourceFile) -> set[Value]:
         if arg in file.selves:
             owner, is_instance = file.selves[arg]
+            if self.me and is_instance and (file.path, owner) in self.bases(self.me[:2])[0]:
+                return {Value("instance", *self.me[:2], made=self.me[2])}
             return {Value("instance" if is_instance else "def", file.path, owner)}
+        if given := self._given(arg, file):
+            return set(given)
         if arg.annotation is not None and (found := self.annotated(arg.annotation, file.path)):
             return set(found)
         for injected in self.injected(arg, file):
@@ -469,7 +621,8 @@ class Project:
 
     def annotated(self, node: ast.expr, path: str) -> frozenset[Value]:
         """What a value with this annotation is."""
-        return self._answer(("annotated", node, path), lambda: self._annotated(node, path))
+        with self.running_for(()):
+            return self._answer(("annotated", node, path), lambda: self._annotated(node, path))
 
     def _annotated(self, node: ast.expr, path: str) -> Iterable[Value]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -522,6 +675,7 @@ class Project:
     # --- expressions ---------------------------------------------------
 
     def _answer(self, question: tuple, work) -> frozenset[Value]:
+        question = *question, self.me
         if (known := self._known.get(question)) is not None:
             return known
         if question in self._passing:
@@ -620,9 +774,17 @@ class Project:
         path, class_ = owner[0], self.class_of(owner)
         if name in class_.methods:
             key = path, class_.methods[name]
+            key = self.bind(value, key)
             if value.kind != "def" and self.is_property(key):
                 return set(self.result(key))
-            return {Value("def", *key)}
+            return {Value("def", *key[:2], made=key[2] if len(key) > 2 else ())}
+        if value.made:  # self.model = model, in __init__
+            with self.running_for((*value.key, value.made)):
+                return self._attributes_of(owner, name, value)
+        return self._attributes_of(owner, name, value)
+
+    def _attributes_of(self, owner: Key, name: str, value: Value) -> set[Value]:
+        path, class_ = owner[0], self.class_of(owner)
         found: set[Value] = set()
         for given, annotation in class_.attributes.get(name, ()):
             if annotation is not None:
@@ -639,7 +801,7 @@ class Project:
                 found |= self.eval(given, path)
         if name in ("objects", "query") and name in class_.attributes:
             found.add(Value("rows", *value.key))
-        return found
+        return self._precise(found)
 
     def model_named(self, node: ast.expr, path: str, owner: Key) -> list[Key]:
         """The class a relation names, as itself or as text."""
@@ -670,6 +832,8 @@ class Project:
                     found.add(Value("instance", value.name))
             elif value.kind == "rows":
                 found.add(Value("instance" if name in _ONE else "rows", *value.key))
+            elif self.is_class(value):
+                found.add(Value("instance", *value.key, made=self._maker(node, file, value.key)))
             else:
                 found |= self.called(value)
         # session.get(User, id), select(User), session.scalars(query)
@@ -690,11 +854,12 @@ class Project:
         if value.kind == "instance" and value.path in self.files:
             if key := self.method(value.key, "__call__"):
                 return self.result(key)
-        return self.result(value.key) if value.kind == "def" else frozenset()
+        return self.result(value.runs) if value.kind == "def" else frozenset()
 
     def result(self, key: Key) -> frozenset[Value]:
         """What a function returns."""
-        return self._answer(("result", key), lambda: self._result(key))
+        with self.running_for(key[2] if len(key) > 2 else ()):
+            return self._answer(("result", key), lambda: self._result(key))
 
     def _result(self, key: Key) -> Iterable[Value]:
         file, node = self.files[key[0]], self.node(key)
@@ -702,14 +867,21 @@ class Project:
             return ()
         if node.returns is not None and tail(node.returns) != "Any" \
                 and (found := self.annotated(node.returns, key[0])):
+            # -> Repository, but which one: return Repository(session, User)
+            if any(v.kind == "instance" and v.path in self.files and self._keeps(v.key) for v in found):
+                kept = {v.key for v in found if v.kind == "instance"}
+                return self._precise({*found, *(
+                    v for v in self.returns(key) if v.kind == "instance" and v.made
+                    and kept & set(self.bases(v.key)[0]))})
             return found
         return self.returns(key)
 
     def returns(self, key: Key) -> frozenset[Value]:
         """The same by its ``return`` alone, whatever is declared."""
-        return self._answer(("returns", key), lambda: {
-            v for part in self.files[key[0]].returned[self.node(key)]
-            for v in self.eval(part, key[0])})
+        with self.running_for(key[2] if len(key) > 2 else ()):
+            return self._answer(("returns", key), lambda: {
+                v for part in self.files[key[0]].returned[self.node(key)]
+                for v in self.eval(part, key[0])})
 
     # --- text ----------------------------------------------------------
 
@@ -804,6 +976,19 @@ def tail(node: ast.expr) -> str:
         return tail(node.value)
     return node.id if isinstance(node, ast.Name) else \
         node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def _argument(call: ast.Call, function: ast.AST, arg: ast.arg) -> ast.expr | None:
+    """What a call gives a parameter of a method, ``self`` left out."""
+    given = next((k.value for k in call.keywords if k.arg == arg.arg), None)
+    plain = [*function.args.posonlyargs, *function.args.args][1:]
+    if given is None and arg in plain and not any(
+            isinstance(a, ast.Starred) for a in call.args[:plain.index(arg) + 1]):
+        given = next(iter(call.args[plain.index(arg):]), None)
+    if given is None and arg in plain:
+        defaults = dict(zip(reversed(plain), reversed(function.args.defaults)))
+        given = defaults.get(arg)
+    return given
 
 
 def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
