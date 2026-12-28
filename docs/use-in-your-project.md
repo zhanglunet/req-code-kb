@@ -38,7 +38,11 @@ pipx install git+https://github.com/zhanglunet/req-code-kb
 pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
 ```
 
-没有 `pipx` 时，可以在虚拟环境里用 `pip install`，地址一样。以后想更新，运行 `pipx reinstall reqkb`。
+没有 `pipx` 时，可以在虚拟环境里用 `pip install`，地址一样。
+
+以后想更新，运行 `pipx upgrade reqkb`；用 `pip` 装的，在安装命令里加 `--upgrade` 再运行一次。
+`reqkb --version` 的末尾是提交号，例如 `0.2.80+g1a2b3c4` 就是提交 `1a2b3c4`。
+显示 `0.1.0` 的是旧版，照上面更新一次。
 
 ## 2. 改代码之前先查
 
@@ -80,7 +84,7 @@ reqkb impact PRD-31                # 需求：要解决什么，改了哪些代�
 结果列出了用到它的代码和测试时，逐个检查，改完跑这些测试。
 结果说“没有分析”时，用文本搜索文件名和函数名，确认谁在用它。
 没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
-列出 0 个文件不等于没人用：按名字动态调用的看不出来。
+没列出来不等于没人用，而且漏掉时不一定有提示。删代码、改接口或改表之前，另外用文本搜索确认。
 ```
 
 ## 3. 写图谱文件

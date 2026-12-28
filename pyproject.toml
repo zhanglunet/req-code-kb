@@ -9,7 +9,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE", "ATTRIBUTION.md"]
-dynamic = ["version", "optional-dependencies"]
+dynamic = ["version", "optional-dependencies"]  # version: see setup.py
 
 [project.urls]
 Repository = "https://github.com/zhanglunet/req-code-kb"
@@ -24,6 +24,5 @@ packages = ["reqkb"]
 reqkb = ["chain.html", "trace.html"]
 
 [tool.setuptools.dynamic]
-version = {attr = "reqkb.__version__"}
 optional-dependencies.languages = {file = ["requirements-treesitter.txt"]}
 optional-dependencies.mcp = {file = ["requirements-mcp.txt"]}
