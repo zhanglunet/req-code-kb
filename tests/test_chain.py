@@ -647,6 +647,46 @@ class Django(unittest.TestCase):
         self.assertIn("IsOwner.has_object_permission", reached("PUT /v1/dogs/<slug>"))
         self.assertIn("DogSerializer.update", reached("PUT /v1/dogs/<slug>"))
 
+    def test_a_view_of_the_framework_itself(self):
+        """It has no class in the project to show as what answers."""
+        files = self.API | {"api/urls.py": (
+            "from django.urls import path\nfrom rest_framework import generics, views, viewsets\n"
+            "from rest_framework.routers import SimpleRouter\nfrom api.models import Dog\n"
+            "router = SimpleRouter()\nrouter.register('all', viewsets.ReadOnlyModelViewSet)\n"
+            "urlpatterns = [path('a/', generics.ListAPIView.as_view(queryset=Dog.objects.all())),\n"
+            "               path('b/', views.APIView.as_view())] + router.urls\n")}
+        data = chain.chains_of(files)
+        self.assertEqual({(r["method"], r["url"], r["handler"]) for r in data["routes"]}, {
+            ("GET", "/a/", None), ("ANY", "/b/", None), ("GET", "/all/", None), ("GET", "/all/<pk>/", None)})
+        self.assertEqual(data["steps"], [])
+
+    def test_only_fields_that_are_written_are_validated(self):
+        def ran(fields: str, meta: str = "", base: str = "ModelSerializer") -> dict:
+            files = self.API | {"api/serializers.py": (
+                "from rest_framework import serializers\nfrom api.models import Dog, Log\n"
+                f"class DogSerializer(serializers.{base}):\n    {fields}\n"
+                f"    class Meta:\n        model = Dog\n        {meta or 'pass'}\n"
+                "    def validate_home(self, home): Log.objects.get()\n")}
+            data = chain.chains_of(files)
+            route = next(r for r in data["routes"] if r["method"] == "POST")
+            return {name: t["sure"] for name, t in chain.tables_of(data, route).items() if name == "api_log"}
+
+        runs, never, perhaps = {"api_log": True}, {}, {"api_log": False}
+        for expected, *given in (
+                (runs, "home = serializers.CharField()"),
+                (never, "home = serializers.CharField(read_only=True)"),
+                (never, "home = serializers.SerializerMethodField()"),
+                (runs, "pass", "fields = '__all__'"),
+                (runs, "pass", "fields = ['name'] + ['home']"),
+                (never, "pass", "fields = ['name']"),
+                (never, "pass", "exclude = ['home']"),
+                (never, "pass", "read_only_fields = ('home',)"),
+                (never, "pass", "extra_kwargs = {'home': {'read_only': True}}"),
+                (runs, "pass", "extra_kwargs = {'home': {'required': True}}"),
+                (perhaps, "home = made")):
+            with self.subTest(given):
+                self.assertEqual(ran(*given), expected)
+
     def test_hooks_run_only_when_the_method_asks_for_them(self):
         """An object's permissions are checked by ``get_object``, and rows
         are filtered by ``filter_queryset``: neither by the address."""

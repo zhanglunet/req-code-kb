@@ -303,16 +303,17 @@ class _Reader:
         owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
         value = Value("instance", *key[2][:2], made=key[2][2])
 
-        def lead(method: str) -> None:
+        def lead(method: str, way: str = CALL) -> None:
             for found in project.attribute(value, method):
                 if project.is_function(found) and found.path not in project.outside:
-                    self._lead(step, found.runs, 0, CALL)
+                    self._lead(step, found.runs, 0, way)
 
         for owner in owners:
             if name == "run_validation":
                 for method in project.class_of(owner).methods:
-                    if method.startswith("validate_"):
-                        lead(method)
+                    if method.startswith("validate_") \
+                            and (way := self._validated(owners, method.removeprefix("validate_"))):
+                        lead(method, way)
                 continue
             for field_, given in project.class_of(owner).attributes.items():
                 for call, _ in given:
@@ -330,6 +331,63 @@ class _Reader:
                         for shows in project.attribute(other, "to_representation"):
                             if project.is_function(shows):
                                 self._lead(step, shows.runs, 0, REFERENCE)
+
+    def _validated(self, owners: list[Key], name: str) -> str | None:
+        """How a serializer runs ``validate_<name>``: for a field that may
+        be written. None if there is no such field, or it is only read."""
+        project = self.project
+
+        def true(node: ast.expr | None) -> bool:
+            return isinstance(node, ast.Constant) and node.value is True
+
+        for owner in owners:
+            if given := [value for value, _ in project.class_of(owner).attributes.get(name, ()) if value]:
+                field_ = given[-1]
+                if not isinstance(field_, ast.Call):
+                    return REFERENCE
+                only = tail(field_.func) in ("SerializerMethodField", "ReadOnlyField") or any(
+                    k.arg == "read_only" and true(k.value) for k in field_.keywords)
+                return None if only else CALL
+        meta: dict[str, tuple[ast.expr, str]] = {}
+        for owner in owners:
+            if (at := project.class_of(owner).methods.get("Meta")) is not None:
+                for path, index in project.bases((owner[0], at))[0]:
+                    for key, given in project.class_of((path, index)).attributes.items():
+                        if given[-1][0] is not None:
+                            meta.setdefault(key, (given[-1][0], path))
+                break
+        if "model" not in meta:
+            return None  # only the fields written out
+        names, whole = self._names(*meta["fields"]) if "fields" in meta else (set(), False)
+        if whole and name not in names:
+            return None
+        left_out, _ = self._names(*meta["exclude"]) if "exclude" in meta else (set(), True)
+        only, _ = self._names(*meta["read_only_fields"]) if "read_only_fields" in meta else (set(), True)
+        if name in left_out | only:
+            return None
+        if "extra_kwargs" in meta:
+            extra, _ = project.alias(*meta["extra_kwargs"])
+            for key, options in zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ():
+                if isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict) \
+                        and any(isinstance(k, ast.Constant) and k.value == "read_only" and true(v)
+                                for k, v in zip(options.keys, options.values)):
+                    return None
+        if name in names or any(name in project.class_of(base).attributes
+                                for model in project.eval(*meta["model"]) if project.is_class(model)
+                                for base in project.bases(model.key)[0]):
+            return CALL
+        return REFERENCE
+
+    def _names(self, node: ast.expr, path: str) -> tuple[set[str], bool]:
+        """The names in a list, and whether those are all of them."""
+        node, path = self.project.alias(node, path)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self._names(node.left, path), self._names(node.right, path)
+            return left[0] | right[0], left[1] and right[1]
+        if not isinstance(node, (ast.List, ast.Tuple)):
+            return set(), False
+        names = {part.value for part in node.elts if isinstance(part, ast.Constant)}
+        return names, all(isinstance(part, ast.Constant) for part in node.elts)
 
     def _injected(self, arg: ast.arg, file, step: Step) -> None:
         path = file.path
@@ -846,6 +904,9 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
             found[key] = tidy(step)
     for route in routes:
         if (key := route.handler) and key[0] in outside:
+            if len(key) < 3 or key[2][0] in outside:  # ListAPIView.as_view(queryset=...)
+                route.handler = None
+                continue
             route.handler = *key[2][:2], key[:2]
             if route.handler not in found:
                 step = Step()

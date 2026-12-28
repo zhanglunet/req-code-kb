@@ -225,6 +225,7 @@ Python：
 - `getattr`、字符串拼出来的函数名，以及没有类型标注的参数。项目里有同名方法时会标为“查不到去向”。
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。
 - 表单里由框架调用的校验方法，例如 Django 的 `clean_xxx`，以及 Django 自带的 `ListView`、`CreateView` 等通用视图读写的表。
+- 没有写子类、直接在路由里用的 Django REST framework 视图，例如 `ListAPIView.as_view(queryset=...)`：接口会列出，不查它的表。
 - Django REST framework 的登录验证、`filterset_class` 和写在 `settings.py` 里的默认权限。
 - 用自己写的函数统一注册的路由。命令行和网页会列出这些声明的位置。
 
