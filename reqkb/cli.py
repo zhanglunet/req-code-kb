@@ -49,6 +49,7 @@ from .render import (
     render_page,
     update_index,
 )
+from .releases import Store
 from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
 from .entries import KINDS
@@ -603,6 +604,19 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    try:
+        from . import mcpserver  # needs an optional package
+    except ImportError as exc:
+        raise SnapshotError(f"缺少 {exc.name}。需要 Python 3.11 以上，并安装 reqkb[mcp]，见 docs/mcp.md。") from exc
+    server = mcpserver.serve(Store(args.store))
+    if args.http:
+        server.run("streamable-http", host=args.host, port=args.port, stateless_http=True)
+    else:
+        server.run()
+    return 0
+
+
 def cmd_chain(args) -> int:
     args.repo = _repo_root(args.repo)
     db = args.db or _default_db(args.repo)
@@ -884,6 +898,13 @@ def main(argv=None) -> int:
                           help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
     p_export.add_argument("--repo-url", default="", help="写进文件的仓库地址，默认从 origin 得到")
     p_export.set_defaults(func=cmd_export, map="", kb="")
+
+    p_mcp = sub.add_parser("mcp", help="read-only MCP server over exported releases")
+    p_mcp.add_argument("--store", required=True, help="存放发布包的目录")
+    p_mcp.add_argument("--http", action="store_true", help="用 HTTP 提供服务，默认用标准输入输出")
+    p_mcp.add_argument("--host", default="127.0.0.1", help="HTTP 监听的地址，默认只有本机能连")
+    p_mcp.add_argument("--port", type=int, default=8000)
+    p_mcp.set_defaults(func=cmd_mcp)
 
     for command in (p_trace, p_impact):
         command.add_argument("--repo", default=".",

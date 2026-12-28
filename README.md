@@ -127,6 +127,12 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交>
 
 格式和规则见[发布包](docs/facts.md)。
 
+智能体可以用只读的 MCP 服务直接查这些发布包，不需要源码，见[用 MCP 查已上线版本](docs/mcp.md)：
+
+```bash
+reqkb mcp --store <存放发布包的目录>
+```
+
 网站上也能看这些文档：<https://req-code-kb.pages.dev/docs/>
 
 ## 它怎么做

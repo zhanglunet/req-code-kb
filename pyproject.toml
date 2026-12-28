@@ -26,3 +26,4 @@ reqkb = ["chain.html", "trace.html"]
 [tool.setuptools.dynamic]
 version = {attr = "reqkb.__version__"}
 optional-dependencies.languages = {file = ["requirements-treesitter.txt"]}
+optional-dependencies.mcp = {file = ["requirements-mcp.txt"]}
