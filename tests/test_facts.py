@@ -1,6 +1,7 @@
 """The facts of a release: what is in them, and that they stay the same."""
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -39,6 +40,7 @@ class Released(unittest.TestCase):
             "app/models.py": MODELS, "app/store.py": STORE, "app/views.py": VIEWS,
             "app/tools.py": "from app.store import load\n\n\ndef tool():\n    return load()\n\n\n"
                             "def tool():\n    return load() or handler[load]()\n",
+            "app/apart.py": "def low():\n    return 1\n\n\ndef high():\n    return low()\n\n\nhigh()\n",
             "tests/test_store.py": "from app.store import load\n\ndef test_load():\n    load()\n",
             "lib/Main.java": "class Main {}\n"})
         repo.commit("PRD-1 limit posts", {
@@ -106,6 +108,10 @@ class Facts(Released):
         self.assertEqual(used, {"implementation:app/tools.py::tool": ["app/tools.py:5"],
                                 "implementation:app/tools.py::tool@2": ["app/tools.py:9"]})
 
+    def test_uses_in_one_file_that_no_endpoint_leads_to(self):
+        low, high = (f"implementation:app/apart.py::{name}" for name in ("low", "high"))
+        self.assertEqual(self.relations["uses", high, low]["at"], ["app/apart.py:6"])
+
     def test_requirements(self):
         entry = self.things["requirement:PRD-1"]
         self.assertEqual(entry["goal"], {"text": "Keep the page short", "source": "docs/1.md",
@@ -168,6 +174,39 @@ class Entries(unittest.TestCase):
             rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
         self.assertEqual([r["id"] for r in rows if r.get("type") in ("entry", "requirement")], [
             "endpoint:GET /same@a.py", "endpoint:GET /same@b.py", "task:tasks.send", "requirement:#12"])
+
+
+@unittest.skipUnless(importlib.util.find_spec("tree_sitter"), "needs the optional parsers")
+class Scripts(unittest.TestCase):
+    def test_code_without_a_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            Repo(root).commit("start", {
+                "package.json": '{"scripts": {"start": "node src/main.js", "old": "node src/old.js"}, "dependencies": {"express": "4"}}',
+                "src/main.js": "const express = require('express');\nconst { db } = require('./db');\n"
+                               "const app = express();\n"
+                               "app.get('/a', (req, res) => { db.query('SELECT * FROM a'); });\n"
+                               "app.get('/b', (req, res) => { db.query('SELECT * FROM b'); });\n"
+                               "app.listen(1);\n",
+                "src/old.js": "const { db } = require('./db');\ndb.query('DELETE FROM old');\n",
+                "src/db.js": "const { Pool } = require('pg');\nexports.db = new Pool();\n"})
+            out = root / "facts.jsonl"
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["export", "--system", "s", "--release", "1", "--commit", "HEAD", "--repo", tmp,
+                      "--language", "javascript", "--out", str(out)])
+            rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+            with Snapshot(str(root / ".reqkb" / "atoms.sqlite")) as snapshot:
+                for row in rows:
+                    if row["type"] == "code" and row["id"].startswith("implementation:"):
+                        self.assertIsNotNone(snapshot.atom(row["id"]), row["id"])
+        runs = {r["from"]: r["to"] for r in rows if r["type"] == "runs"}
+        reads = {(r["from"], r["to"]) for r in rows if r["type"] == "reads"}
+        first, second = runs["endpoint:GET /a"], runs["endpoint:GET /b"]
+        self.assertTrue(first.startswith("unnamed:src/main.js::") and second == first + "@2", (first, second))
+        self.assertIn((first, "table:a"), reads)
+        self.assertNotIn((first, "table:b"), reads)
+        self.assertIn(("implementation:src/old.js::<module>", "table:old"),
+                      {(r["from"], r["to"]) for r in rows if r["type"] == "writes"})
 
 
 class Answers(Released):

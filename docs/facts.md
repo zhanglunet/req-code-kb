@@ -57,7 +57,7 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `type` | `id` | 其他字段 |
 | --- | --- | --- |
 | `entry` 起点 | `endpoint:GET /posts`；别的起点是 `page:`、`schedule:`、`task:`、`message:`、`command:` 加名字 | `kind`、`name`、`framework`，接口有 `method`，定时任务有 `trigger` |
-| `code` 函数或类 | `implementation:app/store.py::load` | `name`、`path`、`end`（最后一行） |
+| `code` 函数、类，或文件里不在函数里的代码 | `implementation:app/store.py::load`，没有名字的函数以 `unnamed:` 开头 | `name`、`path`、`end`（最后一行） |
 | `table` 表 | `table:post` | `name`、`model`（对应的类），`named_by_rule` 为 `true` 表示表名按框架的规则推出，代码里没有写明 |
 | `requirement` 需求 | `requirement:PRD-31` | `name`、`title`、`commits`（提交数），图谱里写了的还有 `goal` |
 | `capability` 业务能力 | `capability:reports` | `name`、`about` |
@@ -101,8 +101,9 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 - 文件改名，或函数、接口、表改名：旧编号消失，出现新编号，不会标明是同一个。
 - 同一个文件里有同名的函数：按先后加 `@2`、`@3`，前面插入一个同名的，后面的会顺延。
 - 两个文件声明了同一个接口地址：编号后面加 `@文件`。只剩一个时，后缀就没有了。
+- 没有名字的函数：同一个文件里按先后编号，前面增减一个，后面的会顺延。
 
-`code` 的编号和[原子索引](atom-index.md)、`evidence`、`review` 用的是同一套，可以直接拿去查：
+以 `implementation:` 开头的编号和[原子索引](atom-index.md)、`evidence`、`review` 用的是同一套，可以直接拿去查：
 
 ```bash
 reqkb evidence --db .reqkb/atoms.sqlite --q "implementation:app/store.py::load" --json
@@ -127,9 +128,9 @@ reqkb evidence --db .reqkb/atoms.sqlite --q "implementation:app/store.py::load" 
 
 | 项目 | 语言 | 行数 | 起点 | 函数和类 | 表 | 没查清 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [healthchecks](https://github.com/healthchecks/healthchecks) | Python | 7126 | 195 | 1233 | 15 | 49 |
-| [cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) | TypeScript、Vue | 23142 | 157 | 3012 | 15 | 36 |
-| [open-free-router](https://github.com/zhanglunet/open-free-router) | Python | 2007 | 0 | 692 | 0 | 26 |
+| [healthchecks](https://github.com/healthchecks/healthchecks) | Python | 7298 | 195 | 1233 | 15 | 49 |
+| [cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) | TypeScript、Vue | 26077 | 157 | 3069 | 15 | 36 |
+| [open-free-router](https://github.com/zhanglunet/open-free-router) | Python | 2641 | 0 | 692 | 0 | 26 |
 
 - 编号没有重复，关系的两头都在文件里。前两个项目的每个起点，读写的表都和 `reqkb chain` 的结果一致。
 - healthchecks 导出三次，其中一次重新建索引，内容逐字相同。第一次约 22 秒。

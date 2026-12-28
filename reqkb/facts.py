@@ -18,6 +18,7 @@ from .atoms import IMPLEMENTATION, TEST, SnapshotError, _atom_id
 from .chain import MENTION, SURE, reach
 from .entries import HTTP
 from .requests import ENDPOINT
+from .treesitter import MODULE
 
 SCHEMA = "reqkb.facts/1"
 # How far a fact can be relied on. What a person or a model wrote into the
@@ -57,6 +58,7 @@ class _Facts:
         self.unknown: list[dict] = []
         # Definitions by file and name; several may share one.
         self.named: dict[tuple[str, str], list[tuple[int, int, str]]] = defaultdict(list)
+        self.in_file: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
         # The key of #12 is "#-12".
         self.names = {r["key"]: "requirement:" + re.sub(r"(?<=\W)-(?=\d+$)", "", r["key"])
                       for r in data["requirements"]}
@@ -68,7 +70,9 @@ class _Facts:
         # Said once: a call of the chains tells more than a use, and what is
         # done with a table more than that it is named.
         for kind, start, end in list(self.relations):
-            if any((more, start, end) in self.relations for more in _MORE.get(kind, ())):
+            module = _atom_id(IMPLEMENTATION, start[5:], MODULE, 1) if start.startswith("file:") else start
+            if any((more, one, end) in self.relations for more in _MORE.get(kind, ())
+                   for one in (start, module)):
                 del self.relations[kind, start, end]
 
     # --- collecting ----------------------------------------------------
@@ -94,9 +98,13 @@ class _Facts:
 
     def _code(self, path: str, name: str, line: int) -> str | None:
         """The definition of that name around a line."""
-        found = self.named.get((path, name), [])
-        around = [one for one in found if one[0] <= line <= one[1]]
-        return (around or found or [(0, 0, None)])[0][2]
+        return next((id_ for start, end, id_ in self.named.get((path, name), ())
+                     if start <= line <= end), None)
+
+    def _around(self, path: str, line: int) -> str:
+        """The innermost definition around a line, else the file."""
+        found = [(end - start, id_) for start, end, id_ in self.in_file[path] if start <= line <= end]
+        return min(found)[1] if found else f"file:{path}"
 
     # --- files, definitions and requirements ----------------------------
 
@@ -116,8 +124,9 @@ class _Facts:
                 name = _atom_id(kind, path, definition["name"], seen[kind, definition["name"]])
                 if kind == TEST or file["kind"] == "test":
                     continue
-                self.named[path, definition["name"]].append(
-                    (definition["line"], definition["end"], name))
+                place = (definition["line"], definition["end"], name)
+                self.named[path, definition["name"]].append(place)
+                self.in_file[path].append(place)
                 self._thing(name, "code", [f"{path}:{definition['line']}"], name=definition["name"],
                             path=path, end=definition["end"])
                 for key in definition["reqs"]:
@@ -162,6 +171,9 @@ class _Facts:
                         start = self._code(user["path"], user["name"], user["line"]) \
                             or f"file:{user['path']}"
                         self._relate("uses", start, used, [f"{user['path']}:{user['line']}"])
+                for line in definition["inside"]:
+                    if (start := self._around(path, line)) != used:
+                        self._relate("uses", start, used, [f"{path}:{line}"])
 
     # --- chains ---------------------------------------------------------
 
@@ -170,8 +182,10 @@ class _Facts:
         at_place = {}
         for route, entry in zip(chains["routes"], entries):
             at_place.setdefault((f"{route['method']} {route['url']}", route["path"], route["line"]), entry)
+        unnamed = self._unnamed(chains["steps"])
         steps = [at_place[step["name"], step["path"], step["line"]] if step.get("kind") == ENDPOINT
-                 else self._step(step) for step in chains["steps"]]
+                 else self._code(step["path"], step["name"], step["end"]) or unnamed[number]
+                 for number, step in enumerate(chains["steps"])]
         for name, table in chains["tables"].items():
             self._thing(f"table:{name}", "table",
                         [f"{table['path']}:{table['line']}"] if table["path"] else [],
@@ -237,13 +251,23 @@ class _Facts:
                         **({"trigger": route["trigger"]} if route["trigger"] else {}))
         return names
 
-    def _step(self, step: dict) -> str:
-        found = self._code(step["path"], step["name"], step["end"])
-        if found is None:  # code the index has no definition for
-            found = _atom_id(IMPLEMENTATION, step["path"], step["name"], 1)
-            self.named[step["path"], step["name"]].append((step["line"], step["end"], found))
-            self._thing(found, "code", [f"{step['path']}:{step['line']}"], name=step["name"],
-                        path=step["path"], end=step["end"])
+    def _unnamed(self, steps: list[dict]) -> dict[int, str]:
+        """Ids of steps that are no definition: the code of a script
+        outside functions, which the index knows by a name of its own,
+        and functions without a name, numbered as they stand in the file."""
+        found, seen = {}, Counter()
+        for number, step in sorted(enumerate(steps), key=lambda s: (s[1]["path"], s[1]["line"], s[1]["end"])):
+            path, name = step["path"], step["name"]
+            if step.get("kind") == ENDPOINT or self._code(path, name, step["end"]):
+                continue
+            whole = name == path.rpartition("/")[2] and self.data["files"].get(path, {}).get("script")
+            kind, name = (IMPLEMENTATION, MODULE) if whole else ("unnamed", name)
+            seen[path, name] += 1
+            found[number] = _atom_id(kind, path, name, seen[path, name])
+            self._thing(found[number], "code", [f"{path}:{step['line']}"], name=name, path=path,
+                        end=step["end"])
+            for key in step.get("reqs", ()):
+                self._relate("changed", self.names[key], found[number])
         return found
 
     def _access(self, start: str, step: dict, access: dict, sure: bool) -> None:
