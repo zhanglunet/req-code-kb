@@ -3,11 +3,14 @@ function was changed for and who uses it, or what a requirement wrote."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable, Set
 
 from .affected import Affected, in_words
 from .atoms import SnapshotError
+from .chain import SURE
 from .entries import HTTP
+from .requests import ENDPOINT
 from .trace import key_of
 from .treesitter import EXTENSIONS, SCRIPTS
 
@@ -17,12 +20,16 @@ STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好
 LIMIT = "只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。"
 UNREAD = "只分析能解析的 Python、JavaScript 和 TypeScript 文件，别的文件请用文本搜索确认谁在用。"
 WEB_LIMIT = "接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。"
+BY_NAME = "“可能”的只是名字相同，看不出是不是它，请打开这些行确认。"
 _MOST = 20  # shown per list
+# (path, name, lines settled) -> other lines by file that may use it
+ByName = Callable[[str, str, Set[tuple[str, int]]], dict[str, list[int]]]
 
 
-def look_up(data: dict, query: str) -> dict:
-    """The answer, or under ``candidates`` what else was meant."""
-    view = _View(data)
+def look_up(data: dict, query: str, by_name: ByName | None = None) -> dict:
+    """The answer, or under ``candidates`` what else was meant.
+    ``by_name`` finds what may use a method, going by its name alone."""
+    view = _View(data, by_name)
     query = query.strip().removeprefix("./")
     if (key := _key(query, data["exact"])) in view.requirements:
         return view.requirement(key)
@@ -60,8 +67,8 @@ def _key(query: str, exact: Collection[str] = ()) -> str | None:
 
 
 class _View:
-    def __init__(self, data: dict) -> None:
-        self.data, self.files = data, data["files"]
+    def __init__(self, data: dict, by_name: ByName | None = None) -> None:
+        self.data, self.files, self.by_name = data, data["files"], by_name
         self.requirements = {r["key"]: r for r in data["requirements"]}
         self.outline = data["outline"] or {}
         self.web = Affected(data["chains"]) if data["chains"] else None
@@ -69,6 +76,19 @@ class _View:
         for commit in data["commits"]:
             for path in commit["paths"]:
                 self.changed.setdefault(path, []).append(commit)
+        # Calls the chains found. They know the class of an object more
+        # often than the index does: (path, name) -> [(user, sure)]
+        self.calls: dict[tuple[str, str], list[tuple[dict, bool]]] = defaultdict(list)
+        steps = data["chains"]["steps"] if data["chains"] else []
+        for step in steps:
+            if step.get("kind") == ENDPOINT or step["path"] not in self.files:
+                continue
+            for call in step["calls"]:
+                to = steps[call["to"]]
+                for line in [n for n, _ in call.get("sites", ())] or [call["line"]]:
+                    self.calls[to["path"], to["name"]].append((
+                        {"path": step["path"], "name": step["name"], "line": line,
+                         "test": self.files[step["path"]]["kind"] == "test"}, call["way"] in SURE))
 
     def keys(self, path: str) -> list[str]:
         """The requirements a file was changed for, latest first."""
@@ -107,6 +127,36 @@ class _View:
                        for (test, _), entry in sorted(grouped.items()) if test == wanted]
                 for kind, wanted in (("code", False), ("tests", True))}
 
+    def certain(self, path: str, definition: dict) -> list[dict]:
+        """What uses a definition, from other files."""
+        return definition["users"] + [user for user, sure in self.calls.get((path, definition["name"]), ())
+                                      if sure and user["path"] != path]
+
+    def possible(self, path: str, name: str, known: Collection[str]) -> dict[str, list[dict]]:
+        """What may use a definition, outside the files ``known`` to."""
+        last, settled = name.rpartition(".")[2], set()
+        for other, file in self.files.items():
+            for d in file["defs"]:
+                if d["name"].rpartition(".")[2] == last:
+                    settled |= {(u["path"], u["line"]) for u in self.certain(other, d)}
+                    settled |= {(other, line) for line in d["inside"]}
+        for (other, called), calls in self.calls.items():
+            if called.rpartition(".")[2] == last:
+                settled |= {(u["path"], u["line"]) for u, sure in calls if sure}
+        lines = defaultdict(set)
+        for user, sure in self.calls.get((path, name), ()):
+            if not sure:
+                lines[user["path"]].add(user["line"])
+        for other, found in (self.by_name(path, name, settled) if self.by_name else {}).items():
+            lines[other].update(found)
+        answer: dict[str, list[dict]] = {"code": [], "tests": []}
+        for other in sorted(lines.keys() - set(known)):
+            test = other in self.files and self.files[other]["kind"] == "test"
+            answer["tests" if test else "code"].append({
+                "path": other, "lines": sorted(lines[other]),
+                "requirements": [self.requirements[k]["name"] for k in self.keys(other)]})
+        return answer
+
     def table_names(self, name: str) -> list[str]:
         """Tables of that name; SQL may write the schema in front."""
         return [t for t in (self.data["chains"] or {"tables": ()})["tables"]
@@ -129,7 +179,7 @@ class _View:
 
     def file(self, path: str) -> dict:
         file = self.files[path]
-        uses = [(u, d["name"]) for d in file["defs"] for u in d["users"]]
+        uses = [(u, d["name"]) for d in file["defs"] for u in self.certain(path, d)]
         return self._answer(
             "file", path=path, exists=file["now"], about=file["about"],
             state=self.state([path]) if file["kind"] == "code" and file["read"] else None,
@@ -143,14 +193,18 @@ class _View:
         found = next(d for d in file["defs"] if d["name"] == name)
         lines = {d["name"]: d for d in file["defs"]}
         inside = sorted({n for line in found["inside"] for n in lines
-                         if lines[n]["line"] <= line <= lines[n]["end"] and n != name})
+                         if lines[n]["line"] <= line <= lines[n]["end"] and n != name}
+                        | {u["name"] for u, sure in self.calls.get((path, name), ())
+                           if sure and u["path"] == path and u["name"] in lines and u["name"] != name})
+        used_by = self.users([(u, name) for u in self.certain(path, found)])
         return self._answer(
             "definition", path=path, name=name, line=found["line"],
             state=self.state([path]) if file["kind"] == "code" and file["read"] else None,
             requirements=[self.brief(k) for k in found["reqs"]], same_file=inside,
             analysed=file["read"],
             endpoints=self._endpoints(path, name),
-            used_by=self.users([(u, name) for u in found["users"]]))
+            used_by=used_by, maybe_used_by=self.possible(
+                path, name, [u["path"] for users in used_by.values() for u in users]))
 
     def requirement(self, key: str) -> dict:
         own = {p for c in self.data["commits"] if c["req"] == key for p in c["paths"]}
@@ -159,7 +213,8 @@ class _View:
             file = self.files[path]
             wrote = [d for d in file["defs"] if key in d["reqs"]]
             names = {d["name"] for d in wrote}
-            uses += [(u, d["name"]) for d in wrote for u in d["users"] if u["path"] not in own]
+            uses += [(u, d["name"]) for d in wrote for u in self.certain(path, d)
+                     if u["path"] not in own]
             # An import of a shared file counts if it takes what this wrote.
             uses += [(u, "") for u in file["importers"] if u["path"] not in own
                      and (self.keys(path) == [key] or names & set(u["names"]))]
@@ -209,6 +264,18 @@ def _users(used_by: dict) -> list[str]:
                         + (f"  [{'、'.join(u['requirements'][:4])}]" if u["requirements"] else "")
                         for u in used_by[kind]])
     return out
+
+
+def _maybe(found: dict) -> list[str]:
+    out = []
+    for kind, title in (("code", "代码"), ("tests", "测试")):
+        if found[kind]:
+            out.append(f"可能用到它的{title}：{len(found[kind])} 个文件")
+            out += _capped([f"  {u['path']}:{'、'.join(map(str, u['lines'][:6]))}"
+                            + (" 等" if len(u["lines"]) > 6 else "")
+                            + (f"  [{'、'.join(u['requirements'][:4])}]" if u["requirements"] else "")
+                            for u in found[kind]])
+    return [*out, BY_NAME] if out else []
 
 
 def _noun(found: list[dict]) -> str:
@@ -312,6 +379,8 @@ def render(answer: dict) -> str:
             return "\n".join([*out, "没有分析它的调用关系，不知道谁在用它。", *_hint(answer), UNREAD,
                               _seen(answer)]) + "\n"
     out += _users(answer["used_by"])
+    if kind == "definition":
+        out += _maybe(answer["maybe_used_by"])
     if answer["endpoints"] is not None and kind != "requirement":
         out += [f"会受影响的{_noun(answer['endpoints'])}：{len(answer['endpoints'])} 个", *_endpoints(answer["endpoints"])]
     return "\n".join([*out, LIMIT, *([WEB_LIMIT] if answer["endpoints"] is not None else []),

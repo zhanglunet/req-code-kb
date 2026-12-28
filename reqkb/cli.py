@@ -33,9 +33,10 @@ import tempfile
 from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timezone
+from functools import partial
 from urllib.parse import quote
 
-from . import __version__, capabilities, chain, facts, impact, pending
+from . import __version__, byname, capabilities, chain, facts, impact, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -575,7 +576,10 @@ def _link(page: str, to: str) -> str:
 
 
 def cmd_impact(args) -> int:
-    answer = impact.look_up(_trace(args, cached=True), args.q)
+    data = _trace(args, cached=True)
+    # A repository given by its URL is gone again by now.
+    by_name = partial(byname.places, args.repo, data["commit"]) if os.path.isdir(args.repo) else None
+    answer = impact.look_up(data, args.q, by_name)
     if args.json:
         print(json.dumps(answer, ensure_ascii=False, indent=2))
     else:

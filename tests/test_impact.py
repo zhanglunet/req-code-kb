@@ -85,6 +85,46 @@ class Impact(unittest.TestCase):
                          [{"from": "PRD-32", "to": "PRD-31", "why": "exports first"}])
         self.assertEqual(self.ask("PRD-32")["state"], "off")
 
+    def test_a_method_of_an_object_whose_class_is_not_known(self):
+        self.repo.commit("PRD-33 groups", {
+            "app/group.py": "class Group:\n    @property\n    def members(self):\n        return []\n\n"
+                            "    def size(self):\n        return len(self.members)\n",
+            "app/send.py": "class Send:\n    def run(self):\n        # not self.group.members\n"
+                           "        return (self.group\n                .members)\n",
+            "app/other.py": "import members_of\nfrom app import team\n\n\nclass Other:\n"
+                            "    def members(self):\n        return members_of.members\n\n"
+                            "    def all(self):\n        return self.members() + team.members()\n",
+            "app/team.py": "def members():\n    return []\n",
+            "tests/test_group.py": "def test_group(group):\n    assert group.members == []\n"})
+        answer = self.ask("Group.members")
+        self.assertEqual((answer["used_by"], answer["same_file"]),
+                         ({"code": [], "tests": []}, ["Group", "Group.size"]))
+        self.assertEqual(answer["maybe_used_by"], {
+            "code": [{"path": "app/send.py", "lines": [5], "requirements": ["PRD-33"]}],
+            "tests": [{"path": "tests/test_group.py", "lines": [2], "requirements": ["PRD-33"]}]})
+        text = self.run_cli("impact", "Group.members")[1]
+        self.assertIn("可能用到它的代码：1 个文件\n  app/send.py:5  [PRD-33]\n", text)
+        self.assertIn("只是名字相同", text)
+        # A function is not looked for this way, nor is a method without such places.
+        for name in ("app/team.py:members", "Group.size"):
+            self.assertEqual(self.ask(name)["maybe_used_by"], {"code": [], "tests": []})
+            self.assertNotIn("可能用到", self.run_cli("impact", name)[1])
+
+    def test_a_method_the_call_chains_find(self):
+        self.repo.commit("PRD-33 groups", {
+            "app/group.py": "class Group:\n    @property\n    def members(self):\n        return []\n\n"
+                            "    def names(self):\n        return self.members\n"})
+        self.repo.commit("PRD-34 page", {
+            "app/web.py": "from flask import Flask\nfrom app.group import Group\n\napp = Flask(__name__)\n\n\n"
+                          "def show(group: Group):\n    return group.members + group.names()\n\n\n"
+                          "@app.route('/')\ndef home():\n    return show(Group())\n"})
+        users = [{"path": "app/web.py", "uses": ["Group.members"], "requirements": ["PRD-34"]}]
+        answer = self.ask("Group.members")
+        self.assertEqual((answer["used_by"]["code"], answer["same_file"]), (users, ["Group", "Group.names"]))
+        self.assertEqual(answer["maybe_used_by"], {"code": [], "tests": []})
+        for query in ("PRD-33", "app/group.py"):
+            self.assertIn("Group.members", self.ask(query)["used_by"]["code"][0]["uses"])
+
     def test_code_outside_the_program(self):
         self.repo.commit("PRD-33 tool", {"lib/unused.py": "def useful():\n    return 1\n"})
         self.repo.commit("PRD-34 words", {"docs/34.md": "# PRD-34\n"})
