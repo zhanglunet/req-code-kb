@@ -213,11 +213,13 @@ class Requests:
             left_open: list[Text] = []
             for given in reversed(node[2]):  # the last one that has it counts
                 found = self.part(path, given, names, depth + 1)
+                if found == [()]:
+                    continue
                 if left_open and len(found) == 1:  # what it is if the caller says nothing
                     return [(left_open[0][0]._replace(default=found[0]),)]
                 if len(found) == 1 and len(found[0]) == 1 and isinstance(found[0][0], Param):
                     left_open = found
-                elif found != [()]:
+                else:
                     return left_open or found
             return left_open or [()]
         if node[0] in ("k", "s", "u"):

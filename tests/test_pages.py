@@ -160,7 +160,7 @@ class Pages(unittest.TestCase):
     var res = await rawFetch(path, Object.assign({}, o, { token: "" }));
     return res.json();
   }
-  function posted(path, opts) { return fetch(path, Object.assign({ method: "POST" }, opts)); }
+  function posted(path, opts) { return fetch(path, Object.assign({}, { method: "POST" }, {}, opts)); }
   root.U = { api: {
     list: function () { return request("/api/notes"); },
     patch: function (id, body) { return request("/api/notes/" + id, { method: "PATCH", body: body }); },
