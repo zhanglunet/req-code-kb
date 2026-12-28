@@ -191,7 +191,8 @@ def routes(truth: dict, said: Said, examples: dict) -> Count:
             count["found"] += bool(found)
             if not found:
                 examples["routes missed"].append(f"{method} {route}")
-    unreal = [e["id"] for e, _, _ in said.routes if e["id"] not in used]
+    # HEAD and OPTIONS are not in the reference: frameworks answer them by themselves.
+    unreal = [e["id"] for e, _, _ in said.routes if e["id"] not in used and e["method"] not in ("HEAD", "OPTIONS")]
     examples["routes that do not exist"] += unreal
     count["wrong"] = len(unreal)
     return count
