@@ -7,6 +7,7 @@ Repository code is what lies under $EV_ROOT and is not a test.
 import atexit
 import contextvars
 import functools
+import inspect
 import json
 import os
 import re
@@ -193,6 +194,19 @@ def django(mod):
     old = mod.BaseHandler.make_view_atomic
     def make(self, view):
         view = old(self, view)
+        if inspect.iscoroutinefunction(view):
+            @functools.wraps(view)
+            async def awaited(request, *a, **k):   # serving until the view is done
+                routes()
+                if NOW.get() is not None:
+                    return await view(request, *a, **k)
+                key = (request.method, "/" + request.resolver_match.route)
+                token = NOW.set(key); SERVED.add(key)
+                try:
+                    return await view(request, *a, **k)
+                finally:
+                    NOW.reset(token)
+            return awaited
         def served(request, *a, **k):
             routes()
             return serving(request.method, "/" + request.resolver_match.route, lambda: view(request, *a, **k))
