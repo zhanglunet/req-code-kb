@@ -67,6 +67,9 @@ class _Finder:
         self.routes: list[Route] = []
         self.mounts: dict[Site, list[_Mount]] = defaultdict(list)
         self.unclear: set[tuple[str, int]] = set()  # declarations not made out
+        # Api(app) can be in any file then, under any name.
+        self.rest = any(m.partition(".")[0] in _REST
+                        for file in project.files.values() for m in file.names.modules)
 
     # --- helpers -------------------------------------------------------
 
@@ -151,8 +154,7 @@ class _Finder:
         return any(isinstance(c.func, ast.Attribute) and c.func.attr in (
             *VERBS, "route", "api_route", "websocket", "include_router", "register_blueprint",
             "mount", "add_url_rule", "add_api_route", "add_namespace", "add_resource",
-            "namespace", "init_app") for c in file.calls) or any(  # Api(app), whatever it is called here
-            package in _REST for package in (m.partition(".")[0] for m in file.names.modules))
+            "namespace", "init_app") for c in file.calls) or self.rest
 
     def _decorated(self, node: ast.AST, call: ast.Call, file: SourceFile) -> None:
         name = call.func.attr

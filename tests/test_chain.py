@@ -210,6 +210,16 @@ class Flask(unittest.TestCase):
             "app.add_url_rule('/items', view_func=Items.as_view('items'))\n")}),
             {"GET /items": {"item": ["read"]}, "POST /items": {"item": ["write"]}})
 
+    def test_an_api_class_handed_on_by_another_file(self):
+        self.assertEqual(list(found({
+            "extensions.py": "from flask_restx import Api, Resource\n",
+            "api.py": ("from flask import Blueprint\nfrom extensions import Api as Rest\n"
+                       "bp = Blueprint('api', __name__)\napi = Rest(bp, prefix='/v1')\n"),
+            "views.py": ("from extensions import Resource\nfrom api import api\n"
+                         "@api.route('/items')\nclass Items(Resource):\n    def get(self): return []\n"),
+            "app.py": ("from flask import Flask\nfrom api import bp\nimport views\napp = Flask(__name__)\n"
+                       "app.register_blueprint(bp, url_prefix='/api')\n")})), ["GET /api/v1/items"])
+
     def test_classes_of_flask_restx(self):
         urls = found({"api.py": (
             "from flask import Blueprint\nfrom flask_restx import Api\n"
@@ -397,6 +407,32 @@ class Repositories(unittest.TestCase):
             "@app.route('/')\ndef home():\n    fn = Repo(User).save\n    return helper(Repo(Tag).save())\n")}
         data = chain.chains_of(files)
         self.assertTrue(chain.tables_of(data, data["routes"][0])["log"]["sure"])
+
+    def test_a_model_kept_by_a_bare_type(self):
+        for note in ("type", "Type", "typing.Type", "type | None", "type[Base]"):
+            files = {"models.py": self.MODELS, "app.py": (
+                "import typing\nfrom typing import Type\nfrom flask import Flask\n"
+                "from sqlalchemy import select\nfrom models import Base, User\napp = Flask(__name__)\n"
+                f"class Repo:\n    def __init__(self, model: {note}): self.model = model\n"
+                "    def all(self): return session.execute(select(self.model))\n"
+                "@app.route('/')\ndef home(): return Repo(User).all()\n")}
+            self.assertEqual(found(files), {"GET /": {"user": ["read"]}}, note)
+
+    def test_versions_that_skip_other_lines_are_kept_apart(self):
+        files = {"app.py": (
+            "from flask import Flask\napp = Flask(__name__)\n"
+            "class Writer:\n    def save(self, flag=False):\n"
+            "        if flag:\n            db.execute('insert into log values (1)')\n"
+            "class Wrapper:\n    def __init__(self, target): self.target = target\n"
+            "    def go(self): return self.target.save(True)\n"
+            "class Holder:\n    def __init__(self, model): self.model = model\n"
+            "    def save(self, flag=False):\n"
+            "        if flag:\n            db.execute('insert into log values (1)')\n"
+            "class A: pass\n"
+            "@app.route('/a')\ndef a(): return Wrapper(Holder).go()\n"
+            "@app.route('/b')\ndef b(): return Wrapper(Holder(A)).go()\n")}
+        data = chain.chains_of(files)
+        self.assertEqual([chain.tables_of(data, r)["log"]["sure"] for r in data["routes"]], [False, True])
 
     def test_relations_loaded_in_a_row(self):
         head = ("from flask import Flask\nfrom sqlalchemy import select\n"

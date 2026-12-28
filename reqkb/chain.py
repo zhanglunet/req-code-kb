@@ -737,7 +737,8 @@ def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
                 continue
             numbers: dict[tuple, int] = {}
             for key in keys:
-                leads = frozenset((group[to], line, way) for to, (line, way) in steps[key].calls.items())
+                leads = frozenset((group[to], line, way, frozenset(steps[key].sites.get(to, {}).items()))
+                                  for to, (line, way) in steps[key].calls.items())
                 new[key] = own, numbers.setdefault((group[key], itself[key], leads), len(numbers))
             count += len(numbers)
         done = count == len(set(group.values()))

@@ -387,7 +387,7 @@ class Project:
                         continue
                     if arg.annotation is None or any(
                             tail(part) in ("type", "Type") for part in ast.walk(arg.annotation)
-                            if isinstance(part, ast.Subscript)):
+                            if isinstance(part, ast.expr)):
                         return True
                     with self.running_for(()):
                         values = self.annotated(arg.annotation, owner[0])
