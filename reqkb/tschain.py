@@ -18,7 +18,7 @@ from .sqltables import HOLE, tables_in
 from .tsproject import EACH, TsProject, Value, read_config
 from .tspages import Pages
 from .tsrequests import Requests
-from .tsroutes import Asked, Finder, Place
+from .tsroutes import Asked, Finder, Place, TsRoute
 from .tsread import TsModule
 from .tstables import Tables
 
@@ -309,6 +309,9 @@ def script_chains(modules: dict[str, TsModule], settings: dict[str, str], copies
             continue
         kept_routes.append(route)
     finder.routes = kept_routes
+    apart = [r for r in finder.repeated if not any(_covers(reader, place, r) for place in steps)]
+    follow(r.handler for r in apart)
+    finder.routes += [r for r in apart if _touches([r.handler], steps)]
     routes = []
     for route in finder.routes:
         handed = _handed(route.handler, steps, finder)
@@ -374,6 +377,16 @@ def _sent(project: TsProject, finder: Finder, pages: Pages, reader: _Reader, ste
                     own.append({"line": one.line, "methods": list(one.methods), "urls": list(one.urls),
                                 "event": pages.event(place.path, unit) or ""})
     return {at: own for at, own in found.items() if own}, asked
+
+
+def _covers(reader: _Reader, place: Place, route: TsRoute) -> bool:
+    """Whether a step has the line that starts something."""
+    if place.path != route.path or place.asked is not None and not place.start <= route.line <= place.end:
+        return False
+    units = reader.project.modules[place.path].units
+    return any(units[u]["line"] <= route.line <= units[u]["end"] and any(
+        line == route.line and called == "setInterval" for _, line, _, called in units[u]["uses"])
+        for u in reader.units(place.path, place.unit))
 
 
 def _touches(starts: Iterable[Place], steps: dict[Place, _Step]) -> bool:

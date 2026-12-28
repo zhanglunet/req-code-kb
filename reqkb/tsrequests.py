@@ -209,6 +209,17 @@ class Requests:
                 if (found := self.part(path, spread, names, depth + 1)) != [()]:
                     return found
             return [()]
+        if node[0] == "c" and node[2] and any(v.name == ":Object.assign" for v in self.project.eval(path, node[1])):
+            left_open: list[Text] = []
+            for given in reversed(node[2]):  # the last one that has it counts
+                found = self.part(path, given, names, depth + 1)
+                if left_open and len(found) == 1:  # what it is if the caller says nothing
+                    return [(left_open[0][0]._replace(default=found[0]),)]
+                if len(found) == 1 and len(found[0]) == 1 and isinstance(found[0][0], Param):
+                    left_open = found
+                elif found != [()]:
+                    return left_open or found
+            return left_open or [()]
         if node[0] in ("k", "s", "u"):
             return [()]
         if node[0] in ("&&", "||", "?"):

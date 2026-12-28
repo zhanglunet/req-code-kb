@@ -339,6 +339,92 @@ class Chains(unittest.TestCase):
             "GET /spaces": {"spaces": "r"}, "DELETE /spaces/{param}": {"spaces": "w"},
             "GET /spaces/{param}/people": {"people": "r"}})
 
+    def test_a_part_handed_to_another_function(self):
+        found = self.chains({"w.ts": """async function inner(req: Request, s: any, path: string, noteId: string | null) {
+  const tree = path.match(/^\\/api\\/folders\\/([\\w-]+)\\/tree$/);
+  if (!tree && !noteId) return null;
+  if (noteId) {
+    if (req.method !== "PUT") return null;
+    await s.move();
+    return Response.json({ ok: true });
+  }
+  if (req.method !== "GET") return null;
+  return Response.json(await s.list());
+}
+async function outer(req: Request, s: any): Promise<Response | null> {
+  const path = new URL(req.url).pathname;
+  const isFolders = path === "/api/folders" || path.startsWith("/api/folders/");
+  const noteFolder = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/folder$/);
+  if (!isFolders && !noteFolder) return null;
+  const r = await inner(req, s, path, noteFolder?.[1] ?? null);
+  if (r) return r;
+  if (path === "/api/folders" && req.method === "GET") return Response.json(await s.list());
+  return null;
+}
+export default { async fetch(req: Request, env: any) {
+  const s = {
+    move: () => env.DB.prepare("UPDATE folders SET n = 1").run(),
+    list: () => env.DB.prepare("SELECT * FROM notes").all(),
+  };
+  const a = await outer(req, s);
+  if (a) return a;
+  return new Response("", { status: 404 });
+} };
+"""})
+        self.assertEqual(found, {"GET /api/folders": {"notes": "r"}, "GET /api/folders/{param}/tree": {"notes": "r"},
+                                 "PUT /api/notes/{param}/folder": {"folders": "w"}})
+
+    def test_a_group_with_words_and_what_only_some_paths_reach(self):
+        found = self.chains({"w.ts": """async function seen(req: Request, env: any, path: string, viewer: any) {
+  const id = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/plan/)?.[1] ?? null;
+  if (!id) return viewer;
+  await env.DB.prepare("SELECT * FROM plans").all();
+  return viewer;
+}
+export default { async fetch(req: Request, env: any) {
+  const path = new URL(req.url).pathname;
+  await seen(req, env, path, {});
+  if (path === "/api/notes") return Response.json(await env.DB.prepare("SELECT * FROM notes").all());
+  const m = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/tags(\\/history)?$/);
+  if (m && !m[2] && req.method === "PUT") return Response.json(await env.DB.prepare("DELETE FROM tags").run());
+  if (m && m[2] && req.method === "GET") return Response.json(await env.DB.prepare("SELECT * FROM log").all());
+  const kind = path.match(/^\\/api\\/kinds\\/(\\w+)$/);
+  if (kind) {
+    if (kind[1] === "big") await env.DB.prepare("SELECT * FROM big").all();
+    return Response.json(await env.DB.prepare("SELECT * FROM kinds").all());
+  }
+  if (m && m[2] === "/history" && req.method === "POST") return Response.json(await env.DB.prepare("DELETE FROM log").run());
+  const plan = path.match(/^\\/api\\/notes\\/([0-9a-f-]+)\\/plan$/);
+  if (plan) return Response.json(await env.DB.prepare("SELECT * FROM notes").all());
+  return new Response("", { status: 404 });
+} };
+"""})
+        self.assertEqual(found, {
+            "ANY /api/kinds/{param}": {"kinds": "r", "big": "r"},  # nothing else would show that table
+            "ANY /api/notes": {"notes": "r"}, "PUT /api/notes/{param}/tags": {"tags": "w"},
+            "GET /api/notes/{param}/tags/history": {"log": "r"}, "POST /api/notes/{param}/tags/history": {"log": "w"},
+            "ANY /api/notes/{param}/plan": {"notes": "r", "plans": "r"}})
+
+    def test_what_runs_again_and_again(self):
+        found = self.chains({"server.ts": """import { createServer } from "node:http";
+function startSync(db: any) {
+  setInterval(async () => { await db.prepare("UPDATE sync_state SET at = ?").bind(1).run(); }, 60000);
+  setInterval(() => console.log("up"), 1000);
+}
+export function start(db: any) {
+  startSync(db);
+  createServer(async (req, res) => {
+    const path = req.url;
+    if (path === "/live") {
+      setInterval(async () => { await db.prepare("SELECT * FROM events").all(); }, 5000);
+      res.end("");
+    }
+  }).listen(80);
+}
+"""})
+        self.assertEqual(found, {"ANY /live": {"events": "r"}, "定时 startSync.（匿名函数）": {"sync_state": "w"}})
+        self.assertEqual([r["trigger"] for r in self.data["routes"] if r["kind"] == "schedule"], ["每 1 分钟"])
+
     def test_a_list_of_routes(self):
         found = self.chains({"w.ts":
             "const get = (env: Env) => env.DB.prepare('SELECT * FROM a').all();\n"

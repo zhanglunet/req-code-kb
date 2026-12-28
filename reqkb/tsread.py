@@ -202,6 +202,7 @@ class _Reader:
                 self.later(self.returned, node.named_child(0), scope, unit, this)
         elif kind == "assignment_expression":
             self.assigned(node, scope, unit, this)
+            self.later(self.listened, node, scope, unit, this)
         elif kind == "if_statement":
             self.later(self.branch, node, scope, unit, this)
         elif kind == "switch_statement":
@@ -466,6 +467,7 @@ class _Reader:
             self.module.exports["default"] = self.add("d", number)
         elif node.type == "assignment_expression":
             self.assigned(node, scope, unit, this, number)
+            self.later(self.listened, node, scope, unit, this)
         if value.type in JS_FUNCTIONS:
             found = self.function(value, scope, unit, owner, this, number)
         elif value.type in _CLASSES:
@@ -811,6 +813,18 @@ class _Reader:
                 self.later(self.field_given, this, name[5:], right, scope)
             elif number is not None and ".prototype." in name:
                 self.later(self.prototype, name, scope, number)
+
+    def listened(self, node, scope: _Scope, unit: int, this: int) -> None:
+        """``button.onclick = save`` is ``button.addEventListener("click", save)``."""
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        if left.type == "member_expression" and (m := re.fullmatch(
+                r"on([a-z]+)", self.text(left.child_by_field_name("property")))):
+            called = self.add(".", self.expression(left.child_by_field_name("object"), scope, this), "addEventListener")
+            line, given = left.end_point.row + 1, self.expression(right, scope, this)
+            number = self.add("c", called, [self.add("s", m[1]), given], line)
+            self.module.units[unit]["uses"].append([number, line, "call", "addEventListener"])
+            if js_bare(right).type in JS_FUNCTIONS:  # no name in it is a use of its own
+                self.module.units[unit]["uses"].append([given, line, "reference", ""])
 
     def common(self, name: str, node, scope: _Scope, this: int, number: int | None,
                into: dict[str, int] | None = None) -> None:

@@ -149,6 +149,55 @@ class Pages(unittest.TestCase):
                     {"path": "public/a/page.js", "line": 7, "url": "/api/profile"}]})
                 self.assertIn("public/a/page.js:7  /api/profile", chain.summary(self.data))
 
+    def test_plain_scripts(self):
+        """Options put together with Object.assign, onclick, and later."""
+        core = """(function (root) {
+  async function rawFetch(path, opts) {
+    return fetch(path, { method: opts.method || "GET", body: opts.body });
+  }
+  async function request(path, opts) {
+    var o = opts || {};
+    var res = await rawFetch(path, Object.assign({}, o, { token: "" }));
+    return res.json();
+  }
+  function posted(path, opts) { return fetch(path, Object.assign({ method: "POST" }, opts)); }
+  root.U = { api: {
+    list: function () { return request("/api/notes"); },
+    patch: function (id, body) { return request("/api/notes/" + id, { method: "PATCH", body: body }); },
+    archive: function (id) { return request("/api/notes/" + id + "/archive", { method: "PUT" }); },
+    add: function () { return posted("/api/notes", {}); },
+    drop: function () { return posted("/api/tags", { method: "DELETE" }); },
+    odd: function () { return fetch("/api/tags", { method: pick() }); },
+  } };
+})(window);
+"""
+        page = """(function () {
+  var b = document.querySelector("#b"), c = document.querySelector("#c");
+  if (b) b.onclick = async function () { await U.api.patch("a1", {}); };
+  function drop() { U.api.drop(); }
+  c.onclick = drop;
+  c.addEventListener("click", function () { setTimeout(function () { U.api.list(); }, 0); });
+  window.onload = function () { U.api.add(); };
+  c.onchange = () => U.api.archive("a1");
+  c.oninput = () => U.api.odd();
+})();
+"""
+        server = "import { Hono } from 'hono';\nconst app = new Hono();\n" + "".join(
+            f"app.{verb}('{url}', (c) => c.text(''));\n" for verb, url in (
+                ("get", "/api/notes"), ("post", "/api/notes"), ("get", "/api/notes/:id"), ("patch", "/api/notes/:id"),
+                ("put", "/api/notes/:id/archive"), ("get", "/api/tags"), ("delete", "/api/tags"),
+                ("get", "/archive")))
+        found = self.pages({"public/index.html": "<script src='/core.js'></script>\n<script src='/page.js'></script>\n",
+                            "public/core.js": core, "public/page.js": page}, server)
+        self.assertEqual(found, {"public/index.html": [
+            "DELETE /api/tags", "GET /api/notes", "GET /api/tags", "PATCH /api/notes/{id}", "POST /api/notes",
+            "PUT /api/notes/{id}/archive"]})
+        self.assertEqual(self.data["requests"], {"matched": 6, "unmatched": [], "unseen": []})
+        self.assertEqual({way for way, _ in self.calls("odd").values()}, {"candidates"})  # any method
+        self.assertEqual(self.calls("page.js"), {
+            "b.onclick": ("event", "点击"), "drop": ("event", "点击"), "list": ("event", "点击"), "onload": ("call", ""),
+            "c.onchange": ("event", "修改"), "c.oninput": ("event", "输入")})
+
     def test_react_router_and_buttons(self):
         found = self.pages({
             "src/main.tsx": START,

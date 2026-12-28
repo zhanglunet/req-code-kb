@@ -504,7 +504,10 @@ class TsProject:
         for value in self.eval(path, node[1]):
             if value.kind == "ext":
                 last = value.name.rpartition(".")[2]
-                if value.name in (":Object.freeze", ":Object.assign", ":structuredClone") and node[2]:
+                if value.name == ":Object.assign":
+                    for given in node[2]:
+                        yield from self.eval(path, given)
+                elif value.name in (":Object.freeze", ":structuredClone") and node[2]:
                     yield from self.eval(path, node[2][0])
                 elif last in _SAME_FUNCTION and node[2]:
                     yield from self.eval(path, node[2][0])

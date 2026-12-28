@@ -24,6 +24,7 @@ NO_ADDRESS = "地址要运行时才知道"
 OTHER_SITE = "请求的是别的网站"
 NO_ENDPOINT = "没有找到对应的后端接口"
 NO_METHOD = "有这个路径的接口，但方法对不上"
+NO_METHOD_KNOWN = "方法不确定"
 A_FILE = "像是静态文件"
 TOO_MANY = "路径里有一段要运行时才知道，定不下是哪个接口"
 NO_SERVER = "这个仓库里没有找到后端接口"
@@ -159,7 +160,7 @@ def connect(data: dict, sent: dict[int, list], asked: dict[str, set[str]],
             if found:
                 matched += 1
                 # Methods of one path that all fit are as good as one.
-                way = REQUEST if len(found) == 1 else CANDIDATES
+                way = REQUEST if len(found) == 1 and HOLE not in "".join(request["methods"]) else CANDIDATES
                 for index in found:
                     to = step_of(index)
                     if all(call["to"] != to for call in step["calls"]):
@@ -168,7 +169,7 @@ def connect(data: dict, sent: dict[int, list], asked: dict[str, set[str]],
                 continue
             shown = min(zip(why, request["urls"]), key=lambda one: (one[0] != TOO_MANY, _ORDER.index(one[0])))
             entry = {"line": request["line"], "method": "、".join(
-                m.replace(HOLE, DYNAMIC) for m in request["methods"]),
+                NO_METHOD_KNOWN if HOLE in m else m for m in request["methods"]),
                 "url": re.sub("(?<!:)//+", "/", shown[1]).replace(HOLE, DYNAMIC) or DYNAMIC, "why": shown[0]}
             step.setdefault("unmatched", []).append(entry)
             unmatched.append({"path": step["path"]} | entry)
@@ -202,6 +203,8 @@ def _unseen(data: dict, asked: dict[str, set[str]], endpoints: Endpoints,
                 known_here = everywhere if re.search(r"[\w$\"']\s*[:=]\s*$", before) else known.get(path, ())
                 if text in pages or _LINK_RE.search(before) or any(url.startswith(text) for url in known_here):
                     continue
+                if before.rstrip().endswith("+") and _WRITTEN_RE.search(before + '"'):
+                    continue  # "/notes/" + id + "/archive": the end of one
                 url = text + HOLE if text.endswith("/") or line[m.end():m.end() + 2] == "${" else text
                 if endpoints.has(url):
                     found.append({"path": path, "line": number, "url": url.replace(HOLE, DYNAMIC)})
