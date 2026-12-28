@@ -762,6 +762,35 @@ class Django(unittest.TestCase):
             with self.subTest(given):
                 self.assertEqual(used(*given), expected)
 
+    def test_a_serializer_checks_those_inside_it(self):
+        def used(field: str) -> dict:
+            files = self.API | {"api/serializers.py": (
+                "from rest_framework import serializers\nfrom api.models import Dog, Log\n"
+                "class Child(serializers.Serializer):\n    name = serializers.CharField()\n"
+                "    def validate_name(self, name): Log.objects.get()\n"
+                f"class DogSerializer(serializers.Serializer):\n    child = {field}\n")}
+            data = chain.chains_of(files)
+            route = next(r for r in data["routes"] if r["method"] == "POST")
+            return {name: t["sure"] for name, t in chain.tables_of(data, route).items()}
+
+        self.assertEqual(used("Child(write_only=True)"), {"api_log": False})
+        self.assertEqual(used("Child(many=True)"), {"api_log": False})
+        self.assertEqual(used("Child(read_only=True)"), {})
+
+    def test_routers_inside_routers(self):
+        files = self.API | {"api/urls.py": (
+            "from rest_framework.routers import SimpleRouter\nfrom api.views import Listed\n"
+            "from rest_framework_nested.routers import NestedSimpleRouter\n"
+            "from rest_framework.viewsets import ViewSet\n"
+            "class Items(ViewSet):\n    def list(self, request): pass\n"
+            "users = SimpleRouter()\nusers.register('users', Items)\n"
+            "accounts = NestedSimpleRouter(users, 'users', lookup='user')\naccounts.register('accounts', Items)\n"
+            "items = NestedSimpleRouter(accounts, 'accounts')\nitems.register('items', Items)\n"
+            "urlpatterns = users.urls + accounts.urls + items.urls\n")}
+        self.assertLessEqual(
+            {"GET /users/", "GET /users/<user_pk>/accounts/",
+             "GET /users/<user_pk>/accounts/<nested_2_pk>/items/"}, set(found(files)))
+
     def test_hooks_run_only_when_the_method_asks_for_them(self):
         """An object's permissions are checked by ``get_object``, and rows
         are filtered by ``filter_queryset``: neither by the address."""

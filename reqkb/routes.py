@@ -522,13 +522,23 @@ class _Finder:
         if site := self._router(node.value, path):
             self._registry(site, prefix, self.project.files[site[0]].calls[site[1]], {site})
 
+    def _nested(self, router: ast.Call, path: str, depth: int = 0) -> list[str]:
+        """What stands before the addresses of a router of
+        drf-nested-routers, one part for each router above it."""
+        if not tail(router.func).startswith("Nested") or depth > _MAX_DEPTH:
+            return []
+        parts = []
+        above = self.argument(router, 0, "parent_router")
+        if above := above and self._router(above, path):
+            parts = self._nested(self.project.files[above[0]].calls[above[1]], above[0], depth + 1)
+        prefix = self.text(self.argument(router, 1, "parent_prefix"), path) or ""
+        lookup = self.text(self.keyword(router, "lookup"), path) or f"nested_{len(parts) + 1}"
+        return [*parts, f"{_plain_path(prefix).strip('/')}/<{lookup}_pk>/"]
+
     def _registry(self, site: Site, prefix: str, router: ast.Call, seen: set[Site]) -> None:
         end = self.keyword(router, "trailing_slash")
         end = "" if isinstance(end, ast.Constant) and end.value is False else "/"
-        if tail(router.func).startswith("Nested") and router.args:  # of drf-nested-routers
-            above = self.text(self.argument(router, 1, "parent_prefix"), site[0]) or ""
-            lookup = self.text(self.keyword(router, "lookup"), site[0]) or "nested_1"
-            prefix += f"{_plain_path(above).strip('/')}/<{lookup}_pk>/"
+        prefix += "".join(self._nested(router, site[0]))
         for call, where in self._registered.get(site, ()):
             if call.func.attr == "extend":
                 other = call.args[0] if call.args else None

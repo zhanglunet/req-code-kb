@@ -308,12 +308,24 @@ class _Reader:
                 if project.is_function(found) and found.path not in project.outside:
                     self._lead(step, found.runs, 0, way)
 
+        def nested(call: ast.Call, path: str) -> None:
+            """Another serializer as a field: there may be no rows for it."""
+            for other in project.eval(call, path):
+                if other.kind == "instance" and other.path in project.files:
+                    for method in project.attribute(other, inner):
+                        if project.is_function(method):
+                            self._lead(step, method.runs, 0, REFERENCE)
+
         fields, meta = self._declared(owners), self._meta(owners)
+        inner = "run_validation" if name == "to_internal_value" else name
         if name == "to_internal_value":
             for method in dict.fromkeys(m for owner in owners for m in project.class_of(owner).methods):
                 if method.startswith("validate_") \
                         and (way := self._validated(fields, meta, method.removeprefix("validate_"))):
                     lead(method, way)
+            for field_, (call, path) in fields.items():
+                if isinstance(call, ast.Call) and not _says(call, "read_only") and not self._left_out(meta, field_):
+                    nested(call, path)
             return
         for field_, (call, path) in fields.items():
             if not isinstance(call, ast.Call) or _says(call, "write_only") or self._left_out(meta, field_):
@@ -323,13 +335,7 @@ class _Reader:
                     (k.value for k in call.keywords if k.arg == "method_name"), None)
                 lead(named.value if isinstance(named, ast.Constant) else f"get_{field_}")
                 continue
-            # Another serializer: there may be no rows for it.
-            for other in project.eval(call, path):
-                if other.kind != "instance" or other.path not in project.files:
-                    continue
-                for shows in project.attribute(other, "to_representation"):
-                    if project.is_function(shows):
-                        self._lead(step, shows.runs, 0, REFERENCE)
+            nested(call, path)
 
     def _declared(self, owners: list[Key]) -> dict[str, tuple[ast.expr, str]]:
         """The names a serializer has, the nearest class first, and the
