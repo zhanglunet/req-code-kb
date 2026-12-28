@@ -14,6 +14,7 @@ import warnings
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from functools import cached_property
+from itertools import islice
 from typing import NamedTuple
 
 from .names import Names
@@ -24,6 +25,7 @@ from .testlinks import Module, _Resolver
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _MAX_DEPTH = 24
 _MAX_TEXTS = 8  # versions kept of a text put together in branches
+_MAX_STEPS = 5000  # expressions gone through for one text
 _EXCEPT_RE = re.compile(r"^(\s*except\*?\s+)([\w.]+(?:\s*,\s*[\w.]+)+)\s*:", re.M)
 Key = tuple[str, int]  # (path, index among its definitions)
 # Annotations that stand for what is in them, and those holding many.
@@ -94,6 +96,23 @@ class Answer(frozenset):
 
     def __iter__(self) -> Iterator[Value]:
         return iter(sorted(frozenset.__iter__(self)))
+
+
+def _told_apart(values: Iterable[Value]) -> Iterator[Value]:
+    """The values without those that differ from another one only in the
+    calls along the way: where ``query = query.filter(...)`` is written
+    ten times, any of them may have run, in any order."""
+    shortest: dict[tuple, Value] = {}
+    for value in values:
+        if value.kind != "ext" or value.name.count("()") < 2:
+            yield value
+            continue
+        start = value.name.partition("()")[0]
+        same = value.path, value.index, start, value.last, value.name.endswith("()")
+        known = shortest.get(same)
+        if known is None or (len(value.name), value.name) < (len(known.name), known.name):
+            shortest[same] = value
+    yield from shortest.values()
 
 
 class SourceFile:
@@ -189,6 +208,7 @@ class Project:
         self._passing: dict[tuple, frozenset[Value]] = {}
         self._active: set[tuple] = set()
         self._reading: set[ast.expr] = set()
+        self._steps = 0  # taken for the text being read
         self._cut = 0  # how often a question was left unanswered to end a loop
 
     # --- definitions ---------------------------------------------------
@@ -513,7 +533,7 @@ class Project:
         self._active.add(question)
         cut = self._cut
         try:
-            found = Answer(work())
+            found = Answer(_told_apart(work()))
         finally:
             self._active.discard(question)
         # An answer cut short only holds for the question it was part of.
@@ -699,6 +719,11 @@ class Project:
         # A name put together from itself: query = query.strip()
         if node is None or depth > _MAX_DEPTH or node in self._reading:
             return None
+        if not self._reading:
+            self._steps = 0
+        self._steps += 1
+        if self._steps > _MAX_STEPS:
+            return None
         self._reading.add(node)
         try:
             return self._texts(node, path, depth + 1)
@@ -735,9 +760,16 @@ class Project:
         file = self._file(path)
         if isinstance(node, ast.Name):
             bindings = file.names.bindings(node)
-            found = [text for b in bindings if isinstance(b, ast.expr) and b not in file.added
-                     and not (isinstance(b, ast.Name) and not isinstance(b.ctx, ast.Load))
-                     for text in self.texts(b, path, depth) or ()][:_MAX_TEXTS]
+            if depth > _MAX_DEPTH - 8:
+                # Soon too deep: take what the text starts with first.
+                bindings = sorted(bindings, key=lambda b: isinstance(b, ast.expr) and any(
+                    isinstance(part, ast.Name) and part.id == node.id for part in ast.walk(b)))
+            # No more is read than is kept: each part added in
+            # sql = sql + "..." leads to all the others again.
+            found = list(islice(
+                (text for b in bindings if isinstance(b, ast.expr) and b not in file.added
+                 and not (isinstance(b, ast.Name) and not isinstance(b.ctx, ast.Load))
+                 for text in self.texts(b, path, depth) or ()), _MAX_TEXTS))
             if found and (more := [self.texts(file.added[b], path, depth) or [HOLE]
                                    for b in bindings if isinstance(b, ast.AST) and b in file.added]):
                 rest = "".join(part[0] for part in more)
