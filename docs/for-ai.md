@@ -32,7 +32,11 @@ reqkb impact PRD-31 --json                     # 需求
   `reqkb impact` 的结果里，`endpoints` 是会受影响的接口，查需求时还有 `tables`；`changed` 为 `true` 是改过它，
   为 `false` 是只经过。`reqkb impact <表名> --json` 列出读写一张表的接口和相关需求。见[调用链](chain.md)。
 - 查的是最近一次提交，你还没提交的改动不在里面。
-- `used_by` 为空不等于没人用。按名字动态加载的、通过命令行或网络调用的都看不到，删代码前要另外用文本搜索确认。
+- **没列出来不等于没有，而且漏掉时不一定有提示。** 只能说“reqkb 没有查到”，不能说“没有”“没用到”或“不受影响”：
+  - 接口查不到，用文本搜索路由地址，再打开处理它的代码看。
+  - 接口下没列出某张表，不说明它不读写这张表。改表、删字段之前，搜索表名、模型名和字段名，逐个打开确认。
+  - `unknown` 和 `unmatched` 为空，不代表查全了。
+- `used_by`、`endpoints` 为空不等于没人用。按名字动态加载的、通过命令行或网络调用的都看不到，删代码前要另外用文本搜索确认。
 - 默认只有 Python 有 `used_by` 和 `chain` 的结果。TypeScript 和 JavaScript 要启用（见第 1 步），别的语言只能查到为哪些需求改过，
   `analysed` 是 `false`。这时用文本搜索文件名和函数名，确认谁在用它。
 
@@ -54,7 +58,7 @@ git rev-parse --is-shallow-repository
 pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
 ```
 
-需要 Python 3.10 以上。没有 `pipx` 就建一个虚拟环境，在里面用 `pip install`，不要改系统自带的 Python。
+已经装过的，先运行 `pipx upgrade reqkb` 更新。需要 Python 3.10 以上。没有 `pipx` 就建一个虚拟环境，在里面用 `pip install`，不要改系统自带的 Python。
 第二条输出 `true` 时，先运行 `git fetch --unshallow`。
 
 ### 第 2 步：找出需求编号的写法
@@ -187,7 +191,7 @@ jobs:
 结果里 `analysed` 是 `true` 时，再看 `used_by`：逐个检查用到它的代码，改完跑列出的测试。
 `analysed` 是 `false` 时，它不知道谁在用这个文件，要用文本搜索文件名和函数名来确认。
 没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
-结果为空不等于没人用：按名字动态调用的看不出来。
+没列出来不等于没有，而且漏掉时不一定有提示。删代码、改接口或改表之前，另外用文本搜索接口地址、表名和函数名确认。
 提交标题要写需求编号，例如 `[PRD-31] 导出报表`。
 ```
 

@@ -1,3 +1,6 @@
 """req-code-kb: build a minimal complete context KB per requirement."""
 
-__version__ = "0.1.0"
+try:
+    from ._version import __version__  # written by setup.py on installing
+except ImportError:
+    __version__ = "0.2.0"

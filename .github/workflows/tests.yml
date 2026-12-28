@@ -59,6 +59,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q "$GITHUB_WORKSPACE[mcp]"
+          # Each commit has its own version, or an upgrade keeps the old code.
+          [ "$("$RUNNER_TEMP/venv/bin/reqkb" --version)" = "reqkb 0.2.$(git rev-list --count HEAD)+g$(git rev-parse --short=7 HEAD)" ]
           cd "$RUNNER_TEMP"
           venv/bin/reqkb impact reqkb/trace.py --repo "$GITHUB_WORKSPACE" --id '#\d+'
           venv/bin/reqkb chain --repo "$GITHUB_WORKSPACE" --out chain.html
