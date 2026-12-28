@@ -4,7 +4,7 @@
 反过来，也能从一张表或一个函数查到会用到它的起点。
 
 起点可以是网站的接口、[前端的页面](#前端)，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。支持 Python、TypeScript 和 JavaScript。
-Python 的接口认 Flask、FastAPI 和 Django（含 Django REST framework 的常见写法），默认安装就能用。
+Python 的接口认 Flask（含 Flask-RESTX、Flask-RESTful 的资源类）、FastAPI 和 Django（含 Django REST framework 的常见写法），默认安装就能用。
 TypeScript 和 JavaScript 认常见框架，也认自己判断路径的写法，要先[启用](#别的语言)。
 只读源码，不运行程序，不连数据库，也不调用大模型。
 

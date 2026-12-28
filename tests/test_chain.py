@@ -210,6 +210,44 @@ class Flask(unittest.TestCase):
             "app.add_url_rule('/items', view_func=Items.as_view('items'))\n")}),
             {"GET /items": {"item": ["read"]}, "POST /items": {"item": ["write"]}})
 
+    def test_classes_of_flask_restx(self):
+        urls = found({"api.py": (
+            "from flask import Blueprint\nfrom flask_restx import Api\n"
+            "from tags import ns\nfrom users import users\n"
+            'bp = Blueprint("api", __name__, url_prefix="/api")\n'
+            'api = Api(bp, prefix="/v1")\napi.add_namespace(ns)\n'
+            'api.add_namespace(users, "/people")\nmine = api.namespace("mine")\n'
+            '@mine.route("/")\nclass Mine:\n    def get(self): return 1\n'),
+            "tags.py": (
+            "from flask_restx import Namespace, Resource\nns = Namespace('tags')\n"
+            '@ns.route("", "/all")\nclass Tags(Resource):\n    @ns.doc(id="x")\n'
+            '    def get(self): db.execute("select * from tag")\n'
+            '    def post(self): db.execute("insert into tag values (1)")\n'
+            "    def helper(self): return 1\n"),
+            "users.py": (
+            "from flask_restx import Namespace, Resource\n"
+            "users = Namespace('users', path='/users')\n"
+            '@users.route("/<int:id>")\n@users.param("id", "which")\nclass User(Resource):\n'
+            "    def delete(self, id): return 1\n"),
+            "app.py": (
+            "from flask import Flask\nfrom api import bp\n"
+            "app = Flask(__name__)\napp.register_blueprint(bp)\n")})
+        read, write = {"tag": ["read"]}, {"tag": ["write"]}
+        self.assertEqual(urls, {
+            "GET /api/v1/tags": read, "POST /api/v1/tags": write,
+            "GET /api/v1/tags/all": read, "POST /api/v1/tags/all": write,
+            "DELETE /api/v1/people/<int:id>": {}, "GET /api/v1/mine/": {}})
+
+    def test_resources_added_to_an_api(self):
+        code = ("from flask import Flask\nfrom flask_restful import Api, Resource\n"
+                "app = Flask(__name__)\nclass Post(Resource):\n"
+                "    def get(self): return 1\n    def put(self): return 1\n%s")
+        for made in ('api = Api(app)\napi.add_resource(Post, "/post", "/old")\n',
+                     'api = Api()\napi.add_resource(Post, "/post", "/old")\napi.init_app(app)\n'):
+            data = chain.chains_of({"app.py": code % made})
+            self.assertEqual({f"{r['method']} {r['url']}": r["unknown"] for r in data["routes"]},
+                             {"GET /post": [], "PUT /post": [], "GET /old": [], "PUT /old": []})
+
     def test_a_declaration_that_cannot_be_followed_is_told(self):
         data = chain.chains_of({"app.py": (
             "from flask import Blueprint\n"
