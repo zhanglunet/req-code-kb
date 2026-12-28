@@ -583,6 +583,70 @@ class Django(unittest.TestCase):
             {"GET /v1/dogs/": {"api_dog": ["read"]}, "DELETE /v1/dogs/<pk>/": {"api_dog": ["read", "write"]},
              "POST /v1/dogs/<pk>/bark/": {}})
 
+    API = {
+        "api/__init__.py": "", "api/models.py": (
+            "from django.db import models\nclass Kennel(models.Model): pass\n"
+            "class Log(models.Model): pass\n"
+            "class Dog(models.Model): home = models.ForeignKey(Kennel)\n"),
+        "api/serializers.py": (
+            "from rest_framework import serializers\nfrom api.models import Dog, Kennel, Log\n"
+            "class KennelSerializer(serializers.ModelSerializer):\n    class Meta: model = Kennel\n"
+            "class DogSerializer(serializers.ModelSerializer):\n    home = KennelSerializer()\n"
+            "    age = serializers.SerializerMethodField()\n    name = serializers.CharField()\n"
+            "    class Meta: model = Dog\n"
+            "    def get_age(self, dog): return 1\n    def validate_name(self, name): return name\n"
+            "    def update(self, dog, data):\n        Log.objects.create()\n"
+            "        return super().update(dog, data)\n"),
+        "api/views.py": (
+            "from rest_framework import generics, permissions, viewsets\n"
+            "from rest_framework.decorators import action\n"
+            "from api.models import Dog\nfrom api.serializers import DogSerializer\n"
+            "class IsOwner(permissions.BasePermission):\n"
+            "    def has_permission(self, request, view): return True\n"
+            "    def has_object_permission(self, request, view, dog): return True\n"
+            "class Base(viewsets.ModelViewSet):\n    permission_classes = [IsOwner]\n"
+            "    def perform_create(self, serializer): serializer.save(by=self.request.user)\n"
+            "class Dogs(Base):\n    queryset = Dog.objects.all()\n    serializer_class = DogSerializer\n"
+            "    http_method_names = ['get', 'post', 'put', 'delete']\n    lookup_field = 'slug'\n"
+            "    @action(detail=True, url_path='tag/(?P<tag>[a-z]+)')\n    def tag(self, request, slug, tag): pass\n"
+            "    @tag.mapping.delete\n    def untag(self, request, slug, tag): self.get_object()\n"
+            "class Listed(generics.ListAPIView):\n    serializer_class = DogSerializer\n"
+            "    def get_queryset(self): return Dog.objects.filter(old=True)\n"),
+        "api/urls.py": (
+            "from django.conf.urls.i18n import i18n_patterns\nfrom django.urls import include, path\n"
+            "from rest_framework import routers\nfrom api.views import Dogs, Listed\n"
+            "class Root(routers.DefaultRouter): pass\n"
+            "inner = routers.SimpleRouter()\ninner.register(viewset=Dogs, prefix='dogs')\n"
+            "router = Root(trailing_slash=False)\nrouter.registry.extend(inner.registry)\n"
+            "urlpatterns = [path('v1/', include(router.urls)), path('old/', Listed.as_view()),\n"
+            "               path('two/<slug>/', Dogs.as_view({'get': 'retrieve'}))]\n"
+            "urlpatterns += i18n_patterns(path('home/', Listed.as_view()), path('x/', Listed.as_view()))\n")}
+
+    def test_what_django_rest_framework_does_alone(self):
+        row, new = {"api_dog": ["read"], "api_kennel": ["mention"]}, {"api_dog": ["write"], "api_kennel": ["mention"]}
+        self.assertEqual(found(self.API), {
+            "GET /v1/dogs": row, "POST /v1/dogs": new, "GET /v1/dogs/<slug>": row,
+            "PUT /v1/dogs/<slug>": {"api_dog": ["read", "write"], "api_kennel": ["mention"], "api_log": ["write"]},
+            "DELETE /v1/dogs/<slug>": {"api_dog": ["read", "write"]},
+            "GET /v1/dogs/<slug>/tag/<tag>": {}, "DELETE /v1/dogs/<slug>/tag/<tag>": {"api_dog": ["read"]},
+            "GET /old/": row, "GET /two/<slug>/": row,
+            "GET /<dynamic>/home/": row, "GET /<dynamic>/x/": row})
+
+    def test_the_steps_of_a_framework_are_not_shown(self):
+        data = chain.chains_of(self.API)
+        self.assertLessEqual({step["path"] for step in data["steps"]}, set(self.API))
+
+        def reached(start: str) -> set[str]:
+            route = next(r for r in data["routes"] if f"{r['method']} {r['url']}" == start)
+            return {data["steps"][at]["name"] for at, way in chain.reach(data, route).items() if way.sure}
+
+        self.assertEqual(reached("GET /v1/dogs"), {"Dogs", "IsOwner.has_permission", "DogSerializer.get_age"})
+        self.assertEqual(reached("POST /v1/dogs"), {
+            "Dogs", "IsOwner.has_permission", "Base.perform_create", "DogSerializer.get_age",
+            "DogSerializer.validate_name"})
+        self.assertIn("IsOwner.has_object_permission", reached("PUT /v1/dogs/<slug>"))
+        self.assertIn("DogSerializer.update", reached("PUT /v1/dogs/<slug>"))
+
 
 class Unsure(unittest.TestCase):
     """What the source does not settle is said, not guessed."""

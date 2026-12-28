@@ -85,11 +85,11 @@ a { color: var(--accent); }
 const D = JSON.parse(document.getElementById("data").textContent);
 const $ = id => document.getElementById(id);
 const HOW = {read: "读", write: "写", schema: "改结构", mention: "提到"};
-const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", prepared: "准备好了后台任务，不一定投递", group: "命令组，先执行", candidates: "可能是这几个里的一个", before: "先执行", middleware: "中间件，先执行", event: "操作时执行", render: "页面里的组件", request: "发请求"};
+const WAY = {call: "", depends: "依赖注入", decorator: "装饰器", reference: "只是引用，不一定执行", override: "可能是这个子类的实现", async: "放到后台异步执行", prepared: "准备好了后台任务，不一定投递", group: "命令组，先执行", candidates: "可能是这几个里的一个", before: "先执行", middleware: "中间件，先执行", event: "操作时执行", render: "页面里的组件", request: "发请求", framework: "由框架调用"};
 const KINDS = {page: "页面", http: "接口", schedule: "定时任务", task: "后台任务", message: "消息消费", command: "命令"};
 const kinds = Object.keys(KINDS).filter(k => D.routes.some(r => r.kind === k));
 const NOUN = kinds.every(k => k === "http") ? "接口" : "起点";
-const SURE = new Set(["call", "depends", "decorator", "async", "group", "before", "middleware", "event", "render", "request"]);
+const SURE = new Set(["call", "depends", "decorator", "async", "group", "before", "middleware", "event", "render", "request", "framework"]);
 const how = c => !c.event ? WAY[c.way] : c.event + "时" + (c.way === "event" ? "" : WAY[c.way]);
 
 // Text goes in as text: names and SQL are written by others.

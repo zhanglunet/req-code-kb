@@ -39,13 +39,15 @@ GROUP = "group"  # of commands
 CANDIDATES = "candidates"  # one of several functions, all of them given
 BEFORE, MIDDLEWARE = "before", "middleware"  # of a request
 EVENT, RENDER, REQUEST = "event", "render", "request"  # in a front end
+FRAMEWORK = "framework"  # by way of code of a framework
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
         OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
         PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行",
         CANDIDATES: "可能是这几个里的一个", BEFORE: "先执行", MIDDLEWARE: "中间件，先执行",
-        EVENT: "操作时执行", RENDER: "页面里的组件", REQUEST: "发请求"}
+        EVENT: "操作时执行", RENDER: "页面里的组件", REQUEST: "发请求", FRAMEWORK: "由框架调用"}
 UNLIKELY = "按传入的参数走不到这里，不一定执行"
-SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST}
+SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST,
+        FRAMEWORK}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
               "read_sql_query", "exec_driver_sql", "mogrify", "iterate", "query", "sql", "SQL"}
@@ -292,6 +294,42 @@ class _Reader:
             self.seen[table, how] = access = Access(line, how, table, by)
             step.accesses.append(access)
         self.seen[table, how].lines.add(line)
+
+    def fields(self, key: Key, step: Step) -> None:
+        """What a serializer of Django REST framework does for its fields."""
+        project, name = self.project, self.project.qualname(key).rpartition(".")[2]
+        if name not in ("to_representation", "run_validation") or len(key) < 3:
+            return
+        owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
+        value = Value("instance", *key[2][:2], made=key[2][2])
+
+        def lead(method: str) -> None:
+            for found in project.attribute(value, method):
+                if project.is_function(found) and found.path not in project.outside:
+                    self._lead(step, found.runs, 0, CALL)
+
+        for owner in owners:
+            if name == "run_validation":
+                for method in project.class_of(owner).methods:
+                    if method.startswith("validate_"):
+                        lead(method)
+                continue
+            for field_, given in project.class_of(owner).attributes.items():
+                for call, _ in given:
+                    if not isinstance(call, ast.Call):
+                        continue
+                    if tail(call.func) == "SerializerMethodField":
+                        named = call.args[0] if call.args else next(
+                            (k.value for k in call.keywords if k.arg == "method_name"), None)
+                        lead(named.value if isinstance(named, ast.Constant) else f"get_{field_}")
+                        continue
+                    # Another serializer: there may be no rows for it.
+                    for other in project.eval(call, owner[0]):
+                        if other.kind != "instance" or other.path not in project.files:
+                            continue
+                        for shows in project.attribute(other, "to_representation"):
+                            if project.is_function(shows):
+                                self._lead(step, shows.runs, 0, REFERENCE)
 
     def _injected(self, arg: ast.arg, file, step: Step) -> None:
         path = file.path
@@ -701,9 +739,14 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
                 if isinstance(project.node((key[0], index)), FUNCTIONS):
                     reader._lead(step, (key[0], index), project.node((key[0], index)).lineno,
                                  REFERENCE)
+        if key[0] in project.outside:
+            reader.fields(key, step)
         waiting += step.calls
-    steps = _merged(steps)
+    if project.outside:
+        steps = _folded(project, routes, steps)
+    steps, same = _merged(steps)
     number = {key: i for i, key in enumerate(steps)}
+    number |= {key: number[other] for key, other in same.items()}
     tables: dict[str, Table] = {}
     for table in reader.models.values():
         if table.name not in tables or table.path and not tables[table.name].path:
@@ -718,13 +761,81 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
     }
 
 
-def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
-    """One step for a function that does the same whatever it runs for."""
+def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> dict[Key, Step]:
+    """Without the steps of a framework: what they lead to is done by
+    whatever called them. An endpoint the framework answers alone is
+    answered by the class of the project."""
+    outside = project.outside
+
+    def inside(step: Step, start: Key, line: int, way: str, doing: str) -> None:
+        """Takes over what ``start`` leads to, all of it at one line."""
+        work, seen = [(start, way in SURE)], set()
+        while work:
+            key, sure = work.pop()
+            if (key, sure) in seen or (key, True) in seen:
+                continue
+            seen.add((key, sure))
+            for a in steps[key].accesses:
+                how = a.how if sure else MENTION
+                old = next((b for b in step.accesses if (b.table, b.how) == (a.table, how)), None)
+                if old is None:
+                    step.accesses.append(old := Access(line, how, a.table, a.by))
+                old.lines.add(line)
+            name = project.qualname(key).rpartition(".")[2]
+            for to, (_, how) in steps[key].calls.items():
+                certain = sure and how in SURE
+                target = project.qualname(to).rpartition(".")[2]
+                if name == "save" and target in ("create", "update") and target != doing:
+                    if doing:
+                        continue
+                    certain = False  # it is one of the two
+                if to[0] in outside:
+                    work.append((to, certain))
+                    continue
+                old = step.calls.get(to)
+                if old is None or old[1] not in SURE and certain:
+                    step.calls[to] = line, FRAMEWORK if certain else REFERENCE
+                if certain:
+                    step.sites.setdefault(to, {})[line] = frozenset()
+
+    def purpose(key: Key) -> str:
+        name = project.qualname(key).rpartition(".")[2].removeprefix("perform_").removeprefix("partial_")
+        return {"post": "create", "put": "update", "patch": "update"}.get(
+            name, name if name in ("create", "update") else "")
+
+    def tidy(step: Step) -> Step:
+        named = {a.table for a in step.accesses if a.how != MENTION}
+        step.accesses = sorted((a for a in step.accesses if a.how != MENTION or a.table not in named),
+                               key=lambda a: a.line)
+        return step
+
+    found = {}
+    for key, step in steps.items():
+        if key[0] not in outside:
+            for to in [to for to in step.calls if to[0] in outside]:
+                line, way = step.calls.pop(to)
+                step.sites.pop(to, None)
+                inside(step, to, line, way, purpose(key))
+            step.calls.pop(key, None)
+            found[key] = tidy(step)
+    for route in routes:
+        if (key := route.handler) and key[0] in outside:
+            route.handler = *key[2][:2], key[:2]
+            if route.handler not in found:
+                step = Step()
+                inside(step, key, project.node(route.handler).lineno, CALL, purpose(key))
+                found[route.handler] = tidy(step)
+    return found
+
+
+def _merged(steps: dict[Key, Step]) -> tuple[dict[Key, Step], dict[Key, Key]]:
+    """One step for a function that does the same whatever it runs for;
+    then for each step the one that stands for it."""
     versions = defaultdict(list)
     for key in steps:
         versions[key[:2]].append(key)
     if all(len(keys) == 1 for keys in versions.values()):
-        return steps
+        return steps, {}
     # Alike until something tells them apart, and then those calling them.
     group = {key: (key[:2], 0) for key in steps}
     itself = {key: (tuple((a.how, a.table, a.by, frozenset(a.lines)) for a in step.accesses),
@@ -746,7 +857,7 @@ def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
         if done:
             break
     first: dict[tuple, Key] = {}
-    for key in sorted(steps, key=len):  # routes name the one for nothing in particular
+    for key in sorted(steps, key=len):
         first.setdefault(group[key], key)
     kept = {}
     for key, step in steps.items():
@@ -762,7 +873,7 @@ def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
             for line, skips in lines.items():
                 into[line] = into.get(line, skips) & skips
         kept[key] = replace(step, calls=calls, sites=sites)
-    return kept
+    return kept, {key: first[group[key]] for key in steps}
 
 
 def _table(name: str, tables: dict[str, Table]) -> dict:

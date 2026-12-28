@@ -18,6 +18,7 @@ from functools import cached_property
 from itertools import islice
 from typing import NamedTuple
 
+from .frameworks import known
 from .names import Names
 from .parse import _INVALID_SOURCE_ERRORS, _TOO_COMPLEX_ERRORS, _Visitor
 from .sqltables import HOLE
@@ -213,7 +214,9 @@ class Project:
     def __init__(self, texts: dict[str, str], duplicates: dict[str, str] | None = None) -> None:
         self.files: dict[str, SourceFile] = {}
         self.unread: list[str] = []
-        for path, text in texts.items():
+        # Files standing for a framework: read like the project's, never shown.
+        self.outside = known(texts)
+        for path, text in (texts | self.outside).items():
             try:
                 self.files[path] = SourceFile(path, text)
             except (*_INVALID_SOURCE_ERRORS, *_TOO_COMPLEX_ERRORS):
@@ -316,7 +319,8 @@ class Project:
 
     @cached_property
     def callable_names(self) -> set[str]:
-        return {node.name for file in self.files.values() for _, node, _ in file.definitions}
+        return {node.name for path, file in self.files.items() if path not in self.outside
+                for _, node, _ in file.definitions}
 
     def is_property(self, key: Key) -> bool:
         return any(ast.unparse(d).endswith("property")
@@ -336,10 +340,11 @@ class Project:
         """A method as it runs for a value, ``self`` of a class or an
         instance: with its Self where that can change what it does."""
         if value.kind == "super":
-            return (*method[:2], self.me) if self.me else method
+            me = self.me or method[0] in self.outside and (*value.key, ())
+            return (*method[:2], me) if me else method
         if value.kind != "instance" or value.path not in self.files:
             return method
-        if value.made or self._changes(value.key, method[:2]):
+        if value.made or method[0] in self.outside or self._changes(value.key, method[:2]):
             return *method[:2], (*value.key, value.made)
         return method
 
@@ -499,6 +504,9 @@ class Project:
                      for v in self.member(value.path, name)}
             if found:
                 return found
+        if path in self.outside:  # only a part of the framework is there
+            package = path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+            return (Value("ext", name=f"{package}.{name}"),)
         return ()
 
     def _bound(self, bindings: Iterable, file: SourceFile) -> set[Value]:
@@ -548,7 +556,7 @@ class Project:
             if self.me and is_instance and (file.path, owner) in self.bases(self.me[:2])[0]:
                 return {Value("instance", *self.me[:2], made=self.me[2])}
             return {Value("instance" if is_instance else "def", file.path, owner)}
-        if given := self._given(arg, file):
+        if given := self._handed(arg, file) or self._given(arg, file):
             return set(given)
         if arg.annotation is not None and (found := self.annotated(arg.annotation, file.path)):
             return set(found)
@@ -558,6 +566,28 @@ class Project:
                     for v in self.called(value)}):
                 return found
         return set()
+
+    def _handed(self, arg: ast.arg, file: SourceFile) -> frozenset[Value]:
+        """What a framework gives a method: ``perform_create(self, serializer)``."""
+        function = file.functions.get(arg)
+        if not self.outside or function not in file.index or not file.definitions[file.index[function]][2]:
+            return frozenset()
+        plain = [*function.args.posonlyargs, *function.args.args]
+        owner = file.path, file.top[file.definitions[file.index[function]][0].rpartition(".")[0]]
+        if self.me and owner in self.bases(self.me[:2])[0]:
+            value = Value("instance", *self.me[:2], made=self.me[2])
+        else:
+            value = Value("instance", *owner)
+        for path, index in self.bases(value.key)[0]:
+            at = self.class_of((path, index)).methods.get(function.name)
+            if path not in self.outside or at is None or arg not in plain:
+                continue
+            there = self.node((path, at)).args.args
+            named = there[plain.index(arg)].annotation if plain.index(arg) < len(there) else None
+            if named is None:
+                return frozenset()
+            return frozenset(v for giving in self.attribute(value, named.id) for v in self.called(giving))
+        return frozenset()
 
     def injected(self, arg: ast.arg, file: SourceFile) -> Iterator[ast.expr | None]:
         """What ``Depends`` gives a parameter, by default or in its
