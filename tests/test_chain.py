@@ -687,6 +687,53 @@ class Django(unittest.TestCase):
             with self.subTest(given):
                 self.assertEqual(ran(*given), expected)
 
+    def test_a_view_that_changes_the_checks_of_the_framework(self):
+        def ran(method: str) -> dict:
+            files = self.API | {"api/views.py": (
+                "from rest_framework import generics\nfrom api.models import Dog, Log\n"
+                "class Asks:\n    def has_permission(self, request, view): Log.objects.get()\n"
+                "class Dogs(generics.ListAPIView):\n    queryset = Dog.objects.all()\n"
+                f"    permission_classes = [Asks]\n    {method}\n"),
+                "api/urls.py": ("from django.urls import path\nfrom api.views import Dogs\n"
+                                "urlpatterns = [path('dogs/', Dogs.as_view())]\n")}
+            data = chain.chains_of(files)
+            return {name: t["sure"] for name, t in chain.tables_of(data, data["routes"][0]).items()}
+
+        for method, expected in (
+                ("pass", {"api_log": True}),
+                ("def check_permissions(self, request): pass", {}),
+                ("def initial(self, request): pass", {}),
+                ("def check_permissions(self, request): super().check_permissions(request)", {"api_log": True}),
+                ("def get_permissions(self): return []", {"api_log": False}),
+                ("def get_permissions(self): return super().get_permissions()", {"api_log": True})):
+            with self.subTest(method):
+                self.assertEqual(ran(method), {"api_dog": True} | expected)
+
+    def test_settings_of_one_address(self):
+        """``@action`` and ``as_view`` put others in place of what the
+        class has."""
+        files = self.API | {"api/views.py": (
+            "from rest_framework import serializers, viewsets\nfrom rest_framework.decorators import action\n"
+            "from api.models import Dog, Kennel, Log\n"
+            "class Usual(serializers.Serializer):\n    def to_representation(self, row): Kennel.objects.get()\n"
+            "class Other(serializers.Serializer):\n    def to_representation(self, row): Log.objects.get()\n"
+            "class Dogs(viewsets.ReadOnlyModelViewSet):\n    queryset = Dog.objects.all()\n"
+            "    serializer_class = Usual\n"
+            "    @action(detail=False)\n    def usual(self, request): return self.get_serializer().data\n"
+            "    @action(detail=False, serializer_class=Other)\n"
+            "    def other(self, request): return self.get_serializer().data\n"),
+            "api/urls.py": (
+            "from django.urls import path\nfrom rest_framework.routers import SimpleRouter\n"
+            "from api.models import Log\nfrom api.views import Dogs, Other\n"
+            "router = SimpleRouter()\nrouter.register('dogs', Dogs)\n"
+            "urlpatterns = [*router.urls, path('logs/', Dogs.as_view(\n"
+            "    {'get': 'list'}, queryset=Log.objects.all(), serializer_class=Other))]\n")}
+        data = chain.chains_of(files)
+        tables = {r["url"]: set(chain.tables_of(data, r)) for r in data["routes"]}
+        self.assertEqual(tables, {
+            "/dogs/": {"api_dog", "api_kennel"}, "/dogs/<pk>/": {"api_dog", "api_kennel"},
+            "/dogs/usual/": {"api_kennel"}, "/dogs/other/": {"api_log"}, "/logs/": {"api_log"}})
+
     def test_hooks_run_only_when_the_method_asks_for_them(self):
         """An object's permissions are checked by ``get_object``, and rows
         are filtered by ``filter_queryset``: neither by the address."""

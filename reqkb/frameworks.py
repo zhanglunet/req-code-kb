@@ -19,8 +19,28 @@ REST_FRAMEWORK = {
     "rest_framework/__init__.py": "",
     "rest_framework/views.py": """
 class APIView:
-    def check_object_permissions(self, request, obj):
+    def initial(self, request):
+        self.perform_authentication(request)
+        self.check_permissions(request)
+        self.check_throttles(request)
+
+    def perform_authentication(self, request):
         pass
+
+    def check_permissions(self, request):
+        self.get_permissions()
+
+    def check_object_permissions(self, request, obj):
+        self.get_permissions()
+
+    def get_permissions(self):
+        return self.permission_classes
+
+    def check_throttles(self, request):
+        self.get_throttles()
+
+    def get_throttles(self):
+        return self.throttle_classes
 """,
     "rest_framework/generics.py": """
 from rest_framework import mixins, views

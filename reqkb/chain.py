@@ -800,7 +800,7 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
             waiting += step.calls
 
     follow(deque(key for route in routes for key in (
-        *([route.handler] if route.handler else []),
+        *(key for key in (route.handler, route.first) if key),
         *(key for key, _, _ in (*route.before, *route.around)))))
     for route in routes:
         _hooked(project, route, steps)
@@ -825,24 +825,36 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
 
 
 def _hooked(project: Project, route: Route, steps: dict[Key, Step]) -> None:
-    """Which of its hooks an endpoint runs: those whose method of the
-    framework its handler leads to."""
-    if not route.hooks or not route.handler:
+    """What a framework runs around the handler of an endpoint: the
+    functions of the project it calls first, and those hooks whose method
+    of the framework is reached."""
+    if not route.first:
         return
     ran: dict[str, bool] = {}
-    work, seen = [(route.handler, True)], set()
+    before: dict[Key, bool] = {}
+    # Whether a step is certain, and whether the framework itself runs it.
+    work, seen = [(route.first, True, True)], set()
+    if route.handler:
+        work.append((route.handler, True, False))
     while work:
-        key, sure = work.pop()
-        if (key, sure) in seen or (key, True) in seen:
+        key, sure, first = work.pop()
+        if (key, sure, first) in seen:
             continue
-        seen.add((key, sure))
+        seen.add((key, sure, first))
         if key[0] in project.outside:
             name = project.qualname(key).rpartition(".")[2]
             ran[name] = ran.get(name, False) or sure
-        work += [(to, sure and way in SURE) for to, (_, way) in steps[key].calls.items()]
+        elif first:
+            before[key] = before.get(key, False) or sure
+            first = False
+        work += [(to, sure and way in SURE, first) for to, (_, way) in steps[key].calls.items()]
+    for key, sure in sorted(before.items(), key=lambda item: item[0][:2]):
+        (route.around if sure else route.perhaps).append((key, project.node(key).lineno, key[0]))
     for trigger, place in route.hooks:
         if trigger in ran:
-            (route.around if ran[trigger] else route.perhaps).append(place)
+            # A get_permissions of the project may choose others.
+            sure = ran[trigger] and (trigger == "filter_queryset" or ran.get("get_permissions", False))
+            (route.around if sure else route.perhaps).append(place)
 
 
 def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> dict[Key, Step]:
@@ -907,7 +919,7 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
             if len(key) < 3 or key[2][0] in outside:  # ListAPIView.as_view(queryset=...)
                 route.handler = None
                 continue
-            route.handler = *key[2][:2], key[:2]
+            route.handler = *key[2][:2], (*key[:2], key[2][2])
             if route.handler not in found:
                 step = Step()
                 inside(step, key, project.node(route.handler).lineno, CALL, purpose(key))

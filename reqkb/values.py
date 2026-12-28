@@ -423,6 +423,8 @@ class Project:
             return Answer()
         path, index, outer = self.me[2]
         call, where = self.files[path].calls[index], path
+        if tail(call.func) in ("as_view", "action"):
+            return Answer()
         for owner in self.bases(self.me[:2])[0]:
             at = self.class_of(owner).methods.get("__init__")
             if at is None:
@@ -781,6 +783,9 @@ class Project:
             return (Value("rows", value.path, value.index),) if name == "objects" else ()
         if value.kind == "def" and not self.is_class(value):
             return ()
+        if value.kind == "instance" and value.made and (given := self._setting(value.made, name)):
+            with self.running_for(()):
+                return self.eval(given, value.made[0])
         owners, outside = self.bases(value.key)
         for owner in owners[1:] if value.kind == "super" else owners:
             found = self._own(owner, name, value)
@@ -798,6 +803,14 @@ class Project:
         return {Value("ext", name=f"{base}().{name}" if value.kind == "instance"
                       else f"{base}.{name}") for base in outside
                 if base.partition(".")[0] in ("flask", "fastapi")}
+
+    def _setting(self, made: tuple, name: str) -> ast.expr | None:
+        """What a view was given in place of a name of its class:
+        ``Posts.as_view(queryset=...)``, ``@action(serializer_class=...)``."""
+        call = self.files[made[0]].calls[made[1]]
+        if tail(call.func) not in ("as_view", "action"):
+            return None
+        return next((k.value for k in call.keywords if k.arg == name), None)
 
     def _own(self, owner: Key, name: str, value: Value) -> set[Value]:
         """A name as one class defines it."""
