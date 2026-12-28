@@ -306,7 +306,7 @@ TypeScript 和 JavaScript：
 
 - calends、ovid 和 DoulorCloud 的数字是 2026-12-28 改进“自己判断路径”以后的，其余是 2026-12-26 的。
   改进前后逐条比较了 7 个项目的接口和表。多出来的接口来自正则表达式里可选的段和取出的值，例如 ovid 的 `/api/book/{param}/chapters`。
-  calends 先后有 5 条不存在的接口去掉了，例如 `POST /api/people/{param}`，它其实只在路径末尾有 `/merge` 时才接受 `POST`。
+  calends 有 6 条不存在的接口去掉了，例如 `POST /api/people/{param}`，它其实只在路径末尾有 `/merge` 时才接受 `POST`。
   calends 需要登录的写接口原来漏了检查登录要读的表，现在列出。没有再随机抽查。
 - 用文字搜索另数了两个项目的声明：umami 的 `src/app` 里导出了 214 个处理函数，cloudflare_temp_email 有 142 处，都收录了。
 - 随机抽了 24 个接口，对照源码看路径、函数和表。抽查时发现 calends 有 5 个以上的接口方法写错，
