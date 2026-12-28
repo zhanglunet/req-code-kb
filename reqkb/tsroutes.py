@@ -1104,7 +1104,7 @@ class Finder:
             if (path, unit) != (place.path, place.unit) and self.fits(place.asked, path, unit, at):
                 yield from self._ahead(Place(path, unit, at, at, place.asked), at, depth + 1)
 
-    def _at_once(self, path: str, unit: int) -> bool:
+    def _at_once(self, path: str, unit: int, seen: frozenset = frozenset()) -> bool:
         """Whether an unnamed function runs where it is written, as in
         ``guarded(env, () => routes(request))``."""
         nodes, wanted = self.project.modules[path].nodes, ["f", unit]
@@ -1117,18 +1117,20 @@ class Finder:
             for index, part in enumerate(node[2]):
                 if nodes[part] == wanted:
                     units = self.functions(path, node[1])
-                    return any(self._runs(u, index) for u in units) if units else called in AT_ONCE
+                    return any(self._runs(u, index, seen) for u in units) if units else called in AT_ONCE
         return False
 
-    def _runs(self, unit: Unit, index: int, depth: int = 0) -> bool:
-        """Whether a function calls what it is given itself."""
+    def _runs(self, unit: Unit, index: int, seen: frozenset = frozenset()) -> bool:
+        """Whether a function calls what it is given itself. ``seen`` are
+        those asked about on the way here: some call themselves."""
         path, made = unit[0], self.project.unit(unit)
-        if index >= len(made["params"]) or depth > 4:
+        if index >= len(made["params"]) or (unit, index) in seen or len(seen) > 4:
             return False
+        seen |= {(unit, index)}
         module, wanted = self.project.modules[path], ["v", made["params"][index]]
         nodes = module.nodes
         inner = [u for i, u in enumerate(module.units) if u["parent"] == unit[1] and u["def"] is None
-                 and u["kind"] == "function" and self._at_once(path, i)]
+                 and u["kind"] == "function" and self._at_once(path, i, seen)]
         for number, _, via, called in (use for u in (made, *inner) for use in u["uses"]):
             node = nodes[number]
             if via != "call" or node[0] not in ("c", "new"):
@@ -1138,7 +1140,7 @@ class Finder:
             for at, part in enumerate(node[2]):
                 if nodes[part] == wanted:
                     units = self.functions(path, node[1])
-                    if any(self._runs(u, at, depth + 1) for u in units) if units else called in AT_ONCE:
+                    if any(self._runs(u, at, seen) for u in units) if units else called in AT_ONCE:
                         return True
         return False
 

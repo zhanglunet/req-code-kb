@@ -298,6 +298,20 @@ class Chains(unittest.TestCase):
             "    return new Response('', { status: 404 });\n  });\n} };\n"})
         self.assertEqual(found["ANY /g"], {"g": "r", "sessions": "r", "locks": "r"})
 
+    def test_a_wrapper_that_calls_itself(self):
+        found = self.chains({"w.ts":
+            "function retry(run: any): any {\n  try {\n    return run();\n  } catch {\n"
+            "    return retry(() => run());\n  }\n}\n"
+            "function again(run: any): any {\n  return again(() => run);\n}\n"
+            "export default { async fetch(req: Request, env: any) {\n"
+            "  const path = new URL(req.url).pathname;\n"
+            "  await env.DB.prepare('SELECT * FROM sessions').all();\n"
+            "  again(async () => { if (path === '/b') return new Response('b'); });\n"
+            "  return retry(async () => {\n"
+            "    if (path === '/a') return Response.json(await env.DB.prepare('SELECT * FROM a').all());\n"
+            "    return new Response('', { status: 404 });\n  });\n} };\n"})
+        self.assertEqual(found["ANY /a"], {"a": "r", "sessions": "r"})
+
     def test_parts_an_expression_takes_out(self):
         found = self.chains({"w.ts":
             "export default { async fetch(req: Request, env: any) {\n"
