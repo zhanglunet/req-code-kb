@@ -17,6 +17,7 @@ from test_trace import Repo
 from reqkb import chain
 from reqkb.cli import main
 from reqkb.sqltables import HOLE, looks_like_sql, tables_in
+from reqkb.values import Project
 
 
 def found(files: dict[str, str]) -> dict[str, dict[str, list[str]]]:
@@ -424,6 +425,32 @@ class Unsure(unittest.TestCase):
         more = "def a(): return b()\ndef b(): return a()\nq = 'x'\nq = q.strip()\n"
         data, _ = self.one("a().x; db.execute(q)", more)
         self.assertIn("a", {s["name"] for s in data["steps"]})
+
+    def test_a_query_built_in_many_steps(self):
+        """Each step may follow any other, so their orders are too many to
+        go through: 7 steps on another package's object took over 2 GB."""
+        more = ("import sqlalchemy as sa\nengine = sa.create_engine('x')\n"
+                "from flask_sqlalchemy import SQLAlchemy\ndb2 = SQLAlchemy(app)\n"
+                "class Post(db2.Model):\n    id = db2.Column(db2.Integer)\n")
+        steps = "".join(f"\n    if thing.a{i}: q = q.step{i}(Post.id == {i})" for i in range(30))
+        data, _ = self.one(f"q = db2.session.query(Post){steps}\n    return q.all()", more)
+        self.assertEqual(list(data["tables"]), ["post"])
+        # The kept values still tell what was called last, and where.
+        project = Project({"m.py": "import lib\ndef f(a):\n    q = lib.start()\n" + "".join(
+            f"    if a: q = q.step{i}()\n" for i in range(30)) + "    return q\n"})
+        self.assertEqual({v.last for v in project.returns(("m.py", 0))},
+                         {"start", *(f"step{i}" for i in range(30))})
+
+    def test_sql_put_together_in_many_steps(self):
+        for way in ("sql = sql + ' AND x{}'", "sql = f'{{sql}} AND x{}'"):
+            for count in (3, 12, 40):
+                steps = "".join(f"\n    if thing: {way.format(i)}" for i in range(count))
+                data, _ = self.one(f"sql = 'SELECT * FROM t WHERE 1'{steps}\n    db.execute(sql)")
+                self.assertIn("t", data["tables"], (way, count))
+        # Nothing to begin with: every order would be tried in vain.
+        steps = "".join("\n    if thing: sql = sql.strip()" for _ in range(20))
+        _, step = self.one(f"sql = thing.sql{steps}\n    db.execute(sql)")
+        self.assertIn("运行时才知道", step["unknown"][0]["what"])
 
 
 class Command(unittest.TestCase):
