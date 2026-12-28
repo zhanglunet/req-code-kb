@@ -1,0 +1,45 @@
+name: self-eval
+
+# How much reqkb finds in 12 open-source projects, compared with the branch
+# the pull request goes to (docs/self-eval.md). It informs and never blocks.
+on:
+  pull_request:
+    paths: ["reqkb/**", "tools/selfeval/**", ".github/workflows/self-eval.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          # At least as new as the syntax of the projects.
+          python-version: "3.14"
+      - run: python -m pip install -r requirements-treesitter.txt
+      - name: Scores to compare with
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: |
+          git fetch -q --depth 1 origin "$BASE"
+          git show FETCH_HEAD:tools/selfeval/results.json > "$RUNNER_TEMP/base.json" \
+            || echo '{}' > "$RUNNER_TEMP/base.json"
+      - name: Score
+        run: |
+          code=0
+          python tools/selfeval/score.py --against "$RUNNER_TEMP/base.json" > "$RUNNER_TEMP/scores.md" || code=$?
+          cat "$RUNNER_TEMP/scores.md"
+          cat "$RUNNER_TEMP/scores.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = 1 ] && grep -q '^Worse than before' "$RUNNER_TEMP/scores.md"; then
+            echo "::warning::Some scores are lower than on the base branch; see the summary."
+          else
+            exit "$code"
+          fi
