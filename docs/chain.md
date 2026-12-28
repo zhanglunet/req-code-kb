@@ -32,7 +32,7 @@ reqkb chain --out chain.html         # 可以点开的网页
 | `--id` | 提交里需求编号的写法，用正则表达式，默认认 `PRD-12` 和 `REQ-12`，也可以写在 `reqkb.json` 里 |
 | `--kind` | 只看一类起点：`page` 页面，`http` 接口，`schedule` 定时任务，`task` 后台任务，`message` 消息消费，`command` 命令。网页里有同样的选项 |
 | `--language` | Python 以外要分析的语言，可以写多次，也可以写在 `reqkb.json` 里 |
-| `--json` | 输出 JSON，给程序和 AI 工具用 |
+| `--json` | 输出 JSON，给程序和 AI 工具用。带提交号，也带源码；不要源码的整份数据用[发布包](facts.md) |
 | `--repo-url` | 网页里链接用的仓库地址，默认从 `origin` 得到 |
 
 没找到要查的起点、表或函数时，退出码是 2。

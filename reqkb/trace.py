@@ -301,7 +301,7 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     files = {path: {"kind": _kind(path), "now": path in present, "read": path in read,
                     "unread": path in present and path not in read and _kind(path) == "code"
                               and os.path.splitext(path)[1].lower() in _SOURCES,
-                    "defs": [], "about": "",
+                    "defs": [], "about": "", "script": False,
                  "program": False, "way": [], "alone": [], "importers": [
                         {"path": user, "names": sorted(names), "test": _kind(user) == "test"}
                         | ({"types": True} if all(names.values()) else {})
@@ -313,6 +313,8 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         for definition in _definitions(snapshot, path, authors[path], owner):
             definition["users"] = [_user(snapshot, link) for link in definition["users"]]
             files[path]["defs"].append(definition)
+        # Whether the index has its code outside functions, for facts.py.
+        files[path]["script"] = any(a["type"] == "script" for a in snapshot.in_file(path))
         files[path]["types"] = path not in loading and _only_types(snapshot, path)
         files[path]["about"] = about(snapshot, path, compiled)
     chains = build_chains(snapshot)

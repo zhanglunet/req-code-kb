@@ -11,7 +11,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
-from .chain import _SHOWN_SQL, _SURE, CALL, CANDIDATES, EVENT, REFERENCE, RENDER, Table
+from .chain import _SHOWN_SQL, CALL, CANDIDATES, EVENT, REFERENCE, RENDER, SURE, Table
 from .entries import COMMAND, PAGE
 from .interfaces import DYNAMIC
 from .sqltables import HOLE, tables_in
@@ -149,7 +149,7 @@ class _Reader:
         if asked is not None and any(r.about for r in self.finder.regions(*to)):
             at = Place(*to, 0, _ALL, asked)  # it looks at the same request
         old = step.calls.get(at)
-        if old is None or old[1] not in _SURE and way in _SURE:
+        if old is None or old[1] not in SURE and way in SURE:
             step.calls[at] = line, way
             step.events.pop(at, None)
             if event:

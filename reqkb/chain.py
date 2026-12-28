@@ -45,7 +45,7 @@ WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "�
         CANDIDATES: "可能是这几个里的一个", BEFORE: "先执行", MIDDLEWARE: "中间件，先执行",
         EVENT: "操作时执行", RENDER: "页面里的组件", REQUEST: "发请求"}
 UNLIKELY = "按传入的参数走不到这里，不一定执行"
-_SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST}
+SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
               "read_sql_query", "exec_driver_sql", "mogrify", "iterate", "query", "sql", "SQL"}
@@ -271,11 +271,11 @@ class _Reader:
 
     def _lead(self, step: Step, key: Key, line: int, way: str,
               skips: frozenset[int] = frozenset()) -> None:
-        if way in _SURE:
+        if way in SURE:
             sites = step.sites.setdefault(key, {})
             sites[line] = sites.get(line, skips) & skips
         old = step.calls.get(key)
-        if old is None or old[1] not in _SURE and way in _SURE:
+        if old is None or old[1] not in SURE and way in SURE:
             step.calls[key] = line, way
 
     def _use(self, step: Step, line: int, how: str, table: str, by: str = "orm") -> None:
@@ -757,7 +757,7 @@ class Reached(NamedTuple):
 def led_to(call: dict, without: frozenset[int]) -> frozenset[int] | None:
     """The lines a call of a step keeps from running, when the step does
     not run the lines ``without``; None if the call is not certain."""
-    if call["way"] not in _SURE:
+    if call["way"] not in SURE:
         return None
     sites = [skips for line, skips in call.get("sites", [[call["line"], []]]) if line not in without]
     return frozenset.intersection(*map(frozenset, sites)) if sites else None
