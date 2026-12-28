@@ -7,8 +7,10 @@
  {"name": "umami", "url": "https://github.com/umami-software/umami", "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833", "use": "development", "languages": ["typescript", "javascript"]},
  {"name": "ghostfolio", "url": "https://github.com/ghostfolio/ghostfolio", "commit": "22b859a62b75ffb24c73d79f72043a0e47c7d8a7", "use": "development", "languages": ["typescript", "javascript"]},
  {"name": "babybuddy", "url": "https://github.com/babybuddy/babybuddy", "commit": "6381dcef32ae1998d61ce6640b80c811ceb03e0a", "use": "held-out"},
- {"name": "wger", "url": "https://github.com/wger-project/wger", "commit": "d4ce46b9e8ea22bddc4173e06c246b31abed52c3", "use": "held-out"},
+ {"name": "wger", "url": "https://github.com/wger-project/wger", "commit": "d4ce46b9e8ea22bddc4173e06c246b31abed52c3", "use": "development"},
  {"name": "codex-lb", "url": "https://github.com/Soju06/codex-lb", "commit": "42fec2a294d12088ec22a20ed4b8f00ea21e5a06", "use": "held-out"},
  {"name": "DocsGPT", "url": "https://github.com/arc53/DocsGPT", "commit": "5a247278277fba23939a033480a74506ae633162", "use": "held-out"},
- {"name": "unleash", "url": "https://github.com/Unleash/unleash", "commit": "74cacb59eede6eb3ee428df1558415fb081ab6ae", "use": "held-out", "languages": ["typescript", "javascript"]}
+ {"name": "unleash", "url": "https://github.com/Unleash/unleash", "commit": "74cacb59eede6eb3ee428df1558415fb081ab6ae", "use": "development", "languages": ["typescript", "javascript"]},
+ {"name": "Django-CRM", "url": "https://github.com/MicroPyramid/Django-CRM", "commit": "79119dac3e37507c5632ff4526a1fd009be78c6f", "use": "held-out"},
+ {"name": "karakeep", "url": "https://github.com/karakeep-app/karakeep", "commit": "1ebfb1dc7dd39a05686309a36d3850162000c5b6", "use": "held-out", "languages": ["typescript", "javascript"]}
 ]

@@ -30,7 +30,7 @@
    "said untested": 54,
    "sure": 788
   },
-  "seconds": 32
+  "seconds": 20
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -88,38 +88,38 @@
    "said untested": 522,
    "sure": 2304
   },
-  "seconds": 53
+  "seconds": 27
  },
  "linkding": {
   "routes": {
-   "found": 53,
+   "found": 57,
    "real": 59,
-   "wrong": 1
+   "wrong": 0
   },
   "tables": {
-   "maybe": 31,
-   "missed": 164,
-   "missed silently": 142,
-   "own maybe": 31,
-   "own missed": 164,
+   "maybe": 23,
+   "missed": 132,
+   "missed silently": 122,
+   "own maybe": 23,
+   "own missed": 132,
    "own real": 280,
-   "own sure": 85,
+   "own sure": 125,
    "real": 280,
    "said doubtful": 1,
-   "said seen": 101,
-   "said untested": 65,
-   "sure": 85,
-   "writes found": 33,
+   "said seen": 158,
+   "said untested": 75,
+   "sure": 125,
+   "writes found": 45,
    "writes real": 59
   },
   "calls": {
    "maybe": 9,
-   "missed": 21,
+   "missed": 19,
    "real": 490,
    "said doubtful": 8,
-   "said seen": 426,
-   "said untested": 22,
-   "sure": 460
+   "said seen": 435,
+   "said untested": 23,
+   "sure": 462
   },
   "seconds": 12
  },
@@ -154,7 +154,7 @@
    "said untested": 113,
    "sure": 1259
   },
-  "seconds": 26
+  "seconds": 17
  },
  "umami": {
   "calls": {
@@ -165,7 +165,7 @@
    "said untested": 394,
    "sure": 5218
   },
-  "seconds": 93
+  "seconds": 51
  },
  "ghostfolio": {
   "calls": {
@@ -176,68 +176,70 @@
    "said untested": 8,
    "sure": 3150
   },
-  "seconds": 78
+  "seconds": 39
  },
  "babybuddy": {
   "routes": {
-   "found": 104,
+   "found": 141,
    "real": 179,
    "wrong": 2
   },
   "tables": {
    "maybe": 142,
-   "missed": 1495,
-   "missed silently": 1487,
+   "missed": 1409,
+   "missed silently": 1215,
    "own maybe": 142,
-   "own missed": 1495,
+   "own missed": 1409,
    "own real": 1642,
-   "own sure": 5,
+   "own sure": 91,
    "real": 1642,
-   "said seen": 6,
-   "sure": 5,
-   "writes found": 2,
+   "said seen": 124,
+   "said untested": 10,
+   "sure": 91,
+   "writes found": 53,
    "writes real": 167
   },
   "calls": {
-   "missed": 41,
+   "missed": 23,
    "real": 291,
-   "said seen": 179,
+   "said seen": 220,
    "said untested": 3,
-   "sure": 250
+   "sure": 268
   },
-  "seconds": 22
+  "seconds": 6
  },
  "wger": {
   "routes": {
-   "found": 100,
+   "found": 268,
    "real": 385,
    "wrong": 5
   },
   "tables": {
-   "maybe": 62,
-   "missed": 2446,
-   "missed silently": 2178,
-   "own maybe": 62,
-   "own missed": 2446,
-   "own real": 2533,
-   "own sure": 25,
-   "real": 2533,
-   "said seen": 23,
-   "said untested": 38,
-   "sure": 25,
-   "writes found": 2,
-   "writes real": 429
+   "maybe": 259,
+   "missed": 2136,
+   "missed silently": 1456,
+   "own maybe": 259,
+   "own missed": 2136,
+   "own real": 2654,
+   "own sure": 259,
+   "real": 2654,
+   "said doubtful": 10,
+   "said seen": 324,
+   "said untested": 11,
+   "sure": 259,
+   "writes found": 100,
+   "writes real": 450
   },
   "calls": {
-   "maybe": 18,
-   "missed": 283,
+   "maybe": 21,
+   "missed": 194,
    "real": 956,
    "said doubtful": 14,
-   "said seen": 218,
-   "said untested": 52,
-   "sure": 655
+   "said seen": 488,
+   "said untested": 65,
+   "sure": 741
   },
-  "seconds": 29
+  "seconds": 33
  },
  "codex-lb": {
   "routes": {
@@ -270,7 +272,7 @@
    "said untested": 7883,
    "sure": 5409
   },
-  "seconds": 118
+  "seconds": 165
  },
  "DocsGPT": {
   "routes": {
@@ -303,9 +305,62 @@
    "said untested": 9025,
    "sure": 10086
   },
-  "seconds": 152
+  "seconds": 179
  },
  "unleash": {
-  "error": "RecursionError: maximum recursion depth exceeded"
+  "calls": {
+   "missed": 280,
+   "real": 4833,
+   "said doubtful": 331,
+   "said seen": 2824,
+   "said untested": 8370,
+   "sure": 4553
+  },
+  "seconds": 184
+ },
+ "Django-CRM": {
+  "routes": {
+   "found": 342,
+   "real": 347,
+   "wrong": 0
+  },
+  "tables": {
+   "maybe": 542,
+   "missed": 2801,
+   "missed silently": 492,
+   "own maybe": 542,
+   "own missed": 2801,
+   "own real": 4905,
+   "own sure": 1562,
+   "real": 4905,
+   "said doubtful": 106,
+   "said seen": 1739,
+   "said untested": 253,
+   "sure": 1562,
+   "writes found": 446,
+   "writes real": 1506
+  },
+  "calls": {
+   "maybe": 10,
+   "missed": 425,
+   "real": 5267,
+   "said doubtful": 9,
+   "said seen": 4375,
+   "said untested": 134,
+   "sure": 4832
+  },
+  "seconds": 58
+ },
+ "karakeep": {
+  "calls": {
+   "maybe": 2,
+   "missed": 117,
+   "real": 2622,
+   "said doubtful": 38,
+   "said seen": 1413,
+   "said untested": 444,
+   "sure": 2503
+  },
+  "seconds": 72
  }
 }
