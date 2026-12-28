@@ -262,7 +262,8 @@ def calls(truth: dict, said: Said, examples: dict) -> Count:
             seen.add((a, other))
             told[path, line].add(other)
         if b.startswith("file:") or compiled and name and re.sub(r"@\d+$", "", b).rsplit("::", 1)[-1].rsplit(".", 1)[-1] != name:
-            if compiled:
+            # Lambdas and comprehensions are part of the function around them.
+            if compiled or direct and "<" not in last:
                 count["real"] += 1
                 count["missed"] += 1
                 examples["calls missed"].append(f"{path}:{line} > {to}:{to_line} {name} (definition not known)")
@@ -272,6 +273,8 @@ def calls(truth: dict, said: Said, examples: dict) -> Count:
     if not compiled:
         through_decorators(pairs, seen, said)
     for (a, b), (at, last, new) in pairs.items():
+        if a == b:
+            continue
         found = said.links.get((a, b))
         if found is None and new:
             found = said.links.get((a, b + ".constructor" if compiled else b.rsplit(".", 1)[0]))
@@ -300,7 +303,8 @@ def calls(truth: dict, said: Said, examples: dict) -> Count:
 
 def through_decorators(pairs: dict, seen: set, said: Said) -> None:
     """A decorator of the project stands between a caller and a function:
-    caller > wrapper > function is the call reqkb should tell."""
+    caller > wrapper > function is the call reqkb should tell. Which function
+    a wrapper led to is only known where it stands before a single one."""
     into = collections.defaultdict(set)
     wrapped = set()
     for wrapper, to in pairs:
@@ -315,6 +319,10 @@ def through_decorators(pairs: dict, seen: set, said: Said) -> None:
                 into[wrapper] |= into.get(one, set())
     for a, wrapper in list(seen):
         seen.update((a, to) for to in into.get(wrapper, ()))
+    for (a, wrapper), (at, _, _) in list(pairs.items()):
+        if (a, wrapper) not in wrapped and len(into.get(wrapper, ())) == 1:
+            to = next(iter(into[wrapper]))
+            pairs.setdefault((a, to), (at, to.rsplit("::", 1)[-1].rsplit(".", 1)[-1], False))
     for pair in [p for p in pairs if p in wrapped or p[1] in into]:
         del pairs[pair]
 
@@ -390,6 +398,7 @@ def main() -> int:
     chosen = [p for p in projects if not args.names or p["name"] in args.names]
     kept = HERE / "results.json"
     before = json.loads(args.against.read_text(encoding="utf-8")) if args.against.exists() else {}
+    args.cache = args.cache.resolve()  # reqkb runs in a folder of its own
     args.cache.mkdir(parents=True, exist_ok=True)
 
     def one(project: dict) -> tuple[str, dict, dict]:

@@ -112,8 +112,14 @@ class Scores(unittest.TestCase):
     def test_calls(self):
         # posts > wrapper > load is told as posts > load, which is right.
         found = self.found["calls"]
-        self.assertEqual((found["real"], found["missed"], found.get("said doubtful", 0)), (1, 1, 0))
+        self.assertEqual((found["real"], found["sure"], found["missed"], found.get("said doubtful", 0)),
+                         (2, 1, 1, 0))
         self.assertEqual(found["said seen"], 1)
+
+    def test_a_call_of_something_reqkb_does_not_know(self):
+        calls = [["app.py", at("return load()"), "app.py", 1, name, True] for name in ("gone", "x.<locals>.<lambda>")]
+        found = score.compare({**self.truth, "calls": calls}, self.said)[0]["calls"]
+        self.assertEqual((found["real"], found["missed"]), (1, 1))
 
     def test_compiler(self):
         line, load = at("return load()"), at("def load")
