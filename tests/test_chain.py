@@ -791,6 +791,38 @@ class Django(unittest.TestCase):
             {"GET /users/", "GET /users/<user_pk>/accounts/",
              "GET /users/<user_pk>/accounts/<nested_2_pk>/items/"}, set(found(files)))
 
+    def test_what_a_save_does_shows_in_what_it_is_given(self):
+        def used(given: str) -> dict:
+            files = self.API | {"api/views.py": (
+                "from rest_framework import generics, serializers\nfrom api.models import Dog, Kennel, Log\n"
+                "class Writes(serializers.Serializer):\n"
+                "    def create(self, data): Log.objects.create()\n"
+                "    def update(self, row, data): Kennel.objects.create()\n"
+                "class Dogs(generics.GenericAPIView):\n    serializer_class = Writes\n"
+                f"    def post(self, request):\n        row = request.row\n        {given}.save()\n"),
+                "api/urls.py": ("from django.urls import path\nfrom api.views import Dogs\n"
+                                "urlpatterns = [path('dogs/', Dogs.as_view())]\n")}
+            data = chain.chains_of(files)
+            return {name: t["sure"] for name, t in chain.tables_of(data, data["routes"][0]).items()}
+
+        self.assertEqual(used("self.get_serializer(data=1)"), {"api_log": True})
+        self.assertEqual(used("Writes(data=1)"), {"api_log": True})
+        self.assertEqual(used("self.get_serializer(row, data=1)"), {"api_kennel": True})
+        self.assertEqual(used("self.get_serializer(instance=row, data=1)"), {"api_kennel": True})
+        self.assertEqual(used("(Writes(data=1) if row else Writes(row, data=1))"),
+                         {"api_log": True, "api_kennel": True})
+
+    def test_a_branch_the_framework_does_not_ask_for(self):
+        files = self.API | {"api/views.py": (
+            "from rest_framework import generics\nfrom api.models import Dog, Log\n"
+            "class Listed(generics.ListAPIView):\n    def get_queryset(self, extra=False):\n"
+            "        if extra:\n            Log.objects.get()\n        return Dog.objects.all()\n"),
+            "api/urls.py": ("from django.urls import path\nfrom api.views import Listed\n"
+                            "urlpatterns = [path('dogs/', Listed.as_view())]\n")}
+        data = chain.chains_of(files)
+        tables = chain.tables_of(data, data["routes"][0])
+        self.assertEqual({name: t["sure"] for name, t in tables.items()}, {"api_dog": True, "api_log": False})
+
     def test_hooks_run_only_when_the_method_asks_for_them(self):
         """An object's permissions are checked by ``get_object``, and rows
         are filtered by ``filter_queryset``: neither by the address."""

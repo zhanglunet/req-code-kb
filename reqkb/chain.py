@@ -14,7 +14,7 @@ import json
 import os
 import re
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -883,7 +883,8 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
     answered by the class of the project."""
     outside = project.outside
 
-    def inside(step: Step, start: Key, line: int, way: str, doing: str) -> None:
+    def inside(step: Step, start: Key, line: int, way: str,
+               doing: Callable[[Key], set[str]]) -> None:
         """Takes over what ``start`` leads to, all of it at one line."""
         work, seen = [(start, way in SURE)], set()
         while work:
@@ -901,8 +902,9 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
             for to, (_, how) in steps[key].calls.items():
                 certain = sure and how in SURE
                 target = project.qualname(to).rpartition(".")[2]
-                if name == "save" and target in ("create", "update") and target != doing:
-                    if doing:
+                does = doing(key[2][:2] if len(key) > 2 else key[:2]) if name == "save" else {target}
+                if target in ("create", "update") and target not in does:
+                    if does:
                         continue
                     certain = False  # it is one of the two
                 if to[0] in outside:
@@ -912,12 +914,31 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
                 if old is None or old[1] not in SURE and certain:
                     step.calls[to] = line, FRAMEWORK if certain else REFERENCE
                 if certain:
-                    step.sites.setdefault(to, {})[line] = frozenset()
+                    # The lines that no call of the framework runs.
+                    sites, known = step.sites.setdefault(to, {}), steps[key].sites.get(to, {}).values()
+                    skips = frozenset.intersection(*map(frozenset, known)) if known else frozenset()
+                    sites[line] = sites.get(line, skips) & skips
 
-    def purpose(key: Key) -> str:
+    def purpose(key: Key) -> Callable[[Key], set[str]]:
+        """Whether a function has a serializer create or update, by what
+        it gives one of this class, or else by its own name; nothing if
+        neither tells."""
+        given: dict[Key | None, set[str]] = defaultdict(set)
+        with project.running_for(key[2] if key[0] not in outside and len(key) > 2 else ()):
+            for call in ast.walk(project.node(key)) if key[0] not in outside else ():
+                if not isinstance(call, ast.Call) or not any(k.arg == "data" for k in call.keywords):
+                    continue
+                does = "update" if call.args or any(k.arg == "instance" for k in call.keywords) else "create"
+                if tail(call.func) == "get_serializer":
+                    given[None].add(does)
+                    continue
+                for value in project.eval(call, key[0]):
+                    if value.kind == "instance" and value.path in project.files:
+                        given[value.key].add(does)
         name = project.qualname(key).rpartition(".")[2].removeprefix("perform_").removeprefix("partial_")
-        return {"post": "create", "put": "update", "patch": "update"}.get(
-            name, name if name in ("create", "update") else "")
+        name = {"post": "create", "put": "update", "patch": "update"}.get(name, name)
+        named = {name} & {"create", "update"}
+        return lambda serializer: given.get(serializer) or given.get(None) or named
 
     def tidy(step: Step) -> Step:
         named = {a.table for a in step.accesses if a.how != MENTION}
