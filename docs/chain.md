@@ -202,6 +202,8 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 - **函数**：按导入、类型标注、赋值和返回值找到被调用的函数。FastAPI 的 `Depends` 和装饰器也算。
 - **SQL**：只看传给 `execute`、`text`、`raw` 等调用的文字，从中找出表名。
 - **ORM**：认 SQLAlchemy、Flask-SQLAlchemy、SQLModel 和 Django ORM 的模型，包括多对多的中间表。
+- **通用仓库类**：`Repository(session, User)` 这种把模型交给构造函数的类，以及子类用 `model = User` 指定模型的，按每个对象自己的模型查表。同一个函数因此可能出现几次，每次对应不同的表。对象经过容器或配置再取出来时认不出。
+- **关系的加载**：`joinedload` 算确定读，`selectinload` 只在有数据时才查，算“提到”。
   代码没有写表名时，按框架的默认规则推出，例如 Django 的 `应用名_模型名`。
 
 ## 查不到的

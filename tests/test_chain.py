@@ -210,6 +210,16 @@ class Flask(unittest.TestCase):
             "app.add_url_rule('/items', view_func=Items.as_view('items'))\n")}),
             {"GET /items": {"item": ["read"]}, "POST /items": {"item": ["write"]}})
 
+    def test_an_api_class_handed_on_by_another_file(self):
+        self.assertEqual(list(found({
+            "extensions.py": "from flask_restx import Api, Resource\n",
+            "api.py": ("from flask import Blueprint\nfrom extensions import Api as Rest\n"
+                       "bp = Blueprint('api', __name__)\napi = Rest(bp, prefix='/v1')\n"),
+            "views.py": ("from extensions import Resource\nfrom api import api\n"
+                         "@api.route('/items')\nclass Items(Resource):\n    def get(self): return []\n"),
+            "app.py": ("from flask import Flask\nfrom api import bp\nimport views\napp = Flask(__name__)\n"
+                       "app.register_blueprint(bp, url_prefix='/api')\n")})), ["GET /api/v1/items"])
+
     def test_classes_of_flask_restx(self):
         urls = found({"api.py": (
             "from flask import Blueprint\nfrom flask_restx import Api\n"
@@ -237,6 +247,16 @@ class Flask(unittest.TestCase):
             "GET /api/v1/tags": read, "POST /api/v1/tags": write,
             "GET /api/v1/tags/all": read, "POST /api/v1/tags/all": write,
             "DELETE /api/v1/people/<int:id>": {}, "GET /api/v1/mine/": {}})
+
+    def test_an_api_by_another_name_and_a_namespace_in_its_own_file(self):
+        urls = found({
+            "app.py": ("from flask import Flask, Blueprint\nfrom flask_restx import Api as RestApi\n"
+                       "app = Flask(__name__)\nbp = Blueprint('b', __name__, url_prefix='/api')\n"
+                       "api = RestApi(bp, prefix='/v1')\napp.register_blueprint(bp)\n"),
+            "spaces.py": "from app import api\nitems = api.namespace('items')\n",
+            "views.py": ("from flask_restx import Resource\nfrom spaces import items\n"
+                         "@items.route('/all')\nclass All(Resource):\n    def get(self): return 1\n")})
+        self.assertEqual(urls, {"GET /api/v1/items/all": {}})
 
     def test_resources_added_to_an_api(self):
         code = ("from flask import Flask\nfrom flask_restful import Api, Resource\n"
@@ -297,6 +317,149 @@ class Flask(unittest.TestCase):
             "POST /name": {"blog_user": ["write"]},
             "POST /follow": {"blog_user": ["mention"], "followers": ["write"]},
             "POST /gone": {"blog_user": ["write"]}})
+
+
+class Repositories(unittest.TestCase):
+    """One class doing the same to whatever model it is given."""
+
+    MODELS = ("from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column\n"
+              "class Base(DeclarativeBase): pass\n"
+              "class Mixin:\n    def change(self, **new):\n"
+              "        for k, v in new.items(): setattr(self, k, v)\n"
+              "        self.touch()\n    def touch(self): pass\n"
+              "class User(Base, Mixin):\n    __tablename__ = 'user'\n"
+              "    id: Mapped[int] = mapped_column(primary_key=True)\n"
+              "    def touch(self): return 1\n"
+              "class Tag(Base):\n    __tablename__ = 'tag'\n"
+              "    id: Mapped[int] = mapped_column(primary_key=True)\n")
+    GENERIC = ("from sqlalchemy import select\n"
+               "class Repo:\n    def __init__(self, session, model: type):\n"
+               "        self.session = session\n        self.model = model\n"
+               "    def query(self): return select(self.model)\n"
+               "    def all(self): return self.session.execute(self.query()).scalars().all()\n"
+               "    def create(self, data):\n        new = self.model(**data)\n"
+               "        self.session.add(new)\n"
+               "    def size(self): return 1\n"
+               "class Scoped(Repo):\n    def __init__(self, session, model: type, *, group=None):\n"
+               "        super().__init__(session, model)\n        self.group = group\n")
+    APP = ("from fastapi import FastAPI\nfrom repos import Repo, Scoped\n"
+           "from models import Tag, User\napp = FastAPI()\n"
+           "class All:\n    def __init__(self, session): self.session = session\n"
+           "    @property\n    def users(self) -> Repo: return Repo(self.session, User)\n"
+           "    @property\n    def tags(self) -> Scoped:\n"
+           "        return Scoped(self.session, Tag, group=1)\n"
+           "class Mixin:\n    repo: Repo\n    def __init__(self, repo: Repo): self.repo = repo\n"
+           "    def make(self, data): return self.repo.create(data)\n"
+           "@app.get('/users')\ndef users(): return All(s).users.all()\n"
+           "@app.get('/tags')\ndef tags(): return All(s).tags.all()\n"
+           "@app.post('/tags')\ndef new_tag(): return Mixin(All(s).tags).make({})\n")
+
+    def test_the_model_given_to_the_constructor(self):
+        files = {"models.py": self.MODELS, "repos.py": self.GENERIC, "app.py": self.APP}
+        self.assertEqual(found(files), {"GET /users": {"user": ["read"]}, "GET /tags": {"tag": ["read"]},
+                                        "POST /tags": {"tag": ["write"]}})
+
+    def test_the_same_function_is_kept_apart_only_where_it_differs(self):
+        data = chain.chains_of({"models.py": self.MODELS, "repos.py": self.GENERIC, "app.py": self.APP + (
+            "@app.get('/sizes')\ndef sizes(): return All(s).tags.size() + All(s).users.size()\n")})
+        names = [step["name"] for step in data["steps"]]
+        self.assertEqual((names.count("Repo.query"), names.count("Repo.size")), (2, 1))
+
+    def test_the_model_named_by_a_subclass(self):
+        files = {"models.py": self.MODELS, "app.py": (
+            "from flask import Flask\nfrom sqlalchemy import select\nfrom models import Tag, User\n"
+            "app = Flask(__name__)\n"
+            "class Repo:\n    model = None\n    def all(self): return session.execute(self.query())\n"
+            "    def query(self): return select(self.model)\n"
+            "class Users(Repo): model = User\nclass Tags(Repo):\n    def query(self): return select(Tag)\n"
+            "@app.route('/users')\ndef users(): return Users().all()\n"
+            "@app.route('/tags')\ndef tags(): return Tags().all()\n")}
+        self.assertEqual(found(files), {"GET /users": {"user": ["read"]}, "GET /tags": {"tag": ["read"]}})
+
+    def test_a_row_changed_by_a_method_it_inherits(self):
+        files = {"models.py": self.MODELS, "app.py": (
+            "from flask import Flask\nfrom models import User\napp = Flask(__name__)\n"
+            "@app.route('/users', methods=['PUT'])\ndef change():\n"
+            "    user = User()\n    user.change(name='x')\n")}
+        self.assertIn("write", found(files)["PUT /users"]["user"])
+
+    def test_objects_made_with_each_other_end(self):
+        files = {"app.py": (
+            "from flask import Flask\napp = Flask(__name__)\nclass M: pass\n"
+            "class Node:\n    def __init__(self, above, model):\n"
+            "        self.above = above\n        self.model = model\n"
+            "    def below(self): return Node(self, M).below()\n"
+            "@app.route('/')\ndef home(): return Node(None, M).below()\n")}
+        self.assertEqual(found(files), {"GET /": {}})
+
+    def test_a_row_only_made_is_not_written(self):
+        code = ("from flask import Flask\nfrom sqlalchemy.orm import DeclarativeBase\napp = Flask(__name__)\n"
+                "class Base(DeclarativeBase): pass\nclass User(Base):\n    __tablename__ = 'user'\n"
+                "    def __init__(self, **new):\n        for k, v in new.items(): setattr(self, k, v)\n"
+                "@app.route('/')\ndef home(): return User(name='x')\n")
+        self.assertNotIn("write", found({"app.py": code})["GET /"].get("user", []))
+
+    def test_a_call_is_certain_though_another_one_is_only_named(self):
+        files = {"models.py": self.MODELS, "app.py": (
+            "from flask import Flask\nfrom models import Tag, User\napp = Flask(__name__)\n"
+            "class Repo:\n    def __init__(self, model): self.model = model\n"
+            "    def save(self): db.execute('insert into log values (1)')\n"
+            "@app.route('/')\ndef home():\n    fn = Repo(User).save\n    return helper(Repo(Tag).save())\n")}
+        data = chain.chains_of(files)
+        self.assertTrue(chain.tables_of(data, data["routes"][0])["log"]["sure"])
+
+    def test_a_model_kept_by_a_bare_type(self):
+        for note in ("type", "Type", "typing.Type", "type | None", "type[Base]"):
+            files = {"models.py": self.MODELS, "app.py": (
+                "import typing\nfrom typing import Type\nfrom flask import Flask\n"
+                "from sqlalchemy import select\nfrom models import Base, User\napp = Flask(__name__)\n"
+                f"class Repo:\n    def __init__(self, model: {note}): self.model = model\n"
+                "    def all(self): return session.execute(select(self.model))\n"
+                "@app.route('/')\ndef home(): return Repo(User).all()\n")}
+            self.assertEqual(found(files), {"GET /": {"user": ["read"]}}, note)
+
+    def test_versions_that_skip_other_lines_are_kept_apart(self):
+        files = {"app.py": (
+            "from flask import Flask\napp = Flask(__name__)\n"
+            "class Writer:\n    def save(self, flag=False):\n"
+            "        if flag:\n            db.execute('insert into log values (1)')\n"
+            "class Wrapper:\n    def __init__(self, target): self.target = target\n"
+            "    def go(self): return self.target.save(True)\n"
+            "class Holder:\n    def __init__(self, model): self.model = model\n"
+            "    def save(self, flag=False):\n"
+            "        if flag:\n            db.execute('insert into log values (1)')\n"
+            "class A: pass\n"
+            "@app.route('/a')\ndef a(): return Wrapper(Holder).go()\n"
+            "@app.route('/b')\ndef b(): return Wrapper(Holder(A)).go()\n")}
+        data = chain.chains_of(files)
+        self.assertEqual([chain.tables_of(data, r)["log"]["sure"] for r in data["routes"]], [False, True])
+
+    def test_relations_loaded_in_a_row(self):
+        head = ("from flask import Flask\nfrom sqlalchemy import select\n"
+                "from sqlalchemy.orm import DeclarativeBase, Mapped, joinedload, relationship, selectinload\n"
+                "app = Flask(__name__)\nclass Base(DeclarativeBase): pass\n"
+                "class Note(Base): __tablename__ = 'note'\n"
+                "class Tag(Base):\n    __tablename__ = 'tag'\n    notes: Mapped[list['Note']] = relationship()\n"
+                "class Post(Base):\n    __tablename__ = 'post'\n    tag: Mapped['Tag'] = relationship()\n"
+                "@app.route('/')\ndef home():\n    return session.execute(select(Post).options(%s))\n")
+        for one, tag, note in (("joinedload(Post.tag).selectinload(Tag.notes)", "read", "mention"),
+                               ("selectinload(Post.tag).joinedload(Tag.notes)", "mention", "mention"),
+                               ("joinedload(Post.tag).joinedload(Tag.notes)", "read", "read")):
+            self.assertEqual(found({"app.py": head % one})["GET /"],
+                             {"post": ["read"], "tag": [tag], "note": [note]}, one)
+
+    def test_relations_loaded_with_a_query(self):
+        files = {"app.py": (
+            "from flask import Flask\nfrom sqlalchemy import select\n"
+            "from sqlalchemy.orm import DeclarativeBase, Mapped, joinedload, relationship, selectinload\n"
+            "app = Flask(__name__)\nclass Base(DeclarativeBase): pass\n"
+            "class Tag(Base): __tablename__ = 'tag'\nclass Note(Base): __tablename__ = 'note'\n"
+            "class Post(Base):\n    __tablename__ = 'post'\n"
+            "    tag: Mapped['Tag'] = relationship()\n    notes: Mapped[list['Note']] = relationship()\n"
+            "@app.route('/')\ndef home():\n    return session.execute(select(Post).options("
+            "joinedload(Post.tag), selectinload(Post.notes)))\n")}
+        self.assertEqual(found(files), {
+            "GET /": {"post": ["read"], "tag": ["read"], "note": ["mention"]}})
 
 
 class FastAPI(unittest.TestCase):

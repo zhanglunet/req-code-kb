@@ -67,6 +67,9 @@ class _Finder:
         self.routes: list[Route] = []
         self.mounts: dict[Site, list[_Mount]] = defaultdict(list)
         self.unclear: set[tuple[str, int]] = set()  # declarations not made out
+        # Api(app) can be in any file then, under any name.
+        self.rest = any(m.partition(".")[0] in _REST
+                        for file in project.files.values() for m in file.names.modules)
 
     # --- helpers -------------------------------------------------------
 
@@ -130,8 +133,7 @@ class _Finder:
                 if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute):
                     self._decorated(node, decorator, file)
         for call in file.calls:
-            if tail(call.func) in ("Api", "namespace", "init_app"):
-                self._api(call, path)
+            self._api(call, path)
             if not isinstance(call.func, ast.Attribute):
                 continue
             name = call.func.attr
@@ -151,8 +153,8 @@ class _Finder:
         """Whether a file may declare routes: spares looking further."""
         return any(isinstance(c.func, ast.Attribute) and c.func.attr in (
             *VERBS, "route", "api_route", "websocket", "include_router", "register_blueprint",
-            "mount", "add_url_rule", "add_api_route", "add_namespace", "add_resource")
-            or tail(c.func) == "Api" for c in file.calls)
+            "mount", "add_url_rule", "add_api_route", "add_namespace", "add_resource",
+            "namespace", "init_app") for c in file.calls) or self.rest
 
     def _decorated(self, node: ast.AST, call: ast.Call, file: SourceFile) -> None:
         name = call.func.attr
@@ -219,9 +221,9 @@ class _Finder:
         """What an Api answers for: ``Api(app)``, ``api.init_app(app)``; and
         ``api.namespace("posts")``, which is of that Api from the start."""
         name = tail(call.func)
-        if name == "Api":
+        if any(v.kind == "ext" and f"{v.name}()" in _APIS for v in self.project.eval(call.func, path)):
             children, parent = self.sites(call, path), self.argument(call, 0, "app")
-        elif not isinstance(call.func, ast.Attribute):
+        elif not isinstance(call.func, ast.Attribute) or name not in ("init_app", "namespace"):
             return
         elif name == "init_app":
             children, parent = self.sites(call.func.value, path), self.argument(call, 0, "app")
