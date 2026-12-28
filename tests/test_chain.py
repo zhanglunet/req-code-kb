@@ -382,6 +382,36 @@ class Repositories(unittest.TestCase):
             "@app.route('/')\ndef home(): return Node(None, M).below()\n")}
         self.assertEqual(found(files), {"GET /": {}})
 
+    def test_a_row_only_made_is_not_written(self):
+        code = ("from flask import Flask\nfrom sqlalchemy.orm import DeclarativeBase\napp = Flask(__name__)\n"
+                "class Base(DeclarativeBase): pass\nclass User(Base):\n    __tablename__ = 'user'\n"
+                "    def __init__(self, **new):\n        for k, v in new.items(): setattr(self, k, v)\n"
+                "@app.route('/')\ndef home(): return User(name='x')\n")
+        self.assertNotIn("write", found({"app.py": code})["GET /"].get("user", []))
+
+    def test_a_call_is_certain_though_another_one_is_only_named(self):
+        files = {"models.py": self.MODELS, "app.py": (
+            "from flask import Flask\nfrom models import Tag, User\napp = Flask(__name__)\n"
+            "class Repo:\n    def __init__(self, model): self.model = model\n"
+            "    def save(self): db.execute('insert into log values (1)')\n"
+            "@app.route('/')\ndef home():\n    fn = Repo(User).save\n    return helper(Repo(Tag).save())\n")}
+        data = chain.chains_of(files)
+        self.assertTrue(chain.tables_of(data, data["routes"][0])["log"]["sure"])
+
+    def test_relations_loaded_in_a_row(self):
+        head = ("from flask import Flask\nfrom sqlalchemy import select\n"
+                "from sqlalchemy.orm import DeclarativeBase, Mapped, joinedload, relationship, selectinload\n"
+                "app = Flask(__name__)\nclass Base(DeclarativeBase): pass\n"
+                "class Note(Base): __tablename__ = 'note'\n"
+                "class Tag(Base):\n    __tablename__ = 'tag'\n    notes: Mapped[list['Note']] = relationship()\n"
+                "class Post(Base):\n    __tablename__ = 'post'\n    tag: Mapped['Tag'] = relationship()\n"
+                "@app.route('/')\ndef home():\n    return session.execute(select(Post).options(%s))\n")
+        for one, tag, note in (("joinedload(Post.tag).selectinload(Tag.notes)", "read", "mention"),
+                               ("selectinload(Post.tag).joinedload(Tag.notes)", "mention", "mention"),
+                               ("joinedload(Post.tag).joinedload(Tag.notes)", "read", "read")):
+            self.assertEqual(found({"app.py": head % one})["GET /"],
+                             {"post": ["read"], "tag": [tag], "note": [note]}, one)
+
     def test_relations_loaded_with_a_query(self):
         files = {"app.py": (
             "from flask import Flask\nfrom sqlalchemy import select\n"

@@ -254,6 +254,7 @@ class _Reader:
             isinstance(part, ast.Attribute) and part.attr in ("delay", "apply_async") and not any(
                 task_of(project, self.entries.tasks, v) for v in project.eval(part.value, path))
             for one in start for part in ast.walk(one)) if self.entries.tasks else False
+        self.making = getattr(node, "name", "") == "__init__"  # nothing is written yet
         self.written: set[ast.Call] = set()  # queries that are part of a write
         while work:
             part = work.popleft()
@@ -354,7 +355,7 @@ class _Reader:
                 self._lead(step, key, line, CALL, self._skips(node, value, key, path))
                 for other in self._overrides(key):
                     self._lead(step, other, line, OVERRIDE)
-        if name == "setattr" and not values and len(node.args) == 3:
+        if name == "setattr" and not values and len(node.args) == 3 and not self.making:
             self._changed(node.args[0], line, path, step)
         method = isinstance(node.func, ast.Attribute)
         uses = self.uses
@@ -437,12 +438,14 @@ class _Reader:
             return
         if name in _LOADING:
             # selectinload(User.posts).joinedload(Post.tags)
-            first = next((c for c in reversed(list(_chain(node))) if tail(c.func) in _LOADING), node)
-            if any(v.package in _ORM for v in self.project.eval(first.func, path) if v.kind == "ext"):
+            loaders = [c for c in _chain(node) if tail(c.func) in _LOADING]
+            # What is behind a query that may not be sent may not be read either.
+            how = MENTION if any(_LOADING[tail(c.func)] == MENTION for c in loaders) else READ
+            if any(v.package in _ORM for v in self.project.eval(loaders[-1].func, path) if v.kind == "ext"):
                 for part in node.args[:1]:
                     for value in self.project.eval(part, path):
                         if value.kind in ("instance", "rows") and (key := self.model(value)):
-                            self._use(step, line, _LOADING[tail(first.func)], self.models[key].name)
+                            self._use(step, line, how, self.models[key].name)
                 return
         if name in ("get_object_or_404", "get_list_or_404", "aget_object_or_404") and node.args:
             for table in self.tables(node.args[0], path):
@@ -750,7 +753,9 @@ def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
             continue
         calls, sites = {}, {}
         for to, place in step.calls.items():
-            calls.setdefault(first[group[to]], place)
+            old = calls.get(first[group[to]])
+            if old is None or old[1] not in SURE and place[1] in SURE:  # as in _lead
+                calls[first[group[to]]] = place
         for to, lines in step.sites.items():
             into = sites.setdefault(first[group[to]], {})
             for line, skips in lines.items():
