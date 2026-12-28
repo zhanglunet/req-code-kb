@@ -625,8 +625,10 @@ class TsProject:
                 for part in node[1] if at is None else node[1][at:at + 1]:
                     yield from self.eval(value.path, part)
 
-    def member(self, value: Value, name: str) -> Iterator[Value]:
-        """``value.name``"""
+    def member(self, value: Value, name: str, seen: set[Value] | None = None) -> Iterator[Value]:
+        """``value.name``; ``seen`` are those asked already, as two
+        objects may each stand behind the other."""
+        seen = {value} if seen is None else seen
         if value.kind == "ext":
             if found := self.shared(value, name):
                 yield from self.eval(*found)
@@ -641,7 +643,9 @@ class TsProject:
             for path, number in self.properties(value, name):
                 yield from self.eval(path, number)
             for other in self.behind(value):
-                yield from self.member(other, name)
+                if other not in seen:
+                    seen.add(other)
+                    yield from self.member(other, name, seen)
         elif value.kind in ("inst", "def"):
             for owner in self.line(value.key):
                 made = self.definition(owner)
@@ -662,7 +666,9 @@ class TsProject:
                             break
                     break
             for other in self.behind(value):
-                yield from self.member(other, name)
+                if other not in seen:
+                    seen.add(other)
+                    yield from self.member(other, name, seen)
 
     def connect(self) -> None:
         """Follows calls backwards as well: what a function is given, and
