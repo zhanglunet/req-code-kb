@@ -22,7 +22,14 @@ VERBS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
 ANY = "ANY"
 _APPS = {"flask.Flask()", "fastapi.FastAPI()", "starlette.applications.Starlette()"}
 _GROUPS = {"flask.Blueprint()", "fastapi.APIRouter()", "fastapi.routing.APIRouter()"}
-_PACKAGES = {"flask", "fastapi", "starlette"}
+# Flask-RESTX, its forerunner Flask-RESTPlus, and Flask-RESTful: classes with a
+# method for each verb, on an Api or on a namespace of one.
+_REST = ("flask_restx", "flask_restplus", "flask_restful")
+_APIS = {f"{package}.Api()" for package in _REST}
+_NAMESPACES = {f"{package}.{name}()" for package in _REST[:2]
+               for name in ("Namespace", "namespace.Namespace", "Api().namespace")}
+_GROUPS |= _APIS | _NAMESPACES
+_PACKAGES = {"flask", "fastapi", "starlette", *_REST}
 _VIEWSET = {"list": ("get", False), "create": ("post", False), "retrieve": ("get", True),
             "update": ("put", True), "partial_update": ("patch", True),
             "destroy": ("delete", True)}
@@ -123,10 +130,14 @@ class _Finder:
                 if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute):
                     self._decorated(node, decorator, file)
         for call in file.calls:
+            if tail(call.func) in ("Api", "namespace", "init_app"):
+                self._api(call, path)
             if not isinstance(call.func, ast.Attribute):
                 continue
             name = call.func.attr
-            if name in ("include_router", "register_blueprint", "mount"):
+            if name == "add_resource" and call.args:
+                self._resource(call, path)
+            elif name in ("include_router", "register_blueprint", "mount", "add_namespace"):
                 self._mounted(call, name, path)
             elif name in ("add_url_rule", "add_api_route") and call.args:
                 if not (sites := self.sites(call.func.value, path)):
@@ -140,7 +151,8 @@ class _Finder:
         """Whether a file may declare routes: spares looking further."""
         return any(isinstance(c.func, ast.Attribute) and c.func.attr in (
             *VERBS, "route", "api_route", "websocket", "include_router", "register_blueprint",
-            "mount", "add_url_rule", "add_api_route") for c in file.calls)
+            "mount", "add_url_rule", "add_api_route", "add_namespace", "add_resource")
+            or tail(c.func) == "Api" for c in file.calls)
 
     def _decorated(self, node: ast.AST, call: ast.Call, file: SourceFile) -> None:
         name = call.func.attr
@@ -156,6 +168,10 @@ class _Finder:
                 methods = [name.upper()]
             elif name == "websocket":
                 methods = ["WS"]
+            elif kind in _APIS | _NAMESPACES:
+                if isinstance(node, ast.ClassDef):
+                    self._verbs(site, kind, key, call.args or [where], file.path, call)
+                continue
             else:
                 methods = self.methods(self.keyword(call, "methods")) or ["GET"]
             self._declare(site, kind, methods, where, key, file.path, call)
@@ -179,13 +195,53 @@ class _Finder:
                           handler, path, call.lineno, self.dependencies(call, path), site=site)
             self.routes.append(route)
 
+    # Flask-RESTX and Flask-RESTful
+
+    def _verbs(self, site: Site, kind: str, made: Key, places: Iterable[ast.expr | None],
+               path: str, call: ast.Call) -> None:
+        """A class at one or more paths, with a method for each verb."""
+        for where in places:
+            for method, key in self._class_methods(made):
+                self._declare(site, kind, [method], where, key, path, call)
+
+    def _resource(self, call: ast.Call, path: str) -> None:
+        """``api.add_resource(Posts, "/posts", "/all-posts")``"""
+        classes = [v.key for v in self.project.eval(call.args[0], path) if self.project.is_class(v)]
+        sites = {s: kind for s, kind in self.sites(call.func.value, path).items()
+                 if kind in _APIS | _NAMESPACES}
+        if sites and len(classes) != 1 or classes and not sites:
+            self.unclear.add((path, call.lineno))
+        elif sites:
+            for site, kind in sites.items():
+                self._verbs(site, kind, classes[0], call.args[1:], path, call)
+
+    def _api(self, call: ast.Call, path: str) -> None:
+        """What an Api answers for: ``Api(app)``, ``api.init_app(app)``; and
+        ``api.namespace("posts")``, which is of that Api from the start."""
+        name = tail(call.func)
+        if name == "Api":
+            children, parent = self.sites(call, path), self.argument(call, 0, "app")
+        elif not isinstance(call.func, ast.Attribute):
+            return
+        elif name == "init_app":
+            children, parent = self.sites(call.func.value, path), self.argument(call, 0, "app")
+        else:
+            children, parent = self.sites(call, path), call.func.value
+        if parent is None:
+            return
+        for site, kind in children.items():
+            if kind in _APIS | _NAMESPACES:
+                self.mounts[site] += [_Mount(above, None, [])
+                                      for above in self.sites(parent, path) if above != site]
+
     def _mounted(self, call: ast.Call, name: str, path: str) -> None:
         child = self.argument(call, 1, "app") if name == "mount" else \
-            self.argument(call, 0, "router" if name == "include_router" else "blueprint")
+            self.argument(call, 0, {"include_router": "router", "add_namespace": "ns"}.get(name, "blueprint"))
         if child is None:
             return
         prefix = self.text(
             self.argument(call, 0, "path") if name == "mount" else
+            self.argument(call, 1, "path") if name == "add_namespace" else
             self.keyword(call, "prefix" if name == "include_router" else "url_prefix"), path)
         parents, children = self.sites(call.func.value, path), self.sites(child, path)
         if name != "mount" and not (parents and children):
@@ -204,6 +260,10 @@ class _Finder:
         call = self.project.files[path].calls[index]
         name = next((v.name for v in self.project.eval(call.func, path) if v.kind == "ext"), "")
         own = self.text(self.keyword(call, "url_prefix") or self.keyword(call, "prefix"), path)
+        if f"{name}()" in _NAMESPACES:
+            own = self.text(self.keyword(call, "path"), path)
+            if own is None and (called := self.text(self.argument(call, 0, "name"), path)):
+                own = f"/{called}"
         around = self.dependencies(call, path)
         mounts = self.mounts.get(site, ())
         if f"{name}()" in _APPS and not mounts:

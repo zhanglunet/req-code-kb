@@ -191,6 +191,23 @@ def django(mod):
                 sql(q); return old(self, q, *a, **k)
             return run
         setattr(utils.CursorWrapper, name, wrap(getattr(utils.CursorWrapper, name)))
+    def later(response):
+        """A template is rendered after the view, and that is where lists are read."""
+        if callable(getattr(response, "render", None)):
+            response._ev_now = NOW.get()
+        return response
+    from django.template.response import SimpleTemplateResponse
+    render = SimpleTemplateResponse.render
+    def rendered(self):
+        key = getattr(self, "_ev_now", None)
+        if key is None or NOW.get() is not None:
+            return render(self)
+        token = NOW.set(key)
+        try:
+            return render(self)
+        finally:
+            NOW.reset(token)
+    SimpleTemplateResponse.render = rendered
     old = mod.BaseHandler.make_view_atomic
     def make(self, view):
         view = old(self, view)
@@ -203,13 +220,13 @@ def django(mod):
                 key = (request.method, "/" + request.resolver_match.route)
                 token = NOW.set(key); SERVED.add(key)
                 try:
-                    return await view(request, *a, **k)
+                    return later(await view(request, *a, **k))
                 finally:
                     NOW.reset(token)
             return awaited
         def served(request, *a, **k):
             routes()
-            return serving(request.method, "/" + request.resolver_match.route, lambda: view(request, *a, **k))
+            return serving(request.method, "/" + request.resolver_match.route, lambda: later(view(request, *a, **k)))
         return functools.wraps(view)(served) if hasattr(view, "__name__") else served
     mod.BaseHandler.make_view_atomic = make
     done = []

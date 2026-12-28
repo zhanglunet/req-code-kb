@@ -30,7 +30,7 @@
    "said untested": 54,
    "sure": 787
   },
-  "seconds": 35
+  "seconds": 32
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -87,7 +87,7 @@
    "said untested": 511,
    "sure": 2167
   },
-  "seconds": 59
+  "seconds": 57
  },
  "linkding": {
   "routes": {
@@ -97,13 +97,13 @@
   },
   "tables": {
    "maybe": 31,
-   "missed": 162,
-   "missed silently": 140,
+   "missed": 164,
+   "missed silently": 142,
    "own maybe": 31,
-   "own missed": 162,
-   "own real": 278,
+   "own missed": 164,
+   "own real": 280,
    "own sure": 85,
-   "real": 278,
+   "real": 280,
    "said doubtful": 1,
    "said seen": 101,
    "said untested": 65,
@@ -120,40 +120,40 @@
    "said untested": 22,
    "sure": 460
   },
-  "seconds": 15
+  "seconds": 11
  },
  "CTFd": {
   "routes": {
-   "found": 96,
+   "found": 251,
    "real": 256,
    "wrong": 0
   },
   "tables": {
-   "maybe": 83,
-   "missed": 755,
-   "missed silently": 639,
-   "own maybe": 61,
-   "own missed": 420,
+   "maybe": 245,
+   "missed": 346,
+   "missed silently": 1,
+   "own maybe": 138,
+   "own missed": 111,
    "own real": 620,
-   "own sure": 139,
+   "own sure": 371,
    "real": 980,
-   "said doubtful": 4,
-   "said seen": 163,
-   "said untested": 60,
-   "sure": 142,
-   "writes found": 37,
+   "said doubtful": 5,
+   "said seen": 443,
+   "said untested": 162,
+   "sure": 389,
+   "writes found": 83,
    "writes real": 147
   },
   "calls": {
    "maybe": 3,
-   "missed": 166,
+   "missed": 125,
    "real": 1387,
-   "said doubtful": 3,
-   "said seen": 443,
-   "said untested": 85,
-   "sure": 1218
+   "said doubtful": 7,
+   "said seen": 794,
+   "said untested": 113,
+   "sure": 1259
   },
-  "seconds": 29
+  "seconds": 27
  },
  "umami": {
   "calls": {
@@ -164,7 +164,7 @@
    "said untested": 394,
    "sure": 5218
   },
-  "seconds": 88
+  "seconds": 91
  },
  "ghostfolio": {
   "calls": {
@@ -175,7 +175,7 @@
    "said untested": 8,
    "sure": 3150
   },
-  "seconds": 74
+  "seconds": 76
  },
  "babybuddy": {
   "routes": {
@@ -184,25 +184,25 @@
    "wrong": 2
   },
   "tables": {
-   "maybe": 140,
-   "missed": 1297,
-   "missed silently": 1289,
-   "own maybe": 140,
-   "own missed": 1297,
-   "own real": 1442,
+   "maybe": 142,
+   "missed": 1495,
+   "missed silently": 1487,
+   "own maybe": 142,
+   "own missed": 1495,
+   "own real": 1642,
    "own sure": 5,
-   "real": 1442,
+   "real": 1642,
    "said seen": 6,
    "sure": 5,
    "writes found": 2,
-   "writes real": 165
+   "writes real": 167
   },
   "calls": {
    "missed": 41,
-   "real": 293,
-   "said seen": 181,
-   "said untested": 1,
-   "sure": 252
+   "real": 291,
+   "said seen": 179,
+   "said untested": 3,
+   "sure": 250
   },
   "seconds": 16
  },
@@ -214,13 +214,13 @@
   },
   "tables": {
    "maybe": 61,
-   "missed": 2187,
-   "missed silently": 1918,
+   "missed": 2447,
+   "missed silently": 2178,
    "own maybe": 61,
-   "own missed": 2187,
-   "own real": 2273,
+   "own missed": 2447,
+   "own real": 2533,
    "own sure": 25,
-   "real": 2273,
+   "real": 2533,
    "said seen": 23,
    "said untested": 38,
    "sure": 25,
@@ -236,7 +236,7 @@
    "said untested": 52,
    "sure": 655
   },
-  "seconds": 50
+  "seconds": 53
  },
  "codex-lb": {
   "routes": {
@@ -269,40 +269,40 @@
    "said untested": 5808,
    "sure": 5401
   },
-  "seconds": 183
+  "seconds": 191
  },
  "DocsGPT": {
   "routes": {
-   "found": 14,
+   "found": 328,
    "real": 368,
-   "wrong": 15
+   "wrong": 13
   },
   "tables": {
-   "maybe": 1,
-   "missed": 329,
-   "missed silently": 328,
-   "own maybe": 1,
-   "own missed": 329,
+   "maybe": 20,
+   "missed": 43,
+   "missed silently": 26,
+   "own maybe": 20,
+   "own missed": 43,
    "own real": 352,
-   "own sure": 22,
+   "own sure": 289,
    "real": 352,
-   "said doubtful": 1,
-   "said seen": 28,
-   "said untested": 46,
-   "sure": 22,
-   "writes found": 9,
+   "said doubtful": 17,
+   "said seen": 318,
+   "said untested": 991,
+   "sure": 289,
+   "writes found": 71,
    "writes real": 71
   },
   "calls": {
-   "maybe": 13,
-   "missed": 974,
+   "maybe": 26,
+   "missed": 679,
    "real": 10789,
-   "said doubtful": 89,
-   "said seen": 3063,
-   "said untested": 7181,
-   "sure": 9802
+   "said doubtful": 191,
+   "said seen": 8799,
+   "said untested": 9005,
+   "sure": 10084
   },
-  "seconds": 205
+  "seconds": 232
  },
  "unleash": {
   "error": "RecursionError: maximum recursion depth exceeded"
