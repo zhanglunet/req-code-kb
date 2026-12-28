@@ -117,6 +117,16 @@ reqkb impact PRD-31              # 一条需求涉及的接口和表
 
 用法、判断规则、查不到什么和准确程度，见[调用链](docs/chain.md)。
 
+## 给别的系统用
+
+每次上线后，可以把这个版本的接口、函数、表、需求和它们的关系导出成一个 JSON Lines 文件，每条带编号、出处和可信程度，不含源码：
+
+```bash
+reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交>
+```
+
+格式和规则见[发布包](docs/facts.md)。
+
 网站上也能看这些文档：<https://req-code-kb.pages.dev/docs/>
 
 ## 它怎么做

@@ -40,7 +40,7 @@ python -m reqkb review --q Context.forward --verdict confirmed --by <审核人> 
 
 ## 待核队列
 
-`pending` 按原因分组，每组先写总数，再列最多 `--limit` 项（默认 10）。`--reason` 只看某一类，可重复。
+`pending` 按原因分组，每组先写总数，再列最多 `--limit` 项（默认 10）。`--reason` 只看某一类，可重复。`--json` 输出 JSON，每类全部列出。
 
 | 原因 | 内容 |
 | --- | --- |

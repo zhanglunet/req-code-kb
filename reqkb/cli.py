@@ -15,6 +15,7 @@ Usage:
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb trace --repo <path-or-URL> --out trace.html
     python -m reqkb impact src/click/testing.py
+    python -m reqkb export --system shop --release 2027.1 --commit <sha> --out facts.jsonl
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
     python -m reqkb pending --kb kb
     python -m reqkb review --q CliRunner.invoke --verdict confirmed --by <name>
@@ -30,10 +31,11 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from dataclasses import asdict
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from . import __version__, capabilities, chain, impact, pending
+from . import __version__, capabilities, chain, facts, impact, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -433,15 +435,15 @@ def _default_db(repo: str) -> str:
     return os.path.join(folder, os.path.basename(_ATOM_DB))
 
 
-def _load_map(path: str, repo: str, commit: str) -> dict | None:
+def _load_map(path: str, repo: str, commit: str, *, released: bool = False) -> dict | None:
     """The map at ``path``, or else the one in the project: from its
     folder, edits not yet committed included, or without a working
-    tree from the commit."""
+    tree, or if that is not what was ``released``, from the commit."""
     committed = None
     if not path:
         path = os.path.join(repo, MAP_NAME)
-        if not os.path.isfile(path):
-            if os.path.exists(os.path.join(repo, ".git")):
+        if released or not os.path.isfile(path):
+            if not released and os.path.exists(os.path.join(repo, ".git")):
                 return None
             shown = subprocess.run(["git", "-C", repo, "show", f"{commit}:{MAP_NAME}"],
                                    capture_output=True, check=False)
@@ -467,14 +469,17 @@ def _languages(args, outline: dict | None) -> list[str]:
     return sorted({*args.language, *(outline or {}).get("languages", ())})
 
 
-def _trace(args, *, cached: bool = False) -> dict:
+def _trace(args, *, cached: bool = False, released: bool = False) -> dict:
     """The trace of a commit. ``cached`` keeps it beside the index, for
-    the next question about the same commit."""
+    the next question about the same commit. ``released`` takes nothing
+    but what is in the commit, and all of its history."""
     args.repo = _repo_root(args.repo)
     db = args.db or _default_db(args.repo)
     repo_path, tmp = _repo_local_path(args.repo, history=True)
     try:
-        outline = _load_map(args.map, repo_path, args.commit)
+        if released and is_shallow(repo_path):
+            raise SnapshotError("这是浅克隆，缺少旧提交，需求会对不全。先运行 git fetch --unshallow 再导出。")
+        outline = _load_map(args.map, repo_path, args.commit, released=released)
         pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
         args.language = _languages(args, outline)
         if outline is not None and not outline.keys() - {"id", "languages"}:
@@ -577,6 +582,27 @@ def cmd_impact(args) -> int:
     return 2 if answer["kind"] == "unclear" else 0
 
 
+def cmd_export(args) -> int:
+    rows = facts.facts(_trace(args, cached=True, released=True), args.system, args.release)
+    folder = os.path.dirname(os.path.abspath(args.out))
+    try:
+        # Whoever waits for the file never sees half of it.
+        handle, part = tempfile.mkstemp(dir=folder, suffix=".tmp")
+        with open(handle, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(facts.write(rows))
+        os.chmod(part, 0o644)
+        os.replace(part, args.out)
+    except OSError as exc:
+        raise SnapshotError(f"写不了 {args.out}：{exc}") from exc
+    head, counts = rows[0], rows[0]["counts"]
+    print(f"{head['system']} {head['release']}（提交 {head['commit'][:7]}）："
+          + "，".join(f"{counts.get(kind, 0)} {words}" for kind, words in (
+              ("entry", "个起点"), ("code", "个函数和类"), ("table", "张表"), ("requirement", "条需求"),
+              ("unknown", "处没有查清"))))
+    print(f"已写入：{args.out}（共 {len(rows)} 行，格式见 docs/facts.md）")
+    return 0
+
+
 def cmd_chain(args) -> int:
     args.repo = _repo_root(args.repo)
     db = args.db or _default_db(args.repo)
@@ -607,7 +633,8 @@ def cmd_chain(args) -> int:
     if args.q:
         answer = chain.look_up(data, args.q)
         if args.json:
-            print(json.dumps(chain.details(data, answer), ensure_ascii=False, indent=2))
+            print(json.dumps({"repo": data["repo"], "commit": data["commit"]}
+                             | chain.details(data, answer), ensure_ascii=False, indent=2))
         else:
             print(chain.render(data, answer), end="")
     elif args.json:
@@ -644,11 +671,15 @@ def cmd_atoms(args) -> int:
     return 0
 
 
+def _json(answer: dict) -> str:
+    return json.dumps(answer, ensure_ascii=False, indent=2, default=asdict) + "\n"
+
+
 def cmd_find(args) -> int:
     with Snapshot(args.db) as snapshot:
         result = capabilities.search(snapshot, args.q, limit=args.limit,
                                      reviews=_reviews(args, snapshot))
-        print(capabilities.render(result), end="")
+        print(_json(result) if args.json else capabilities.render(result), end="")
     return 0 if result["found"] else 2
 
 
@@ -663,7 +694,11 @@ def _reviews(args, snapshot: Snapshot) -> Reviews:
 def cmd_pending(args) -> int:
     with Snapshot(args.db) as snapshot:
         result = pending.collect(snapshot, _reviews(args, snapshot), args.kb)
-        print(pending.render(result, reasons=args.reason, limit=args.limit), end="")
+        if args.json:
+            print(_json(result | {"found": {reason: items for reason, items in result["found"].items()
+                                            if not args.reason or reason in args.reason}}), end="")
+        else:
+            print(pending.render(result, reasons=args.reason, limit=args.limit), end="")
     return 0
 
 
@@ -683,9 +718,17 @@ def cmd_evidence(args) -> int:
             raise SnapshotError(f"快照是提交 {commit[:12]} 的，不是 {args.commit}。")
         found = choose(snapshot, args.q)
         if len(found) == 1:
-            print(render(gather(snapshot, found[0], budget=args.budget, depth=args.depth,
-                                reviews=_reviews(args, snapshot))), end="")
+            result = gather(snapshot, found[0], budget=args.budget, depth=args.depth,
+                            reviews=_reviews(args, snapshot))
+            print(_json({"kind": "evidence"} | result) if args.json else render(result), end="")
             return 0
+        if args.json:
+            near = found or snapshot.find(args.q)
+            print(_json({"kind": "unclear", "repo": snapshot.info["repo"], "commit": commit,
+                         "query": args.q, "exact": bool(found),
+                         "candidates": [{key: atom[key] for key in ("id", "path", "start_line")}
+                                        for atom in near]}), end="")
+            return 2
         if found:
             print(f"有 {len(found)} 个条目叫 {args.q}，请用编号指定一个：")
         else:
@@ -756,6 +799,7 @@ def main(argv=None) -> int:
     p_find.add_argument("--limit", type=int, default=capabilities.DEFAULT_LIMIT,
                         help="最多列出多少个")
     p_find.add_argument("--reviews", help="审核记录文件，默认在索引旁边的 reviews.jsonl")
+    p_find.add_argument("--json", action="store_true", help="输出 JSON")
     p_find.set_defaults(func=cmd_find)
 
     p_pending = sub.add_parser("pending", help="what a person should check")
@@ -766,6 +810,7 @@ def main(argv=None) -> int:
                            help="只看这类，可重复")
     p_pending.add_argument("--limit", type=int, default=pending.DEFAULT_LIMIT,
                            help="每类最多列出多少项")
+    p_pending.add_argument("--json", action="store_true", help="输出 JSON")
     p_pending.set_defaults(func=cmd_pending)
 
     p_review = sub.add_parser("review", help="record a person's review")
@@ -788,6 +833,7 @@ def main(argv=None) -> int:
     p_evidence.add_argument("--depth", type=int, default=1, choices=range(MAX_DEPTH + 1),
                             help="顺着使用关系走几层")
     p_evidence.add_argument("--reviews", help="审核记录文件，默认在索引旁边的 reviews.jsonl")
+    p_evidence.add_argument("--json", action="store_true", help="输出 JSON")
     p_evidence.set_defaults(func=cmd_evidence)
 
     p_results = sub.add_parser("results", help="import a JUnit XML test report")
@@ -826,6 +872,19 @@ def main(argv=None) -> int:
     p_chain.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
     p_chain.set_defaults(func=cmd_chain)
 
+    p_export = sub.add_parser("export", help="the facts of one release as JSON Lines")
+    p_export.add_argument("--system", required=True, help="系统的名字，各个版本要写得一样")
+    p_export.add_argument("--release", required=True, help="上线的版本号")
+    p_export.add_argument("--commit", required=True, help="实际上线的提交")
+    p_export.add_argument("--repo", default=".",
+                          help="本地路径或 URL，要有完整历史，默认当前目录")
+    p_export.add_argument("--out", default="facts.jsonl", help="写到哪个文件")
+    p_export.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
+    p_export.add_argument("--id", default="",
+                          help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
+    p_export.add_argument("--repo-url", default="", help="写进文件的仓库地址，默认从 origin 得到")
+    p_export.set_defaults(func=cmd_export, map="", kb="")
+
     for command in (p_trace, p_impact):
         command.add_argument("--repo", default=".",
                              help="本地路径或 URL，要有完整历史，默认当前目录")
@@ -838,7 +897,7 @@ def main(argv=None) -> int:
                              help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
         command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
 
-    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain):
+    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_export):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 

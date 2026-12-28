@@ -18,6 +18,7 @@ python -m reqkb evidence --q CliRunner.invoke --budget 4000 --depth 1
 | `--budget` | 整份输出最多多少 tokens，默认 4000，至少 500。按 4 个字符 1 个 token 估算，与知识页相同；中文会估少 |
 | `--depth` | 顺着使用关系走几层，0 到 3，默认 1。只影响“它用到的”和“用到它的”，测试和文档总是只看对象本身 |
 | `--commit` | 要求快照属于这个提交，不同就报错 |
+| `--json` | 输出 JSON，带提交号。`find` 也有。有多个候选时 `kind` 是 `unclear`；`exact` 为 `false` 表示没有这个名称，候选只是相近的 |
 
 名称对应多个条目时，列出候选和编号，退出码为 2，不替你挑一个。命令和它的函数算同一个对象；`typing.overload` 的声明不算候选。
 
