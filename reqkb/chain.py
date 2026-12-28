@@ -928,7 +928,9 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
             for call in ast.walk(project.node(key)) if key[0] not in outside else ():
                 if not isinstance(call, ast.Call) or not any(k.arg == "data" for k in call.keywords):
                     continue
-                does = "update" if call.args or any(k.arg == "instance" for k in call.keywords) else "create"
+                row = call.args[0] if call.args else next(
+                    (k.value for k in call.keywords if k.arg == "instance"), ast.Constant(None))
+                does = "create" if isinstance(row, ast.Constant) and row.value is None else "update"
                 if tail(call.func) == "get_serializer":
                     given[None].add(does)
                     continue

@@ -807,6 +807,8 @@ class Django(unittest.TestCase):
 
         self.assertEqual(used("self.get_serializer(data=1)"), {"api_log": True})
         self.assertEqual(used("Writes(data=1)"), {"api_log": True})
+        self.assertEqual(used("self.get_serializer(None, data=1)"), {"api_log": True})
+        self.assertEqual(used("Writes(instance=None, data=1)"), {"api_log": True})
         self.assertEqual(used("self.get_serializer(row, data=1)"), {"api_kennel": True})
         self.assertEqual(used("self.get_serializer(instance=row, data=1)"), {"api_kennel": True})
         self.assertEqual(used("(Writes(data=1) if row else Writes(row, data=1))"),
