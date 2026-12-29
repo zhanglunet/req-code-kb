@@ -70,6 +70,8 @@ _EAGER = {"joined": READ, False: READ, "selectin": MENTION, "subquery": MENTION,
 # What makes a query give something other than whole rows.
 _NO_ROWS = {"count", "with_entities", "exists", "scalar", "delete", "update", "load_only"}
 _LOADING = {"joinedload": READ, "selectinload": MENTION, "subqueryload": MENTION}
+# Those that a query gives in place of what the model says.
+_OVERRIDING = {"lazyload", "noload", "raiseload", "selectinload", "subqueryload", "immediateload"}
 _SESSION_WRITES = {"add", "add_all", "delete", "merge", "bulk_save_objects",
                    "bulk_insert_mappings", "bulk_update_mappings"}
 _SESSION_READS = {"get", "query", "get_one", "refresh", "get_or_404", "first_or_404"}
@@ -267,6 +269,7 @@ class _Reader:
         self.making = getattr(node, "name", "") == "__init__"  # nothing is written yet
         self.written: set[ast.Call] = set()  # queries that are part of a write
         self.rowless: set[ast.Call] = set()  # those that give no whole rows
+        self.chosen: dict[ast.Call, set[str]] = {}  # by the call that asks for the rows
         while work:
             part = work.popleft()
             if isinstance(part, (*FUNCTIONS, ast.ClassDef)):
@@ -303,12 +306,37 @@ class _Reader:
         the models that a model with a table of its own inherits from."""
         found = defaultdict(set)
         for key, table in self.models.items():
-            if key[0] in self.project.files:
-                found[table.name] |= {self.models[above].name for above in self.project.bases(key)[0]
-                                      if above in self.models} - {table.name, DYNAMIC}
+            for above in self.project.bases(key)[0] if key[0] in self.project.files else ():
+                if above in self.models:
+                    found[table.name] |= {self.models[above].name} - {table.name, DYNAMIC}
+                if self._is_concrete(above):  # whole rows in its own table
+                    break
         return {name: sorted(above) for name, above in found.items() if above and name != DYNAMIC}
 
-    def _with_rows(self, step: Step, line: int, how: str, model: Key, seen: tuple = ()) -> None:
+    def _is_concrete(self, key: Key) -> bool:
+        """``__mapper_args__ = {"concrete": True}``"""
+        return any(isinstance(name, ast.Constant) and name.value == "concrete"
+                   and isinstance(value, ast.Constant) and value.value is True
+                   for given, _ in self.project.class_of(key).attributes.get("__mapper_args__", ())
+                   if isinstance(given, ast.Dict) for name, value in zip(given.keys, given.values))
+
+    def _chosen(self, node: ast.Call) -> set[str]:
+        """The relations a query says itself how to load:
+        ``.options(lazyload(Post.tag))``; "*" for all of them."""
+        found = set(self.chosen.get(node, ()))
+        for call in _chain(node):
+            for part in [*(call.args if tail(call.func) == "options" else ()),
+                         *(k.value for k in call.keywords if k.arg == "options")]:
+                for one in part.elts if isinstance(part, (ast.List, ast.Tuple)) else [part]:
+                    for loader in _chain(one):
+                        # Only the first is about the model that is asked for.
+                        if tail(loader.func) in _OVERRIDING and loader.args and not any(_chain(loader.func)):
+                            what = loader.args[0]
+                            found.add(what.value if isinstance(what, ast.Constant) else tail(what))
+        return found
+
+    def _with_rows(self, step: Step, line: int, how: str, model: Key, seen: tuple = (),
+                   chosen: set[str] = frozenset()) -> None:
         """What SQLAlchemy loads together with rows of a model:
         ``relationship(lazy="joined")``."""
         project = self.project
@@ -321,6 +349,8 @@ class _Reader:
                         continue
                     lazy = next((k.value.value for k in given.keywords if k.arg == "lazy"
                                  and isinstance(k.value, ast.Constant)), None)
+                    if chosen & {name, "*"}:
+                        continue
                     if lazy is None or (now := _EAGER.get(lazy)) is None or (owner, name) in seen:
                         continue
                     now = how if now == READ else MENTION
@@ -776,6 +806,9 @@ class _Reader:
     def _orm(self, node: ast.Call, name: str, values: frozenset, path: str, step: Step) -> None:
         line = node.func.end_lineno
         given = [*node.args, *(k.value for k in node.keywords)]
+        if name == "options" and (chosen := self._chosen(node)):
+            for part in _chain(node):
+                self.chosen[part] = self.chosen.get(part, set()) | chosen
         outside = [v for v in values if v.kind == "ext"]
         base = node.func.value if isinstance(node.func, ast.Attribute) else None
         # select(...) as imported, or db.select(...) of Flask-SQLAlchemy
@@ -789,7 +822,7 @@ class _Reader:
                 for table in self.tables(part, path):
                     self._use(step, line, _STATEMENTS[name], table)
             if name == "select":
-                self._whole(given, path, line, step)
+                self._whole(node, given, path, line, step)
             return
         if name in _LOADING:
             # selectinload(User.posts).joinedload(Post.tags)
@@ -835,7 +868,7 @@ class _Reader:
                     self.rowless.update(chain)
                 elif node not in self.rowless and name not in _WRITING \
                         and not any(tail(c.func) in _NO_ROWS for c in chain):
-                    self._with_rows(step, line, READ, model)
+                    self._with_rows(step, line, READ, model, chosen=self._chosen(node))
                 if name in _WRITING and self._is_django(model):
                     self._written(step, line, value, model, name)
                 for part in given:  # .join(Other)
@@ -859,14 +892,14 @@ class _Reader:
                 for table in self.tables(part, path):
                     self._use(step, line, how, table)
             if how == READ and node not in self.rowless:
-                self._whole(given, path, line, step)
+                self._whole(node, given, path, line, step)
 
-    def _whole(self, given: list[ast.expr], path: str, line: int, step: Step) -> None:
+    def _whole(self, node: ast.Call, given: list[ast.expr], path: str, line: int, step: Step) -> None:
         """Models that are asked for as they are, not by a column."""
         for part in given:
             for value in self.project.eval(part, path):
                 if value.kind in ("def", "instance") and (model := self.model(value)):
-                    self._with_rows(step, line, READ, model)
+                    self._with_rows(step, line, READ, model, chosen=self._chosen(node))
 
     def _asked(self, step: Step, line: int, name: str) -> bool:
         """What the backends in the settings run to answer something;

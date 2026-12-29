@@ -485,6 +485,27 @@ class Repositories(unittest.TestCase):
             with self.subTest((lazy, named, more, asked)):
                 self.assertEqual(found({"app.py": head % (lazy, named, more, asked)})["GET /"], tables)
 
+    def test_a_query_says_how_to_load(self):
+        head = ("from flask import Flask\nfrom sqlalchemy import select\n"
+                "from sqlalchemy.orm import lazyload, raiseload, selectinload\n"
+                "from flask_sqlalchemy import SQLAlchemy\napp = Flask(__name__)\ndb = SQLAlchemy(app)\n"
+                "class Note(db.Model): __tablename__ = 'note'\n"
+                "class Post(db.Model):\n    __tablename__ = 'post'\n    id = db.Column(db.Integer)\n"
+                "    note = db.relationship('Note', lazy='joined')\n"
+                "    other = db.relationship('Note')\n"
+                "@app.route('/')\ndef home():\n    return %s\n")
+        for asked, note in (("Post.query.options(lazyload(Post.note)).all()", None),
+                            ("Post.query.options(raiseload('*')).filter_by(id=1).first()", None),
+                            ("Post.query.options(lazyload(Post.other)).all()", ["read"]),
+                            ("Post.query.options(selectinload(Post.note)).all()", ["mention"]),
+                            ("db.session.execute(select(Post).options(lazyload(Post.note)))", None),
+                            ("db.session.query(Post).options(lazyload(Post.note)).all()", None),
+                            ("db.session.get(Post, 1, options=[lazyload(Post.note)])", None),
+                            ("db.session.execute(select(Post))", ["read"])):
+            with self.subTest(asked):
+                self.assertEqual(found({"app.py": head % asked})["GET /"],
+                                 {"post": ["read"]} | ({"note": note} if note else {}))
+
     def test_the_table_between_two(self):
         head = ("from flask import Flask\nfrom sqlalchemy import Column, Table, select\n"
                 "from sqlalchemy.orm import DeclarativeBase, Mapped, joinedload, relationship, selectinload\n"
@@ -506,9 +527,12 @@ class Repositories(unittest.TestCase):
                 "class Task(db.Model):\n    __tablename__ = 'task'\n    id = db.Column(db.Integer, primary_key=True)\n"
                 "class Timed(Task):\n    __tablename__ = 'timed'\n"
                 "    id = db.Column(None, db.ForeignKey('task.id'), primary_key=True)\n"
+                "class Whole(Task):\n    __tablename__ = 'whole'\n    id = db.Column(db.Integer, primary_key=True)\n"
+                "    __mapper_args__ = {'concrete': True}\n"
                 "@app.route('/')\ndef home():\n    return %s\n")
         for asked, tables in (("Timed.query.all()", {"timed": ["read"], "task": ["read"]}),
                               ("db.session.add(Timed())", {"timed": ["write"], "task": ["write"]}),
+                              ("Whole.query.all()", {"whole": ["read"]}),
                               ("Task.query.all()", {"task": ["read"]})):
             with self.subTest(asked):
                 self.assertEqual(found({"app.py": head % asked})["GET /"], tables)

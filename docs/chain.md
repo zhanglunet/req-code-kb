@@ -213,8 +213,8 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 - **SQL**：只看传给 `execute`、`text`、`raw` 等调用的文字，从中找出表名。
 - **ORM**：认 SQLAlchemy、Flask-SQLAlchemy、SQLModel 和 Django ORM 的模型，包括多对多的中间表。
 - **通用仓库类**：`Repository(session, User)` 这种把模型交给构造函数的类，以及子类用 `model = User` 指定模型的，按每个对象自己的模型查表。同一个函数因此可能出现几次，每次对应不同的表。对象经过容器或配置再取出来时认不出。
-- **关系的加载**：`joinedload` 算确定读，`selectinload` 只在有数据时才查，算“提到”。模型里写了 `lazy="joined"`、`lazy="selectin"` 等的关系，查整行时同样处理；只查个数或某几列时不算。连接两边的中间表（`secondary`）一起算。
-- **父子表**：SQLAlchemy 和 Django 的子类有自己的表时，读写子类也会用到父类的表。
+- **关系的加载**：`joinedload` 算确定读，`selectinload` 只在有数据时才查，算“提到”。模型里写了 `lazy="joined"`、`lazy="selectin"` 等的关系，查整行时同样处理；只查个数或某几列时不算，查询自己用 `lazyload`、`selectinload` 等改了加载方式时以查询为准。连接两边的中间表（`secondary`）一起算。
+- **父子表**：SQLAlchemy 和 Django 的子类有自己的表时，读写子类也会用到父类的表。写了 `concrete` 的除外，它的整行都在自己的表里。
   代码没有写表名时，按框架的默认规则推出，例如 Django 的 `应用名_模型名`。
 
 ## 查不到的

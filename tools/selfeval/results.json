@@ -28,7 +28,7 @@
    "said untested": 1298,
    "sure": 798
   },
-  "seconds": 31
+  "seconds": 32
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -71,10 +71,10 @@
    "own sure": 772,
    "real": 3452,
    "said doubtful": 19,
-   "said seen": 2074,
+   "said seen": 2073,
    "said untested": 83,
    "sure": 1927,
-   "writes found": 173,
+   "writes found": 172,
    "writes real": 387
   },
   "calls": {
@@ -86,7 +86,7 @@
    "said untested": 526,
    "sure": 2307
   },
-  "seconds": 51
+  "seconds": 53
  },
  "linkding": {
   "routes": {
@@ -119,7 +119,7 @@
    "said untested": 151,
    "sure": 469
   },
-  "seconds": 18
+  "seconds": 20
  },
  "CTFd": {
   "routes": {
@@ -163,7 +163,7 @@
    "said untested": 394,
    "sure": 5218
   },
-  "seconds": 79
+  "seconds": 82
  },
  "ghostfolio": {
   "calls": {
@@ -174,7 +174,7 @@
    "said untested": 8,
    "sure": 3150
   },
-  "seconds": 56
+  "seconds": 57
  },
  "babybuddy": {
   "routes": {
@@ -206,7 +206,7 @@
    "said untested": 1074,
    "sure": 281
   },
-  "seconds": 27
+  "seconds": 28
  },
  "wger": {
   "routes": {
@@ -239,7 +239,7 @@
    "said untested": 853,
    "sure": 816
   },
-  "seconds": 50
+  "seconds": 52
  },
  "codex-lb": {
   "routes": {
@@ -248,7 +248,7 @@
    "wrong": 17
   },
   "tables": {
-   "maybe": 41,
+   "maybe": 83,
    "missed": 199,
    "missed silently": 0,
    "own maybe": 23,
@@ -256,10 +256,10 @@
    "own real": 741,
    "own sure": 557,
    "real": 857,
-   "said doubtful": 11,
-   "said seen": 701,
-   "said untested": 1376,
-   "sure": 617,
+   "said doubtful": 10,
+   "said seen": 657,
+   "said untested": 1286,
+   "sure": 575,
    "writes found": 178,
    "writes real": 270
   },
@@ -272,7 +272,7 @@
    "said untested": 7879,
    "sure": 5410
   },
-  "seconds": 205
+  "seconds": 222
  },
  "DocsGPT": {
   "routes": {
@@ -305,7 +305,7 @@
    "said untested": 9026,
    "sure": 10086
   },
-  "seconds": 250
+  "seconds": 265
  },
  "unleash": {
   "calls": {
@@ -316,7 +316,7 @@
    "said untested": 8370,
    "sure": 4553
   },
-  "seconds": 227
+  "seconds": 244
  },
  "Django-CRM": {
   "routes": {
@@ -349,7 +349,7 @@
    "said untested": 272,
    "sure": 4848
   },
-  "seconds": 116
+  "seconds": 126
  },
  "karakeep": {
   "calls": {
@@ -361,6 +361,6 @@
    "said untested": 444,
    "sure": 2503
   },
-  "seconds": 72
+  "seconds": 77
  }
 }

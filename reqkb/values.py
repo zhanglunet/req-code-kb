@@ -1037,7 +1037,8 @@ class Project:
             return gives
         found: set[Value] = set()
         name = tail(node.func)
-        given = [v for part in node.args for v in self.eval(part, file.path)]
+        # .options(joinedload(Post.tag)): still rows of the same model
+        given = [v for part in node.args for v in self.eval(part, file.path)] if name != "options" else []
         rows = {Value("instance" if name in _ONE else "rows", *v.key) for v in given
                 if v.kind == "rows" or self.is_class(v) or (
                     v.kind == "ext" and v.name in FRAMEWORK_MODELS)}
