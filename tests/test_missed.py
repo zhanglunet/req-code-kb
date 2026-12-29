@@ -85,6 +85,15 @@ class Lists(unittest.TestCase):
             "import re\nBASE = '/api/0'\nurlpatterns = [\n"
             "    re_path(rf\"^{re.escape(BASE.removeprefix('/'))}/\", include([re_path(r'^a/$', views.show)]))]\n"))
 
+    def test_files_that_import_the_list_from_each_other(self):
+        for web in ("from site1.urls import urlpatterns\n", "from site1.urls import *\n"):
+            self.check({"ANY /a/": "show"}, (
+                "urlpatterns = [path('a/', views.show)]\nfrom site1.web import urlpatterns\n"), web=web)
+
+    def test_an_empty_list(self):
+        self.check({"ANY /a/": "show"}, (
+            "urlpatterns = [path('a/', views.show), path('b/', include('site1.web'))]\n"), web="urlpatterns = []\n")
+
     def test_a_list_put_in_itself(self):
         self.check({"ANY /a/": "show", "ANY /b/": "change"}, (
             "from django.conf import settings\nurlpatterns = [path('a/', views.show)]\n"

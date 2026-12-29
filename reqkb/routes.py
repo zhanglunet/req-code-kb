@@ -96,6 +96,7 @@ class _Finder:
         self._included: set[str] = set()  # files whose urlpatterns another one takes in
         self._listed: dict[str, list[_Item]] = {}
         self._listing: set[tuple[ast.expr, int]] = set()  # being read
+        self._naming: set[tuple] = set()  # names being read
         self._growing: dict[str, dict[str, list[tuple[ast.Call, ast.Name]]]] = {}
         self._walked: set[ast.expr] = set()
         self._answering: set[Site] = set()  # routers of Django REST framework
@@ -477,7 +478,9 @@ class _Finder:
         if path not in self._listed:
             self._listed[path] = []  # for circles
             bindings = self.project.files[path].names.module_bindings().get("urlpatterns", ())
-            found = self._named(bindings, "urlpatterns", path, {}, 0) or self._starred("urlpatterns", path, 0)
+            found = self._named(bindings, "urlpatterns", path, {}, 0)
+            if found is None:
+                found = self._starred("urlpatterns", path, 0)
             if found is None:
                 for binding in bindings:
                     if isinstance(binding, ast.expr):
@@ -547,8 +550,19 @@ class _Finder:
                depth: int) -> list["_Item"] | None:
         """All that is put in the list of that name: where it is
         assigned, added to with ``+=``, or by ``extend`` and ``append``."""
-        file, found, told = self.project.files[path], [], False
         bindings = list(bindings)
+        asked = path, name, tuple(b if isinstance(b, str) else id(b) for b in bindings), id(given) if given else 0
+        if asked in self._naming:  # two files that import it from each other
+            return []
+        self._naming.add(asked)
+        try:
+            return self._all_named(bindings, name, path, given, depth)
+        finally:
+            self._naming.discard(asked)
+
+    def _all_named(self, bindings: list, name: str, path: str, given: "_Given",
+                   depth: int) -> list["_Item"] | None:
+        file, found, told = self.project.files[path], [], False
         for binding in bindings:
             if isinstance(binding, str):  # imported
                 module, _, there = binding.rpartition(".")
@@ -586,7 +600,8 @@ class _Finder:
         if depth > _MAX_DEPTH:
             return None
         for star in self.project.files[path].names.module_bindings().get("*", ()):
-            if items := self._named([star.removesuffix("*") + name], name, path, {}, depth + 1):
+            items = self._named([star.removesuffix("*") + name], name, path, {}, depth + 1)
+            if items is not None:
                 return items
         return None
 
@@ -605,13 +620,14 @@ class _Finder:
         node, path, given = self._put(node, path, given)
         if depth > _MAX_DEPTH or node is None or path not in self.project.files:
             return None
-        if (node, id(given)) in self._listing:  # urlpatterns = urlpatterns + [...]
+        asked = node, id(given) if given else 0
+        if asked in self._listing:  # urlpatterns = urlpatterns + [...]
             return []
-        self._listing.add((node, id(given)))
+        self._listing.add(asked)
         try:
             return self._read_items(node, path, given, depth + 1)
         finally:
-            self._listing.discard((node, id(given)))
+            self._listing.discard(asked)
 
     def _read_items(self, node: ast.expr, path: str, given: "_Given", depth: int) -> list["_Item"] | None:
         if isinstance(node, (ast.List, ast.Tuple, ast.ListComp, ast.GeneratorExp)):
