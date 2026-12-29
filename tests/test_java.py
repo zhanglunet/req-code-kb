@@ -489,6 +489,20 @@ class Chains(unittest.TestCase):
                 "  @GetMapping(\"/c\") void c() { new C0(); }\n}\n"})
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {"a": {"aa"}, "b": {"aa", "bb"}, "c": {"aa"}})
 
+    def test_fields_that_make_each_other(self):
+        head = "import org.springframework.jdbc.core.JdbcTemplate;\nimport java.util.function.*;\n"
+        for first, second in ("ab", "ba"):
+            with self.subTest(first):
+                found = self.chains({
+                    "One": head + "public class One {\n  Supplier<Two> next = Two::new;\n  static JdbcTemplate db;\n"
+                        "  int n = db.update(\"delete from aa\");\n}\n",
+                    "Two": head + "public class Two { Supplier<One> next = One::new; }\n",
+                    "A": WEB + "@RestController public class A {\n"
+                        f"  @GetMapping(\"/{first}\") void x() {{ {'new One();' if first == 'a' else 'new Two().next.get();'} }}\n"
+                        f"  @GetMapping(\"/{second}\") void y() {{ {'new One();' if second == 'a' else 'new Two().next.get();'} }}\n"
+                        "}\n"})
+                self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {"a": {"aa"}, "b": {"aa"}})
+
     def test_a_result_map_of_another_file(self):
         head = "import org.apache.ibatis.annotations.Mapper;\n@Mapper public interface "
         xml = '<mapper namespace="shop.%s">\n%s\n</mapper>\n'

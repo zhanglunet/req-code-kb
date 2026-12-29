@@ -63,7 +63,7 @@ class _Reader:
     def __init__(self, project: JavaProject, tables: JavaTables, routes: JavaRoutes) -> None:
         self.project, self.tables, self.routes = project, tables, routes
         self.done: dict[Place, _Step] = {}
-        self.ahead = 0
+        self.ahead: list[Place] = []  # first values of fields being read
         self.listeners = self._listeners()
         self.asked = self._by_request()
 
@@ -140,12 +140,13 @@ class _Reader:
         for target, how in targets:
             made = self.project.of(target)
             if made["name"] == "<fields>":
-                if self.ahead >= _AHEAD:
+                place = self.place(target)
+                if place in self.ahead or len(self.ahead) >= _AHEAD:  # not known yet
                     yield target, how
                     continue
-                self.ahead += 1
-                step = self.read(self.place(target))  # most only make a list or the like
-                self.ahead -= 1
+                self.ahead.append(place)
+                step = self.read(place)  # most only make a list or the like
+                self.ahead.pop()
                 if step.calls or step.tables or step.sql or any(not common for *_, common in step.unknown):
                     yield target, how
             elif made["name"] == "<init>" and not made["uses"]:
