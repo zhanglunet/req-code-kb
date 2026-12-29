@@ -365,13 +365,14 @@ class JavaProject:
 
     def runs(self, on: JType, name: str, args: list[JType | None] | None) -> list[tuple[Target, str]]:
         """What a call on an object may run, and how sure that is."""
+        first = []
         if on.seen:
             on, above = on._replace(seen=""), self.as_type(on, on.seen)
-            if above and (first := self.look_up(above, name, args)):
-                run = [t if {"static", "private"} & {*self.of(t)["mods"]} else next(
-                    iter(self._same_method(on.name, t, on)), t) for t in first]
-                return [(t._replace(on=on), SURE if len(run) == 1 else ONE_OF) for t in run]
-        first = self.look_up(on, name, args)
+            if above:
+                first = [(t if {"static", "private"} & {*self.of(t)["mods"]} else next(
+                    iter(self._same_method(on.name, t, on)), t))._replace(on=on)
+                    for t in self.look_up(above, name, args)]
+        first = first or self.look_up(on, name, args)
         if not first:
             return []
         if on.exact or name == "<init>" or any({"static", "private"} & {*self.of(t)["mods"]} for t in first):
@@ -524,6 +525,10 @@ class JavaProject:
                 return owner.args[0]
         return None
 
+    def _from(self, on: JType, home: str) -> JType:
+        """An object as the code of a class above sees it."""
+        return on._replace(seen=home) if home != on.name and self.as_type(on, home) else on
+
     @staticmethod
     def _declared(made: JType | None, type_: JType | None) -> JType | None:
         """An object of a known class, in a variable of maybe another type."""
@@ -587,7 +592,7 @@ class JavaProject:
         if kind == "this":
             if rest[0]:
                 return JType(self.named(rest[0], path, self._scope(path, on, number)[0]))
-            return on
+            return self._from(on, self._home(on, path, number))
         if kind == "super":
             home = self.as_type(on, self._home(on, path, number))
             above = [self.filled(p, self.bound(home)) for p in self.parents(home.name)] if home else []
@@ -744,7 +749,7 @@ class JavaProject:
             above = [p for p in self.parents(home) if p.ours and self.types[p.name]["kind"] == "class"]
             return self.runs(above[0], "<init>", args) if above else []
         if obj is None:
-            for owner in self.around(on, path, home):
+            for owner in self.around(self._from(on, home), path, home):
                 if found := self.runs(owner, name, args):
                     return found
             owners = [self.statics[path][name]] if name in self.statics[path] else [

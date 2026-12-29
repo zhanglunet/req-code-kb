@@ -408,6 +408,37 @@ class Chains(unittest.TestCase):
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "Made": {"user"}, "Gone": {"user", "note"}, "Moved": {"note"}})
 
+    def test_tables_of_a_family(self):
+        def entities(how):
+            root = f'@Entity @Inheritance(strategy = InheritanceType.{how}) public class Root {{ @Id Long id; }}\n'
+            return {"Root": JPA + root, "Middle": JPA + "@Entity public class Middle extends Root { }\n",
+                    "Leaf": JPA + "@Entity public class Leaf extends Middle { }\n"}
+        for how, saved, read in (("JOINED", {"root", "middle", "leaf"}, {"root", "middle", "leaf"}),
+                                 ("TABLE_PER_CLASS", {"leaf"}, {"root", "middle", "leaf"}),
+                                 ("SINGLE_TABLE", {"root"}, {"root"})):
+            found = self.chains({
+                **entities(how), "Leaves": DATA + "public interface Leaves extends JpaRepository<Leaf, Long> { }\n",
+                "Roots": DATA + "public interface Roots extends JpaRepository<Root, Long> { }\n",
+                "AController": WEB + "@RestController class AController {\n  Leaves leaves; Roots roots;\n"
+                    "  @GetMapping(\"/a\") void a() { leaves.deleteById(1L); }\n"
+                    "  @GetMapping(\"/b\") void b() { roots.findAll(); }\n}\n"})
+            self.assertEqual((set(found["GET /a"]), set(found["GET /b"])), (saved, read), how)
+
+    def test_calls_on_the_object_itself_choose_as_written(self):
+        one = JPA + "@Entity public class %s { @Id Long id; }\n"
+        repo = DATA + "public interface %ss extends JpaRepository<%s, Long> { }\n"
+        found = self.chains({
+            **{n: one % n for n in ("Wide", "Slim", "Over")}, **{n + "s": repo % (n, n) for n in ("Wide", "Slim", "Over")},
+            "Base": WEB + "public abstract class Base {\n  Wides wides;\n  void load(Object o) { wides.count(); }\n"
+                "  void turn(Object o) { wides.count(); }\n"
+                "  @GetMapping(\"/a\") void a() { load(\"x\"); }\n  @GetMapping(\"/b\") void b() { this.load(\"x\"); }\n"
+                "  @GetMapping(\"/c\") void c() { turn(\"x\"); }\n}\n",
+            "AController": WEB + "@RestController public class AController extends Base {\n  Slims slims; Overs overs;\n"
+                "  void load(String s) { slims.count(); }\n  void turn(Object o) { overs.count(); }\n"
+                "  @GetMapping(\"/d\") void d() { load(\"x\"); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"wide"}, "b": {"wide"}, "c": {"over"}, "d": {"slim"}})
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"

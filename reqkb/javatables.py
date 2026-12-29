@@ -275,7 +275,7 @@ class JavaTables:
         if not name:
             above = [p.name for p in project.parents(key) if p.ours and "Entity" in project.annotations(
                 project.types[p.name]["annotations"])]
-            if above and "Entity" in listed and not self._joined(above[0]):
+            if above and "Entity" in listed and not self._apart(above[0]):
                 return self._keep(key, self.table(above[0]))
             short = made["name"].rpartition(".")[2]
             named = self._given(key, "Entity").get("name") or short
@@ -308,15 +308,28 @@ class JavaTables:
             self.by_class[key] = name
         return name
 
-    def _joined(self, key: str) -> bool:
-        """Whether classes below an entity have tables of their own."""
+    def _apart(self, key: str) -> str:
+        """How classes below an entity have tables of their own, if so."""
         for owner in self.project.lineage(JType(key)):
             if owner.ours:
                 found = self.project.annotations(self.project.types[owner.name]["annotations"])
                 if "Inheritance" in found and (how := found["Inheritance"].get("strategy")) is not None:
                     node = self.project.node(self.project.paths[owner.name], how)
-                    return node[-1] in ("JOINED", "TABLE_PER_CLASS")
-        return False
+                    return node[-1] if node[-1] in ("JOINED", "TABLE_PER_CLASS") else ""
+        return ""
+
+    def _family(self, key: str, how: str) -> Iterator[str]:
+        """The tables that also have a part of an entity's rows: those above
+        for JOINED, and when read those below, whose rows are its rows too."""
+        if not (apart := self._apart(key)):
+            return
+        if apart == "JOINED":
+            yield from (t for one in self.project.lineage(JType(key)) if one.ours and (t := self.table(one.name)))
+        waiting = [*self.project.below[key]] if how == READ else []
+        while waiting:
+            waiting += self.project.below[one := waiting.pop()]
+            if name := self.table(one):
+                yield name
 
     def relations(self, key: str) -> list[Relation]:
         if key in self._relations:
@@ -382,9 +395,7 @@ class JavaTables:
         if not (name := self.table(key)) or key in seen or len(seen) > 4:
             return
         yield name, how
-        for parent in self.project.parents(key):
-            if parent.ours and (above := self.table(parent.name)) and above != name:
-                yield above, how
+        yield from ((other, how) for other in dict.fromkeys(self._family(key, how)) if other != name)
         if not whole:
             return
         for one in self.relations(key):
