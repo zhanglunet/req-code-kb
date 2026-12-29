@@ -562,7 +562,7 @@ class _Finder:
 
     def _all_named(self, bindings: list, name: str, path: str, given: "_Given",
                    depth: int) -> list["_Item"] | None:
-        file, found, told = self.project.files[path], [], False
+        file, found, told, unread = self.project.files[path], [], False, []
         for binding in bindings:
             if isinstance(binding, str):  # imported
                 module, _, there = binding.rpartition(".")
@@ -583,6 +583,8 @@ class _Finder:
                     self._note(file.added[binding], path)
             elif isinstance(binding, ast.expr) and isinstance(getattr(binding, "ctx", ast.Load()), ast.Load):
                 items = self._items(binding, path, given, depth + 1)
+                if items is None:
+                    unread.append(binding)
             else:
                 items = None
             told |= items is not None
@@ -593,7 +595,11 @@ class _Finder:
                 if items is None:
                     self._note(call.args[-1], path)
                 found += items or ()
-        return found if told else None
+        if not told:  # who asked notes the whole
+            return None
+        for binding in unread:
+            self._note(binding, path)
+        return found
 
     def _starred(self, name: str, path: str, depth: int) -> list["_Item"] | None:
         """A list that comes in by ``from .urls import *``."""
