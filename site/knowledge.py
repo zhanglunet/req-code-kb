@@ -38,12 +38,14 @@ def concept(table: list) -> str:
 
 def index(projects: list[dict]) -> dict:
     libraries: dict[tuple, list] = {}
+    # What each project is for: {project: [in a few words, a paragraph]}
+    about = json.loads((DATA / "about.json").read_text(encoding="utf-8"))
     for number, project in enumerate(projects):
         for kind, name, version, path in project["libraries"]:
             libraries.setdefault((kind, name), []).append([number, version, path])
     return {
         "projects": [{key: p[key] for key in ("name", "url", "commit", "date", "languages", "license")} | {
-            "counts": counts(p),
+            "counts": counts(p), "about": about.get(p["name"], ["", ""]),
             "frameworks": [name for name, _ in Counter(e[3] for e in p["entry"]).most_common()
                            if name not in NO_FRAMEWORK]} for p in projects],
         "entry": [[n, *e[:4], e[7]] for n, p in enumerate(projects) for e in p["entry"]],
@@ -75,7 +77,7 @@ def build_graph(out_dir: Path, generated: str, render: Callable[..., str]) -> di
     for p in found["projects"]:
         total.update(p["counts"])
     rows = "".join(
-        f'<tr><td><a href="#/{html.escape(p["name"])}">{html.escape(p["name"])}</a></td>'
+        f'<tr><td><a href="#/{html.escape(p["name"])}">{html.escape(p["name"])}</a><br><span class="muted">{html.escape(p["about"][0])}</span></td>'
         f'<td>{html.escape("、".join(p["frameworks"]))}</td>'
         + "".join(f'<td class="num">{p["counts"][k]:,}</td>' for k in ("entry", "code", "table", "requirement", "relations"))
         + f'<td><a href="{html.escape(p["url"])}/blob/{p["commit"]}/{html.escape(p["license"][1])}">'
