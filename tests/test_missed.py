@@ -117,6 +117,14 @@ class Told(unittest.TestCase):
     def test_a_list_from_nowhere(self):
         self.assertEqual(self.places(read("urlpatterns = load()\n")), ["site1/urls.py:3"])
 
+    def test_a_list_that_a_setting_replaces(self):
+        data = read("urlpatterns = [path('a/', views.show)]\nif settings.PLUGINS:\n    urlpatterns = load()\n")
+        self.assertEqual(served(data), {"ANY /a/": "show"})
+        self.assertEqual(self.places(data), ["site1/urls.py:5"])
+        self.assertIsNone(incomplete(read(
+            "from rest_framework.urlpatterns import format_suffix_patterns\n"
+            "urlpatterns = [path('a/', views.show)]\nurlpatterns = format_suffix_patterns(urlpatterns)\n")))
+
     def test_addresses_no_list_leads_to(self):
         data = read("urlpatterns = [path('a/', views.show)]\n",
                     lost=URLS + "found = [path('b/', views.change)]\n",
