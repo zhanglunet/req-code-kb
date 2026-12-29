@@ -26,6 +26,7 @@ reqkb impact PRD-31 --json                     # 需求
 | `not_analysed` | 查需求时才有。它改的代码里，没分析过调用关系的文件，`used_by` 不包括谁在用它们 |
 
 - 退出码 2 就是 `unclear`。
+- `incomplete` 不为空时，接口可能没找全。把 `text` 里的原因告诉用户，并到它列出的位置和源码里搜索，不要说“没有影响”。
 - 网站的后端（Python，以及启用后的 TypeScript 和 JavaScript）还可以用 `reqkb chain "POST /posts" --json` 查一个接口经过的函数、SQL 和表，用 `reqkb chain <表名> --json`
   反查哪些接口读写一张表。`kind` 说明起点是前端页面（`page`）、接口（`http`）、定时任务（`schedule`）、后台任务（`task`）、消息消费（`message`）还是命令（`command`），
   可以用 `--kind` 只看一类；`way` 为 `async` 表示只是投递到后台。`sure` 为 `false` 表示不一定走到，`unknown` 列出查不到去向的调用，`unmatched` 列出没有对上接口的请求和原因。

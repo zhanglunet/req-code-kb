@@ -89,6 +89,7 @@ location /mcp {
 | `total`、`items` | 列表一共几条，这次给了哪些 |
 | `unknown` | 和这次问题有关、没有查清的地方 |
 | `not_told` | 整个版本里没查清的地方，按[类别](facts.md#没查清的地方)计数 |
+| `incomplete` | 接口可能没找全时才有，`text` 写明原因和位置，见[调用链](chain.md#接口可能没找全) |
 | `table`、`objects` | 查业务对象时，`table` 是它存在哪张表，空值表示没对上，原因在 `unknown` 里。查表和调用链时，`objects` 是这张表存的业务对象，发布包带了才有 |
 | `analysed` | 查文件和函数时才有，`false` 表示没分析过它的调用关系，这时列表为空不说明没人用 |
 

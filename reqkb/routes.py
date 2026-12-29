@@ -340,7 +340,8 @@ class _Finder:
             self.argument(call, 1, "path") if name == "add_namespace" else
             self.keyword(call, "prefix" if name == "include_router" else "url_prefix"), path)
         parents, children = self.sites(call.func.value, path), self.sites(child, path)
-        if name != "mount" and not (parents and children):
+        # Where only the parent is not clear, its routes are found all the same.
+        if name != "mount" and not children:
             self.unclear.add((path, call.lineno))
         for parent in parents:
             for site in children:
@@ -475,8 +476,13 @@ class _Finder:
         """What the ``urlpatterns`` of a file list."""
         if path not in self._listed:
             self._listed[path] = []  # for circles
-            self._listed[path] = self._named(self.project.files[path].names.module_bindings().get("urlpatterns", ()),
-                                             "urlpatterns", path, {}, 0) or self._starred("urlpatterns", path, 0) or []
+            bindings = self.project.files[path].names.module_bindings().get("urlpatterns", ())
+            found = self._named(bindings, "urlpatterns", path, {}, 0) or self._starred("urlpatterns", path, 0)
+            if found is None:
+                for binding in bindings:
+                    if isinstance(binding, ast.expr):
+                        self._note(binding, path)
+            self._listed[path] = found or []
         return self._listed[path]
 
     def _put(self, node: ast.expr | None, path: str, given: "_Given") -> tuple[ast.expr | None, str, "_Given"]:
