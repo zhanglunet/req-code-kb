@@ -71,9 +71,10 @@ class _Reader:
                 given = listed.get("EventListener", listed.get("TransactionalEventListener"))
                 if given is None:
                     continue
-                types = [self._first(target)] if method["params"] else [
-                    t.args[0] for value in given.values() if (t := project.eval(path, value, on))
-                    and t.name == "Class" and t.args]
+                values = [v for value in given.values() for node in [project.node(path, value)]
+                          for v in (node[1] if node[0] == "arr" else [value])]
+                types = [t.args[0] for value in values if (t := project.eval(path, value, on))
+                         and t.name == "Class" and t.args] or ([self._first(target)] if method["params"] else [])
                 for one in types:
                     if one and one.ours:
                         found.setdefault(one.name, []).append(target)

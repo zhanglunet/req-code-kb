@@ -389,6 +389,25 @@ class Chains(unittest.TestCase):
         self.assertEqual({k: set(t) for k, t in found.items()}, {
             "定时 One.run": {"user"}, "任务 Mine.execute": {"user"}, "GET /a": {"note"}})
 
+    def test_listener_of_several_events(self):
+        event = "public class %s { }\n"
+        found = self.chains({
+            "Made": event % "Made", "Gone": event % "Gone", "Moved": event % "Moved",
+            "User": JPA + "@Entity public class User { @Id Long id; }\n",
+            "Note": JPA + "@Entity public class Note { @Id Long id; }\n",
+            "Users": DATA + "public interface Users extends JpaRepository<User, Long> { }\n",
+            "Notes": DATA + "public interface Notes extends JpaRepository<Note, Long> { }\n",
+            "Ears": "import org.springframework.context.event.EventListener;\nimport org.springframework.stereotype.*;\n"
+                "@Component public class Ears {\n  Users users; Notes notes;\n"
+                "  @EventListener({Made.class, Gone.class}) public void a() { users.count(); }\n"
+                "  @EventListener(classes = {Gone.class, Moved.class}) public void b(Object o) { notes.count(); }\n}\n",
+            "AController": WEB + "import org.springframework.context.ApplicationEventPublisher;\n"
+                "@RestController class AController {\n  ApplicationEventPublisher p;\n"
+                + "".join(f"  @GetMapping(\"/{x}\") void {x.lower()}() {{ p.publishEvent(new {x}()); }}\n"
+                          for x in ("Made", "Gone", "Moved")) + "}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "Made": {"user"}, "Gone": {"user", "note"}, "Moved": {"note"}})
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"
