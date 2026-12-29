@@ -1,6 +1,9 @@
-"""The homepage, for people who do not write code: what reqkb is for, when to
-use it, what to have ready, and who does which step. No commands here; they
-are on the page for developers (developers.py).
+"""The homepage and the pages for people who do not write code: what reqkb is
+for, when to use it, what to have ready, and who does which step. No commands
+here; they are on the page for developers (developers.py).
+
+The homepage is short: the map, how to use it, and where everything is. The
+rest is on the pages of GUIDE.
 
 The example is the "follow" feature of the demo project microblog. What
 reqkb lists for it is in EXAMPLE, checked against site/demo/ by the tests;
@@ -8,11 +11,13 @@ the business wording beside it was written by a person.
 """
 
 import html
+import json
+import re
 
 from figures import _box, _column, _lines, _steps
+from menu import REPO_URL, directory_html
 from object_map import object_map_html
 
-REPO_URL = "https://github.com/zhanglunet/req-code-kb"
 EXAMPLE_PAGE = "demo/map.html#/r/CHAPTER-8"
 
 # What reqkb lists, what that is to a user, what to settle before the change.
@@ -36,10 +41,6 @@ OBJECTS = (
     ("task", 1, "后台任务的进度", "删掉，这是技术记录"),
 )
 
-SECTIONS = (("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("names", "用业务名称查"), ("when", "什么时候用"), ("prepare", "要准备什么"),
-            ("steps", "每一步谁来做"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
-            ("faq", "常见问题"))
-
 def _head(id_: str, title: str, lead: str = "") -> str:
     return f'<h2 id="{id_}">{title}</h2>' + (f'<p class="sub">{lead}</p>' if lead else "")
 
@@ -58,7 +59,6 @@ def _table(head: tuple, rows: list[tuple]) -> str:
 
 def _hero() -> str:
     """The 3D map is the picture of the brand, so it opens the page."""
-    nav = "".join(f'<a href="#{id_}">{name}</a>' for id_, name in SECTIONS)
     return (
         '<section class="hero hero-map" id="map"><div class="hero-title"><p class="kicker">写给产品、测试、项目经理和业务负责人</p>'
         "<h1>改系统之前，<br>先看清会<span>牵连到谁</span></h1></div>"
@@ -70,7 +70,7 @@ def _hero() -> str:
         '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div></div>'
         f'{object_map_html()}'
         '<p class="sub hero-note">例子是一个公开的微博网站。连线是码需知从代码和修改记录里查出来的，中文名称是人写的。没连线只能说“没有查到”。</p>'
-        f'</section><nav class="page-nav" aria-label="本页目录">{nav}</nav>')
+        '</section>')
 
 
 def _use(prompt: str) -> str:
@@ -121,14 +121,12 @@ def _example() -> str:
     rows = [(means, question, "<br>".join(f"<code>{html.escape(name)}</code>" for name in names))
             for names, means, question in EXAMPLE]
     return (
-        "<section>" + _head("example", "看一个例子：“关注要对方同意”",
-                            "用的是一个公开的微博网站项目。改动是我们设想的，查出来的结果是真实的。")
-        + figure
+        "<section>" + figure
         + "<p>以为只改一个按钮，其实至少有四件事要先商量好：</p>"
         + _table(("它连着什么", "动手前要定下来的", "码需知的原话"), rows)
         + '<p class="sub after">最右边一列是码需知的真实输出，带有技术名称。左边两列是人翻译和整理的，'
         "可以请开发同事或 AI 助手来做。</p>"
-        '<h3>结果网页长什么样</h3><p class="sub">不用装任何东西，用浏览器打开就能点。每条需求“要解决什么”用大白话写，按业务能力归好类。</p>'
+        '<h2>结果网页长什么样</h2><p class="sub">不用装任何东西，用浏览器打开就能点。每条需求“要解决什么”用大白话写，按业务能力归好类。</p>'
         '<a class="shot" href="demo/map.html"><img src="assets/map-business.png" width="1200" height="1040" loading="lazy" '
         'alt="结果网页：左边是账号和登录、动态和关注等业务能力，连线连到它们用到的数据，下面列出每项能力的需求"></a>'
         '<p class="sub after">点图片打开，先点一项业务能力，再点一条需求，看它连着什么。</p></section>')
@@ -143,10 +141,8 @@ def _names() -> str:
            "先挑出日志这类技术内容，问我能不能删。再用业务的话逐个问我：平时叫什么，意思对不对。\n"
            "查不到的写“待确认”，不要自己编。先不要提交。")
     return (
-        '<section class="figs ask-panel">' + _head(
-            "names", "用业务名称查",
-            "你说“动态”，代码里写的是 post。给系统配一份业务名称对照表（行话叫“本体”），以后说业务名称就能查。")
-        + "<h3>它长什么样</h3><p class=\"sub\">整张图就是<a href=\"#map\">最上面那张</a>。把其中的“动态”拆开，是这样一张卡片：</p>"
+        '<section class="ask-panel">'
+        "<h2>它长什么样</h2><p class=\"sub\">整张图就是<a href=\"index.html#map\">首页最上面那张</a>。把其中的“动态”拆开，是这样一张卡片：</p>"
         + '<div class="tile object-card"><span class="tag t-entry">一张卡片</span><h3>动态</h3><dl>'
         + "".join(f"<dt>{head}</dt><dd>{text}</dd>" for head, text in (
             ("代码里叫", "Post，存在 post 这张数据表"),
@@ -158,14 +154,14 @@ def _names() -> str:
         + '</dl><p class="get">前三行写在对照表里，后两行是查的时候从代码里算出来的。</p></div>'
         + '<p class="sub after">保存下来是一个文件夹，里面是几个文本文件，通常和代码放在一起。你不用打开它：'
         "说业务名称去问 AI 助手，或者在结果网页上看，表名旁边会写着业务名称。</p>"
-        + "<h3>怎么做出来</h3>"
+        + "<h2>怎么做出来</h2>"
         + '<figure class="fig"><p class="fig-head">对照表不用从零写：代码出初稿，人来确认</p>' + _steps(steps)
         + '<p class="fig-note">前三步做一次，以后系统新增了数据再补。</p></figure>'
-        + "<h3>初稿里有什么，人要定什么</h3>"
+        + "<h2>初稿里有什么，人要定什么</h2>"
         + _table(("代码里的名字", "业务上叫什么（人来填）", "要不要留（人来定）", "多少个页面或接口在用"),
                  [(f"<code>{table}</code>", name, keep, str(count)) for table, count, name, keep in OBJECTS])
         + '<p class="sub after">第一列和最后一列是码需知查出来的，中间两列是人填的。填好以后，说“动态”就能查到那 10 个页面和接口。</p>'
-        + f"<h3>把这段话发给 AI 助手</h3><pre><code>{ask}</code></pre>"
+        + f"<h2>把这段话发给 AI 助手</h2><pre><code>{ask}</code></pre>"
         '<p class="sub after"><b>初稿不等于事实。</b>它只看得到存进数据库的东西，业务规则和代码里没有的概念要人来补。'
         "真实系统的对照表是内部信息，不要放到公开的地方。"
         '<a href="docs/ontology.html">详细说明</a> · <a href="developers/index.html#ontology">给开发人员的命令</a></p></section>')
@@ -271,7 +267,7 @@ def _words() -> str:
             ("接口", "系统对外的一个“窗口”。你点一个按钮，页面就去找对应的窗口办事"),
             ("数据表", "系统里存放一类数据的地方，像一张 Excel 表，例如用户表、订单表"),
             ("起点", "一件事从哪里开始：有人点了按钮、到了定时的时间，或者别的系统来要数据"),
-            ("图谱", "把需求、功能和数据连起来的一张图，也就是上面说的结果网页"),
+            ("图谱", "把需求、功能和数据连起来的一张图，也就是<a href=\"demo/map.html\">结果网页</a>"),
             ("本体", "一份业务名称对照表：业务上有哪些东西，各叫什么，在系统里存在哪里"),
         ]) + "</section>")
 
@@ -304,5 +300,53 @@ def _next() -> str:
         f'<a class="btn btn-secondary" href="{REPO_URL}/issues/new">提问题或建议</a></div></div></div></section>')
 
 
+def _start_here() -> str:
+    return "<section>" + _head("pages", "想看什么，从这里进") + directory_html() + "</section>"
+
+
 def home_html(prompt: str) -> str:
-    return "".join((_hero(), _use(prompt), _what(), _example(), _names(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))
+    return _hero() + _use(prompt) + _start_here()
+
+
+# The pages next to the homepage: address, name, title, one line about it, the
+# sections in it (id and name; none when the page is one section, whose id is
+# then on the title) and what is in them.
+GUIDE = (
+    ("about", "能做什么", "码需知能做什么", "解决什么麻烦，什么时候用，能信到什么程度。",
+     (("what", "是做什么的"), ("when", "什么时候用"), ("limits", "能信到什么程度")), (_what, _when, _limits)),
+    ("example", "看一个例子", "看一个例子：“关注要对方同意”",
+     "用的是一个公开的微博网站项目。改动是我们设想的，查出来的结果是真实的。", (), (_example,)),
+    ("start", "开始使用", "开始使用", "要准备什么，每一步谁来做，怎么问。",
+     (("prepare", "要准备什么"), ("steps", "每一步谁来做"), ("ask", "可以直接问的话"), ("next", "接下来")),
+     (_prepare, _how, _ask, _next)),
+    ("names", "用业务名称查", "用业务名称查",
+     "你说“动态”，代码里写的是 post。给系统配一份业务名称对照表（行话叫“本体”），以后说业务名称就能查。", (), (_names,)),
+    ("help", "常见问题", "常见问题和名词解释", "问得最多的几件事，以及看结果和开会时会碰到的几个词。",
+     (("faq", "常见问题"), ("words", "名词解释")), (_faq, _words)),
+)
+
+# Sections that used to be on the homepage: links to them were given out.
+MOVED = {id_: page for page, _, _, _, sections, _ in GUIDE for id_ in ([one for one, _ in sections] or [page])}
+MOVED_SCRIPT = (
+    "<script>(function(){var moved=" + json.dumps(MOVED, separators=(",", ":")) + ";function go(){var id=location.hash.slice(1);"
+    "if(Object.prototype.hasOwnProperty.call(moved,id))location.replace(moved[id]+'/index.html#'+id);}"
+    "go();window.addEventListener('hashchange',go);})();</script>")
+
+
+def guide_html(page: str) -> str:
+    """One page of GUIDE, with a way to the others at the top and the next at the end."""
+    at = [one[0] for one in GUIDE].index(page)
+    _, _, title, lead, sections, parts = GUIDE[at]
+    others = '<a href="index.html">首页</a>' + "".join(
+        '<a href="' + url + '/index.html"' + (' aria-current="page"' if url == page else "") + f">{label}</a>"
+        for url, label, *_ in GUIDE)
+    title_id = "" if sections else f' id="{page}"'
+    here = "".join(f'<a href="#{id_}">{label}</a>' for id_, label in sections)
+    after = GUIDE[(at + 1) % len(GUIDE)]
+    content = (
+        f'<nav class="guide-tabs" aria-label="业务指南">{others}</nav>'
+        f'<div class="page-header"><h1{title_id}>{title}</h1><p class="lead">{lead}</p></div>'
+        + (f'<nav class="page-nav" aria-label="本页目录">{here}</nav>' if here else "")
+        + "".join(part() for part in parts)
+        + f'<a class="guide-next" href="{after[0]}/index.html"><span>接着看</span><b>{after[1]}</b></a>')
+    return re.sub(r'(href|src)="(?!https?:|#)', r'\1="../', content)

@@ -44,6 +44,60 @@
     });
   }
 
+  /* Menu: one group open at a time. On a phone the button opens all of it;
+     without JavaScript that button leads to the list at the foot of the page. */
+  var menus = Array.prototype.slice.call(document.querySelectorAll('.menu'));
+  var menuBox = document.getElementById('menus');
+  var menuOpen = document.querySelector('.menu-open');
+  if (menuBox && menuOpen) {
+    var place = function (url) { return url.replace(/index\.html$/, ''); };
+    menuBox.querySelectorAll('a').forEach(function (a) {
+      if (place(a.origin + a.pathname) !== place(location.origin + location.pathname)) return;
+      a.setAttribute('aria-current', 'page');
+      a.closest('.menu').classList.add('is-here');
+    });
+    var showAll = function (on) {
+      menuBox.classList.toggle('is-open', on);
+      menuOpen.setAttribute('aria-expanded', on ? 'true' : 'false');
+      menuOpen.textContent = on ? '关闭' : '菜单';
+      menus.forEach(function (menu) { menu.open = on; });
+    };
+    menuOpen.setAttribute('role', 'button');
+    menuOpen.setAttribute('aria-controls', 'menus');
+    menuOpen.setAttribute('aria-expanded', 'false');
+    menuOpen.addEventListener('click', function (event) {
+      event.preventDefault();
+      showAll(!menuBox.classList.contains('is-open'));
+    });
+    menuOpen.addEventListener('keydown', function (event) {
+      if (event.key === ' ') { event.preventDefault(); menuOpen.click(); }
+    });
+    menus.forEach(function (menu) {
+      menu.querySelector('summary').addEventListener('click', function () {
+        if (menuBox.classList.contains('is-open')) return;
+        menus.forEach(function (other) { if (other !== menu) other.open = false; });
+      });
+    });
+    document.addEventListener('click', function (event) {
+      if (event.target.closest('.menu-open') || (event.target.closest('.menus') && !event.target.closest('a'))) return;
+      showAll(false);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      var open = menus.filter(function (menu) { return menu.open; });
+      if (!open.length) return;
+      var all = menuBox.classList.contains('is-open');
+      showAll(false);
+      (all ? menuOpen : open[0].querySelector('summary')).focus();
+    });
+    // Turning a phone or widening the window leaves the phone menu.
+    window.matchMedia('(max-width: 720px)').addEventListener('change', function () { showAll(false); });
+  }
+
+  // On a phone the tab of this page may be out of sight.
+  var tab = document.querySelector('.guide-tabs [aria-current]');
+  if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - (tab.parentNode.clientWidth - tab.offsetWidth) / 2;
+
   /* 2. Client-side instant search / filter for knowledge cards */
   var searchInput = document.getElementById('kb-search');
   if (searchInput) {
