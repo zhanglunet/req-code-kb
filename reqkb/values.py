@@ -251,6 +251,8 @@ class Project:
         self._changing: dict[tuple[Key, Key], bool] = {}
         self.relations: list[Relation] = []
         self._behind: dict[Key, dict[str, Value]] = {}
+        # A ManyToManyField by the name it has at its other end.
+        self.joined: dict[tuple[Key, str], Relation] = {}
         if self.settings:
             self._relate()
 
@@ -492,6 +494,8 @@ class Project:
             named = next((texts[0] for part in _keyword(one.call, "related_name")
                           if (texts := self.texts(part, one.path)) and len(texts) == 1), None)
             name = (named or plain + ("" if one.kind == "OneToOneField" else "_set")).replace("%(class)s", plain)
+            if one.kind == "ManyToManyField":
+                self.joined.setdefault((one.to, name), one)
             behind[one.to].setdefault(name, Value("instance" if one.kind == "OneToOneField" else "rows", *one.model))
         # What was found out before did not know of these.
         self._known.clear()

@@ -679,6 +679,19 @@ class DjangoAlone(unittest.TestCase):
     def test_the_other_end_of_a_relation(self):
         self.assertEqual(self.ran("def view(request): Shop().items.all()\n"), {("ANY", "shop_item"): ["read"]})
         self.assertEqual(self.ran("def view(request): Item().note_set.create()\n"), {("ANY", "shop_note"): ["write"]})
+        models = self.MODELS.replace("ManyToManyField(Tag)", "ManyToManyField(Tag, related_name='shops')")
+        self.assertEqual(self.ran("def view(request): Tag().shops.clear()\n", models=models),
+                         {("ANY", "shop_shop_tags"): ["write"]})
+
+    def test_a_table_of_history(self):
+        models = self.MODELS.replace("class Log(models.Model): pass", (
+            "from simple_history.models import HistoricalRecords\n"
+            "class Log(models.Model):\n    history = HistoricalRecords()\n"))
+        for body, written in (("Log().save()", True), ("Log.objects.create()", True),
+                              ("Log.objects.bulk_create([])", False), ("Log.objects.bulk_update([], [])", False)):
+            with self.subTest(body):
+                ran = self.ran(f"def view(request): {body}\n", models=models)
+                self.assertEqual(("ANY", "shop_historicallog") in ran, written)
 
     def test_a_feed(self):
         self.assertEqual(self.ran(
@@ -698,7 +711,8 @@ class DjangoAlone(unittest.TestCase):
                  "class View(APIView):\n{}    def get(self, request): pass\n"
                  "@api_view(['GET'])\ndef view(request): pass\n"
                  "@api_view(['GET'])\n@permission_classes([])\ndef free(request): pass\n")
-        every = {("GET", "shop_tag"): ["read"], ("GET", "shop_log"): ["read"]}  # the first class to know a user is enough
+        every = {("GET", "shop_tag"): ["read"], ("GET", "shop_log"): ["read"],
+                 ("GET", "auth_user"): ["read"]}  # the first class to know a user is enough
         plain = views.replace("{}", "")
         for url in ("views.View.as_view()", "views.view"):
             with self.subTest(url):
@@ -706,6 +720,17 @@ class DjangoAlone(unittest.TestCase):
         self.assertNotIn(("GET", "shop_log"), self.ran(plain, "views.free", settings, api=api))
         self.assertNotIn(("GET", "shop_tag"), self.ran(
             views.replace("{}", "    authentication_classes = []\n"), "views.View.as_view()", settings, api=api))
+
+    def test_names_and_passwords_for_an_api(self):
+        """They go to the backends, whether or not requests have a user."""
+        self.SETTINGS = "MIDDLEWARE = []\n"
+        self.assertEqual(self.ran(
+            "from rest_framework.views import APIView\nclass View(APIView):\n    def get(self, request): pass\n",
+            "views.View.as_view()", "AUTHENTICATION_BACKENDS = ['shop.back.Keys']\nREST_FRAMEWORK = {"
+            "'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.BasicAuthentication']}\n",
+            back="from shop.models import Log\nclass Keys:\n"
+                 "    def authenticate(self, request): return Log.objects.get()\n"),
+            {("GET", "auth_user"): ["read"], ("GET", "shop_log"): ["read"]})
 
     def test_signing_in(self):
         ran = self.ran("from django.contrib.auth import authenticate, login\n"

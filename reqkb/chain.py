@@ -526,7 +526,7 @@ class _Reader:
 
     def _written(self, step: Step, line: int, value: Value, model: Key, name: str) -> None:
         """What Django does along with writing rows of a model."""
-        if name in ("save", "delete", "create", "get_or_create", "update_or_create", "bulk_create", "bulk_update"):
+        if name in ("save", "delete", "create", "get_or_create", "update_or_create"):
             for owner in self.project.bases(value.key)[0]:
                 for given, _ in (pair for pairs in self.project.class_of(owner).attributes.values() for pair in pairs):
                     if isinstance(given, ast.Call) and tail(given.func) == "HistoricalRecords":  # simple_history
@@ -778,6 +778,9 @@ class _Reader:
                 continue
             if node.attr in USER_RELATIONS and value.key in self.users:
                 found.add(f"{self.models[model].name}_{node.attr}")
+            for key in self.project.bases(value.key)[0] or [value.key]:
+                if one := self.project.joined.get((key, node.attr)):
+                    found |= self._between(one)
             if value.path not in self.project.files:
                 continue
             if node.attr.endswith("_set"):
@@ -1157,12 +1160,13 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
             at = (home[:2], tuple(starts))
             if at not in homes:
                 step = Step()
-                for key, way in starts:
+                for i, (key, way) in enumerate(starts):
                     if key[0] in outside:
                         inside(step, key, project.node(home).lineno, way, purpose(key))
-                step.calls, step.sites = {}, {}
-                homes[at] = (*home[:2], ("framework", *at[1])) if step.accesses else None
-                if step.accesses:
+                    if i < len(route.first):  # _hooked has listed the functions these lead to
+                        step.calls, step.sites = {}, {}
+                homes[at] = (*home[:2], ("framework", *at[1])) if step.accesses or step.calls else None
+                if homes[at]:
                     found[homes[at]] = tidy(step)
             if homes[at]:
                 route.around.insert(0, (homes[at], project.node(home).lineno, home[0]))

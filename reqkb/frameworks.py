@@ -253,6 +253,7 @@ class HyperlinkedModelSerializer(ModelSerializer):
     pass
 """,
     "rest_framework/authentication.py": """
+from django.contrib.auth import _User, authenticate
 from rest_framework.authtoken.models import Token
 
 class BaseAuthentication:
@@ -271,7 +272,7 @@ class BasicAuthentication(BaseAuthentication):
         return self.authenticate_credentials(None, None, request)
 
     def authenticate_credentials(self, userid, password, request=None):
-        request.user
+        authenticate(request)
 
 class TokenAuthentication(BaseAuthentication):
     model = Token
@@ -284,6 +285,7 @@ class TokenAuthentication(BaseAuthentication):
 
     def authenticate_credentials(self, key):
         self.get_model().objects.get()
+        _User.objects.get()
 """}
 
 
@@ -796,6 +798,7 @@ class Settings:
         self.backends: list[str] = []
         self.rest: dict[str, list[str]] = {}
         self.user = "django.contrib.auth.models.User"
+        self.seen = False  # any settings at all
         for path, text in sorted(texts.items()):
             if is_test_path(path) or not re.search(
                     r"^\s*(MIDDLEWARE|TEMPLATES|REST_FRAMEWORK|AUTH_USER_MODEL|AUTHENTICATION_BACKENDS)\b", text, re.M):
@@ -804,6 +807,7 @@ class Settings:
                 tree = ast.parse(text)
             except (SyntaxError, ValueError, RecursionError, MemoryError):
                 continue
+            self.seen = True
             for node in ast.walk(tree):
                 self._read(node, path, texts)
 
@@ -878,7 +882,7 @@ def _filled(files: dict[str, str], settings: Settings) -> dict[str, str]:
     words["FEED"] = "\n        ".join(f"self.{call}" for call in _FEED)
     lines = []
     for kind, usual in _REST_DEFAULTS.items():
-        imports, names = _imports(settings.rest.get(kind, usual), f"_{kind.title()}")
+        imports, names = _imports(settings.rest.get(kind, usual if settings.seen else ()), f"_{kind.title()}")
         lines.append(imports)
         words[kind] = f"[{', '.join(names)}]"
     words["REST"] = "\n".join(lines)
