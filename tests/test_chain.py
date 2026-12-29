@@ -598,6 +598,24 @@ class DjangoAlone(unittest.TestCase):
                     f"{start}\ndef view(request): return {call.replace('C', '{' + repr('shop') + ': Shop()}')}\n",
                     {"a.html": "{{ shop.items.all }}"}), {"shop_item"})
 
+    def test_one_of_several(self):
+        """The first template there is, and the tag that is loaded."""
+        templates = {"a.html": "{{ shop.items.all }}", "b.html": "{{ shop.tags.all }}"}
+        for names in ("['no.html', 'a.html', 'b.html']", "NAMES"):
+            with self.subTest(names):
+                self.assertEqual(self.shown(
+                    "NAMES = ('a.html', 'b.html')\n"
+                    f"def view(request): return render(request, {names}, {{'shop': Shop()}})\n", templates),
+                    {"shop_item"})
+        library = ("from django import template\nfrom shop.models import Log, Tag\nregister = template.Library()\n"
+                   "@register.simple_tag\ndef total(): return %s.objects.count()\n")
+        for load, tables in (("{% load one %}", {"shop_log"}), ("{% load total from two %}", {"shop_tag"}),
+                             ("{% load one two %}", {"shop_tag"}), ("", {"shop_log", "shop_tag"})):
+            with self.subTest(load):
+                self.assertEqual(self.shown("def view(request): return render(request, 'a.html')\n",
+                                            {"a.html": load + "{% total %}"},
+                                            one=library % "Log", two=library % "Tag"), tables)
+
     def test_what_a_template_calls(self):
         view = "def view(request):\n    context = {}\n    context['shop'] = Shop()\n    return render(request, 'a.html', context)\n"
         tags = ("from django import template\nfrom shop.models import Log, Tag, Item\nregister = template.Library()\n"

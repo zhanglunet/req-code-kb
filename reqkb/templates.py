@@ -70,6 +70,7 @@ class _Reader:
         self.bodies = [self.methods[RENDER].body]
         self.names: list[set[str]] = [set()]  # of loops and {% with %}
         self.line = 1
+        self.loaded: list[str] = []  # libraries of tags
 
     def _tokens(self, text: str) -> Iterator[tuple[int, str, str]]:
         line, at, until = 1, 0, ""
@@ -185,7 +186,9 @@ class _Reader:
         class_ = ast.ClassDef(self.name, [self.base] if self.base else [], [], methods, [], **_TYPES)
         self._placed(class_)
         class_.lineno, class_.end_lineno = 1, self.lines
-        return ast.Module([class_], [])
+        module = ast.Module([class_], [])
+        module.loaded = self.loaded
+        return module
 
     def _method(self, one: _Method) -> ast.stmt:
         self.line = one.line
@@ -205,7 +208,9 @@ class _Reader:
             self.bodies.append(one.body)
             self.names.append(set())
             return True
-        if name == "extends" and words:
+        if name == "load":  # some libraries, or: some tags from a library
+            self.loaded += [word.rpartition(".")[2] for word in (words[-1:] if "from" in words else words)]
+        elif name == "extends" and words:
             self.base, self.base_line = self._call(TEMPLATE, self._value(words[0])), self.line
         elif name == "include" and words:
             alone = "only" in words[1:]  # sees none of the names here
@@ -285,6 +290,7 @@ class Tag(NamedTuple):
     function: Value
     template: ast.expr | None
     context: bool  # given before what the template gives
+    library: str
 
 
 class Pages:
@@ -324,7 +330,8 @@ class Pages:
                     name = texts[0]
             context = named.get("takes_context")
             found[name].append(Tag(kind, function, template,
-                                   isinstance(context, ast.Constant) and context.value is True))
+                                   isinstance(context, ast.Constant) and context.value is True,
+                                   path.rpartition("/")[2].removesuffix(".py")))
 
         for path, file in project.files.items():
             if path in project.outside or path in self:
@@ -363,7 +370,7 @@ class Pages:
             if name == INCLUDED:
                 names = self._texts(call.args[0], path)
             elif name == TAG:
-                names = [text for tag in self.tags.get(call.args[0].value, ()) if tag.template is not None
+                names = [text for tag in self._registered(call, path) if tag.template is not None
                          for text in project.texts(tag.template, tag.function.path) or ()]
         elif path == _VIEWS:
             names = self._of_view(project.instance(*project.me)) if name == RENDER and project.me else []
@@ -389,8 +396,13 @@ class Pages:
         return node if isinstance(node, ast.Call) and tail(node.func) in ("get_template", "select_template") else None
 
     def _texts(self, node: ast.expr, path: str) -> list[str]:
-        parts = node.elts if isinstance(node, (ast.List, ast.Tuple)) else [node]
-        return [text for part in parts for text in self.project.texts(part, path) or ()]
+        """The names of templates a node stands for: of a list, those
+        of the first one that is there."""
+        node, path = self.project.alias(node, path)
+        if not isinstance(node, (ast.List, ast.Tuple)):
+            return self.project.texts(node, path) or []
+        return next((texts for part in node.elts if (texts := self.project.texts(part, path) or [])
+                     and any(text in self._by_name for text in texts)), [])
 
     def _of_view(self, view: Value) -> list[str]:
         """The templates of a class-based view."""
@@ -440,7 +452,7 @@ class Pages:
                 if len(call.args) > 2:  # only
                     return ()
                 return project.attribute(project.instance(*me), name)
-            return {v for tag in self.tags.get(call.args[0].value, ()) for v in self._tag_gives(tag, call, path, name)}
+            return {v for tag in self._registered(call, path) for v in self._tag_gives(tag, call, path, name)}
 
     def _tag_gives(self, tag: Tag, call: ast.Call, path: str, name: str) -> Iterator[Value]:
         """What an inclusion_tag returns, for what it was given."""
@@ -580,23 +592,29 @@ class Pages:
             return [project.function(self._by_name[text], 0) for text in self._texts(node.args[0], path)[:1]
                     if text in self._by_name and self._by_name[text] != path]
         if name in (TAG, FILTER):
-            tags = self._registered(node)
+            tags = self._registered(node, path)
             found = {v for tag in tags if tag.kind != "inclusion_tag" for v in project.called(tag.function)}
             if not tags and name == FILTER and node.args[0].value in _KEEPING:
                 found |= {v for part in node.args[1:] for v in project.eval(part, path)}
             return found
         return () if name in (INCLUDED, SHOWN) else None
 
-    def _registered(self, node: ast.Call) -> list[Tag]:
-        return [tag for tag in self.tags.get(node.args[0].value, ())
-                if (tag.kind == "filter") == (node.func.id == FILTER)]
+    def _registered(self, node: ast.Call, path: str) -> list[Tag]:
+        """The tags or filters of that name: from the library that the
+        template loads last, if more than one has it."""
+        found = [tag for tag in self.tags.get(node.args[0].value, ())
+                 if (tag.kind == "filter") == (node.func.id == FILTER)]
+        for library in reversed(self.project.files[path].tree.loaded):
+            if one := [tag for tag in found if tag.library == library]:
+                return one
+        return found
 
     def runs(self, node: ast.Call, path: str) -> Iterator[Value]:
         """The functions of the project that a tag, a filter or showing
         an object runs."""
         project, name = self.project, tail(node.func)
         if name in (TAG, FILTER):
-            for tag in self._registered(node):
+            for tag in self._registered(node, path):
                 yield tag.function
                 if tag.kind == "tag":  # gives a node, which renders
                     for made in project.called(tag.function):
