@@ -30,7 +30,8 @@ from zoneinfo import ZoneInfo
 
 from developers import developers_html
 from evaluation import evaluation_html
-from home import home_html
+from home import GUIDE, MOVED_SCRIPT, guide_html, home_html
+from menu import footer_html, menu_html
 from knowledge import build_graph
 
 ROOT = Path(__file__).resolve().parent
@@ -431,6 +432,7 @@ def render_template(name: str, **kw: str) -> str:
     tpl = (ROOT / "templates" / name).read_text(encoding="utf-8")
     if name == "base.html":  # inline, so that its colours follow the theme switch
         logo = (BRAND_DIR / "logo-small.svg").read_text(encoding="utf-8").strip()
+        tpl = tpl.replace("{{menu}}", menu_html()).replace("{{site_map}}", footer_html())
         tpl = tpl.replace("{{logo}}", logo.replace('role="img" aria-label="码需知"', 'class="brand-mark" width="30" height="30" aria-hidden="true"'))
     for key, val in kw.items():
         tpl = tpl.replace("{{" + key + "}}", val)
@@ -830,21 +832,26 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     for url, root, title, description, content in (
         ("index.html", "", "首页",
          "改系统之前，先看清会牵连到哪些功能和数据。写给产品、测试和项目经理：什么时候用、要准备什么、怎么一步步用。",
-         home_html(ai_prompt())),
+         MOVED_SCRIPT + home_html(ai_prompt())),
         ("developers/index.html", "../", "开发人员",
          "reqkb 从 Git 提交和源码里算出需求、代码、接口和数据表的关系：改代码之前，先看它为哪些需求改过、会波及哪里。",
          developers_html(prompt=ai_prompt(), catalog=catalog + methodology, demo=demo)),
     ):
         (out_dir / url).write_text(render_template(
             "base.html", title=title, description=description, body_class="page-home", root=root,
-            content=content, generated=generated,
+            content=content.replace("{{root}}", root), generated=generated,
             mermaid="" if root else '<script src="assets/object-map.js" defer></script>'), encoding="utf-8")
+    for page, name, _, lead, *_ in GUIDE:
+        (out_dir / page).mkdir()
+        (out_dir / page / "index.html").write_text(render_template(
+            "base.html", title=name, description=html.escape(lead, quote=True), body_class="page-home page-guide",
+            root="../", content=guide_html(page), generated=generated, mermaid=""), encoding="utf-8")
     sitemap = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in ["developers/", *doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*(f"{page[0]}/" for page in GUIDE), "developers/", *doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages

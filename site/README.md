@@ -46,9 +46,12 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 
 ## 首页和开发人员页
 
-首页（`home.py`）写给不写代码的人，不出现命令。技术内容都在开发人员页（`developers.py`）。
-首页例子里的地址和表名要和 `demo/microblog/` 里的输出一致，测试会核对。
-首页那张网页截图用 `node tools/map_image.js` 重新生成。
+首页只放三样：三维图、怎么用、全站栏目。其余写给业务人员的内容在 `about/`、`example/`、`start/`、
+`names/`、`help/` 五页，清单是 `home.py` 里的 `GUIDE`。这些页面都不出现命令，技术内容在开发人员页（`developers.py`）。
+顶部菜单、首页的栏目和页脚都来自 `menu.py` 的 `MENU`，加一个栏目只改那里。
+以前在首页的小节（例如 `/#names`）会自动转到新的页面；再搬动小节时，旧地址也要能用。
+例子页里的地址和表名要和 `demo/microblog/` 里的输出一致，测试会核对。
+例子页那张网页截图用 `node tools/map_image.js` 重新生成。
 
 ## 开发人员页的三张图
 
@@ -96,7 +99,8 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 | 文件 | 作用 |
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
-| `home.py` | 首页：写给业务人员，场景、例子、要准备什么、怎么用 |
+| `home.py` | 首页，以及写给业务人员的五页：能做什么、例子、开始使用、业务名称、常见问题 |
+| `menu.py` | 全站栏目：顶部菜单、首页栏目、页脚 |
 | `object_map.py`、`templates/object-map.js` | 首页最前面的三维图，也是标志和 README 大图的来源（见 `docs/brand/README.md`）。关系从 `demo/microblog/answers.json` 算，中文名称写在 `demo/microblog/objects.json` |
 | `developers.py` | 开发人员页：功能、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
 | `graph/`、`knowledge.py` | 开源代码知识图谱的数据，由 `tools/site_graph.py` 生成；以及生成网页的代码 |

@@ -17,6 +17,7 @@ sys.path[:0] = [os.path.join(ROOT, "site"), os.path.join(ROOT, "tools")]
 import evaluation
 import developers
 import home
+import menu
 import object_map
 import site_graph
 import sitegen
@@ -31,10 +32,10 @@ class Site(unittest.TestCase):
         sitegen.build_site(ROOT / "site" / "sources.json", cls.out, "https://example.com")
 
     def test_links_and_images_of_the_docs(self):
-        pages = [self.out / "index.html", self.out / "developers" / "index.html", *sorted((self.out / "demo").rglob("index.html")),
+        pages = [self.out / "index.html", *(self.out / page[0] / "index.html" for page in home.GUIDE), self.out / "developers" / "index.html", *sorted((self.out / "demo").rglob("index.html")),
                  self.out / "evaluation" / "index.html", self.out / "graph" / "index.html",
                  *sorted((self.out / "docs").glob("*.html"))]
-        self.assertEqual(len(pages), len(sitegen.DOCS) + 8)
+        self.assertEqual(len(pages), len(sitegen.DOCS) + 8 + len(home.GUIDE))
         for page in pages:
             text = page.read_text(encoding="utf-8")
             for link in re.findall(r'(?:href|src)="([^"]+)"', text):
@@ -172,8 +173,29 @@ class Site(unittest.TestCase):
             self.assertTrue((self.out / "assets" / name).exists())
 
     def test_no_commands_on_the_home_page(self):
+        for url in ("", *(page[0] for page in home.GUIDE)):
+            with self.subTest(url=url):
+                page = (self.out / url / "index.html").read_text(encoding="utf-8")
+                self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace|ontology)|--\w+ ")
+
+    def test_links_to_the_homepage_given_out_before(self):
+        """Every section it had is still on it, or on the page it leads to."""
         page = (self.out / "index.html").read_text(encoding="utf-8")
-        self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace|ontology)|--\w+ ")
+        moved = json.loads(re.search(r"var moved=(\{.*?\});", page)[1])
+        for id_ in ("map", "use", "what", "example", "names", "when", "prepare", "steps", "ask", "limits", "words",
+                    "faq", "next"):
+            with self.subTest(section=id_):
+                target = self.out / moved.get(id_, "") / "index.html"
+                self.assertIn(f'id="{id_}"', target.read_text(encoding="utf-8"))
+
+    def test_every_page_has_the_menu(self):
+        for page in self.out.rglob("index.html"):
+            text = page.read_text(encoding="utf-8")
+            with self.subTest(page=str(page.relative_to(self.out))):
+                self.assertNotIn("{{", re.sub(r"<script.*?</script>", "", text, flags=re.S))
+                for _, _, pages in menu.MENU:
+                    for name, _, _ in pages:
+                        self.assertIn(f">{name}</a>", text)
 
     def test_the_scores(self):
         page = (self.out / "evaluation" / "index.html").read_text(encoding="utf-8")
