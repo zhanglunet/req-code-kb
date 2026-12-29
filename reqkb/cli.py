@@ -15,6 +15,7 @@ Usage:
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb trace --repo <path-or-URL> --out trace.html
     python -m reqkb impact src/click/testing.py
+    python -m reqkb ontology --out ontology-draft
     python -m reqkb export --system shop --release 2027.1 --commit <sha> --out facts.jsonl
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
     python -m reqkb pending --kb kb
@@ -36,7 +37,7 @@ from datetime import datetime, timezone
 from functools import partial
 from urllib.parse import quote
 
-from . import __version__, byname, capabilities, chain, facts, impact, ontology, pending
+from . import __version__, byname, capabilities, chain, draft, facts, impact, ontology, pending, schema
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -710,6 +711,47 @@ def cmd_chain(args) -> int:
     return 2 if args.q and answer["kind"] == "none" else 0
 
 
+def cmd_ontology(args) -> int:
+    if os.path.exists(args.out) and (not os.path.isdir(args.out) or os.listdir(args.out)):
+        raise SnapshotError(f"{args.out} 已经有内容，不会覆盖。换一个目录，或先把它移走。")
+    args.repo = _repo_root(args.repo)
+    db = args.db or _default_db(args.repo)
+    repo_path, tmp = _repo_local_path(args.repo)
+    try:
+        with one_at_a_time(db):
+            build_snapshot(repo_path, db, commit=args.commit, repo_name=_repo_name(args),
+                           languages=_languages(args, _load_map("", repo_path, args.commit)))
+            with Snapshot(db) as snapshot:
+                chains = chain.build_chains(snapshot)
+                tables = schema.read_schema(repo_path, snapshot, chains)
+        written = _load_ontology(args.ontology, repo_path, args.commit)
+    finally:
+        if tmp:
+            subprocess.run(["rm", "-rf", tmp], check=False)
+    known = ontology.link(written, chains["tables"]) if written else None
+    namespace = args.namespace or (written or {}).get("namespace") or draft.namespace_of(chains["repo"])
+    if not re.fullmatch(r"[a-z0-9-]+", namespace) or namespace == "core":
+        raise SnapshotError(f"命名空间 {namespace!r} 只能用小写字母、数字和连字符，也不能叫 core。用 --namespace 指定一个。")
+    found = draft.draft(tables, chains, namespace=namespace, known=known, only=args.table)
+    if not found["entities"]:
+        lines = [impact.how_to_enable(found["not_enabled"])] if found["not_enabled"] else []
+        raise SnapshotError("\n".join(["没有查到代码用到的数据表，写不出初稿。", *lines]))
+    try:
+        os.makedirs(args.out, exist_ok=True)
+        for name, text in draft.files(found).items():
+            with open(os.path.join(args.out, name), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+    except OSError as exc:
+        raise SnapshotError(f"写不了 {args.out}：{exc}") from exc
+    if args.json:
+        print(json.dumps(found, ensure_ascii=False, indent=2))
+        return 0
+    print("\n".join(draft.summary(found)))
+    print(f"已写入：{args.out}/（先看其中的 {draft.REVIEW}，里面列出了要人确认的地方）")
+    print("这是初稿，不是事实。里面有真实的表名，不要放进公开仓库。")
+    return 0
+
+
 def cmd_atoms(args) -> int:
     with Snapshot(args.db) as snapshot:
         found = snapshot.find(args.q, kind=args.kind, limit=args.limit)
@@ -931,6 +973,17 @@ def main(argv=None) -> int:
     p_chain.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
     p_chain.set_defaults(func=cmd_chain)
 
+    p_ontology = sub.add_parser("ontology", help="a first draft of ontology/ from the tables of the code")
+    p_ontology.add_argument("--out", default="ontology-draft", help="写到哪个目录，要是空的或还不存在")
+    p_ontology.add_argument("--table", action="append", default=[],
+                            help="只写这张表，可重复；不写就是代码用到的全部表")
+    p_ontology.add_argument("--namespace", default="", help="编号里用的名字，默认用已有本体的，没有就用仓库名")
+    p_ontology.add_argument("--repo", default=".", help="本地路径或 URL，默认当前目录")
+    p_ontology.add_argument("--commit", default="HEAD")
+    p_ontology.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
+    p_ontology.add_argument("--json", action="store_true", help="另外把初稿和全部依据输出成 JSON")
+    p_ontology.set_defaults(func=cmd_ontology, repo_url="")
+
     p_export = sub.add_parser("export", help="the facts of one release as JSON Lines")
     p_export.add_argument("--system", required=True, help="系统的名字，各个版本要写得一样")
     p_export.add_argument("--release", required=True, help="上线的版本号")
@@ -963,11 +1016,11 @@ def main(argv=None) -> int:
                              help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
         command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
 
-    for command in (p_trace, p_impact, p_chain):
+    for command in (p_trace, p_impact, p_chain, p_ontology):
         command.add_argument("--ontology", default="",
                              help=f"业务对象目录，默认用仓库根目录的 {ontology.FOLDER}/（docs/ontology.md）")
 
-    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_export):
+    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_ontology, p_export):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 
