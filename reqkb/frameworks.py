@@ -264,8 +264,9 @@ class SessionAuthentication(BaseAuthentication):
     def authenticate(self, request):
         request.user
 
-class RemoteUserAuthentication(SessionAuthentication):
-    pass
+class RemoteUserAuthentication(BaseAuthentication):
+    def authenticate(self, request):
+        authenticate(request)
 
 class BasicAuthentication(BaseAuthentication):
     def authenticate(self, request):
@@ -399,7 +400,7 @@ class UserPassesTestMixin(AccessMixin):
         return self.test_func
 
     def dispatch(self, request):
-        self.test_func()
+        self.get_test_func()()
         return super().dispatch(request)
 """,
     "django/contrib/auth/forms.py": """
@@ -548,6 +549,9 @@ class BaseModelForm(BaseForm):
 
     def _save_m2m(self):
         pass
+
+    def save_m2m(self):
+        self._save_m2m()
 
     def save(self, commit=True):
         if commit:

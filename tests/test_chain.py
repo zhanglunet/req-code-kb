@@ -764,6 +764,36 @@ class DjangoAlone(unittest.TestCase):
                                "def view(request): Item.objects.create()\n")
                 self.assertIn(("ANY", "shop_log"), ran)
 
+    def test_a_form_saved_later(self):
+        ran = self.ran("from django import forms\nclass F(forms.ModelForm):\n    class Meta:\n"
+                       "        model = Shop\n        fields = ['tags']\n"
+                       "def view(request):\n    form = F(request.POST)\n    shop = form.save(commit=False)\n"
+                       "    shop.save()\n    form.save_m2m()\n")
+        self.assertIn("write", ran["ANY", "shop_shop"])
+        self.assertIn("write", ran["ANY", "shop_shop_tags"])
+
+    def test_a_view_that_asks_a_function(self):
+        for body in ("def test_func(self): return Log.objects.exists()",
+                     "def get_test_func(self): return self.other\n    def other(self): return Log.objects.exists()"):
+            with self.subTest(body):
+                ran = self.ran("from django.contrib.auth.mixins import UserPassesTestMixin\n"
+                               "from django.views import View\nclass V(UserPassesTestMixin, View):\n"
+                               f"    {body}\n    def get(self, request): pass\n", "views.V.as_view()")
+                self.assertEqual(ran["GET", "shop_log"], ["read"])
+
+    def test_a_user_the_server_names(self):
+        self.SETTINGS = "MIDDLEWARE = []\n"
+        ran = self.ran(
+            "from rest_framework.views import APIView\n"
+            "from rest_framework.authentication import RemoteUserAuthentication\n"
+            "class V(APIView):\n    authentication_classes = [RemoteUserAuthentication]\n"
+            "    def get(self, request): pass\n", "views.V.as_view()",
+            "AUTHENTICATION_BACKENDS = ['shop.back.Keys']\n",
+            back="from django.contrib.auth.backends import RemoteUserBackend\nfrom shop.models import Log\n"
+                 "class Keys(RemoteUserBackend):\n"
+                 "    def authenticate(self, request, remote_user): return Log.objects.get()\n")
+        self.assertEqual(ran["GET", "shop_log"], ["read"])
+
     def test_a_named_table_that_joins(self):
         models = self.MODELS.replace("ManyToManyField(Tag)", "ManyToManyField(Tag, db_table='links')")
         for body in ("Shop().tags.clear()", "Tag().shop_set.clear()", "Shop().delete()", "F(request.POST).save()"):
