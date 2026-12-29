@@ -540,19 +540,19 @@ from django.forms import BaseForm
 class BaseModelForm(BaseForm):
     @property
     def instance(self):
-        return self.Meta.model.objects.get()
+        return self.Meta.model()
 
     def _post_clean(self):
-        self.Meta.model.objects.get().clean()
+        self.Meta.model().clean()
 
     def _save_m2m(self):
         pass
 
     def save(self, commit=True):
         if commit:
-            self.Meta.model.objects.get().save()
+            self.Meta.model().save()
             self._save_m2m()
-        return self.Meta.model.objects.get()
+        return self.Meta.model()
 
 class ModelForm(BaseModelForm):
     pass

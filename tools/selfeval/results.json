@@ -28,7 +28,7 @@
    "said untested": 55,
    "sure": 794
   },
-  "seconds": 24
+  "seconds": 25
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -103,9 +103,9 @@
    "own real": 280,
    "own sure": 236,
    "real": 280,
-   "said doubtful": 4,
+   "said doubtful": 2,
    "said seen": 273,
-   "said untested": 262,
+   "said untested": 261,
    "sure": 236,
    "writes found": 58,
    "writes real": 59
@@ -119,7 +119,7 @@
    "said untested": 24,
    "sure": 469
   },
-  "seconds": 18
+  "seconds": 19
  },
  "CTFd": {
   "routes": {
@@ -183,18 +183,18 @@
    "wrong": 2
   },
   "tables": {
-   "maybe": 86,
+   "maybe": 95,
    "missed": 783,
    "missed silently": 626,
-   "own maybe": 86,
+   "own maybe": 95,
    "own missed": 783,
    "own real": 1642,
-   "own sure": 773,
+   "own sure": 764,
    "real": 1642,
-   "said doubtful": 5,
-   "said seen": 810,
-   "said untested": 740,
-   "sure": 773,
+   "said doubtful": 3,
+   "said seen": 809,
+   "said untested": 732,
+   "sure": 764,
    "writes found": 97,
    "writes real": 167
   },
@@ -205,7 +205,7 @@
    "said untested": 3,
    "sure": 273
   },
-  "seconds": 18
+  "seconds": 19
  },
  "wger": {
   "routes": {
@@ -214,18 +214,18 @@
    "wrong": 5
   },
   "tables": {
-   "maybe": 308,
+   "maybe": 309,
    "missed": 1086,
    "missed silently": 0,
-   "own maybe": 308,
+   "own maybe": 309,
    "own missed": 1086,
    "own real": 2654,
-   "own sure": 1260,
+   "own sure": 1259,
    "real": 2654,
-   "said doubtful": 92,
+   "said doubtful": 94,
    "said seen": 1335,
-   "said untested": 6389,
-   "sure": 1260,
+   "said untested": 6386,
+   "sure": 1259,
    "writes found": 323,
    "writes real": 450
   },
@@ -238,7 +238,7 @@
    "said untested": 69,
    "sure": 801
   },
-  "seconds": 33
+  "seconds": 34
  },
  "codex-lb": {
   "routes": {

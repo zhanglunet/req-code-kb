@@ -656,6 +656,9 @@ class DjangoAlone(unittest.TestCase):
         self.assertEqual(ran["ANY", "shop_log"], ["read"])
         self.assertIn("write", ran["ANY", "shop_shop"])
         self.assertNotIn("write", self.ran(views, "views.later").get(("ANY", "shop_shop"), []))
+        self.assertEqual(self.ran("from django import forms\nclass F(forms.ModelForm):\n    class Meta:\n"
+                                  "        model = Log\n        fields = []\n"
+                                  "def view(request): F().save(commit=False)\n"), {})
 
     def test_views_only_for_some(self):
         start = "from django.contrib.auth.mixins import *\nfrom django.views import View\n" \
@@ -761,6 +764,18 @@ class DjangoAlone(unittest.TestCase):
             back="from shop.models import Log\nclass Keys:\n"
                  "    def authenticate(self, request): return Log.objects.get()\n"),
             {("GET", "auth_user"): ["read"], ("GET", "shop_log"): ["read"]})
+
+    def test_the_user_of_an_api(self):
+        """Found by the API itself: Django need not sign anyone in."""
+        self.SETTINGS = "MIDDLEWARE = []\n"
+        views = ("from rest_framework.views import APIView\n"
+                 "from rest_framework.authentication import SessionAuthentication, TokenAuthentication\n"
+                 "class View(APIView):\n    authentication_classes = [TokenAuthentication]\n"
+                 "    def get(self, request): request.user.groups.clear()\n"
+                 "class Asks(APIView):\n    authentication_classes = [SessionAuthentication]\n"
+                 "    def get(self, request): pass\n")
+        self.assertIn("write", self.ran(views, "views.View.as_view()")["GET", "auth_user_groups"])
+        self.assertEqual(self.ran(views, "views.Asks.as_view()"), {})
 
     def test_signing_in(self):
         ran = self.ran("from django.contrib.auth import authenticate, login\n"

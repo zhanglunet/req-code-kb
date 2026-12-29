@@ -797,7 +797,7 @@ class Project:
                      for v in self.attribute(value, node.attr)}
             if tail(node.value) == "request" and all(
                     v.kind == "ext" and v.package in ("django", "rest_framework") for v in found):
-                return self.of_request(node.attr) or found
+                return self.of_request(node.attr, path) or found
             return found
         if isinstance(node, ast.Call):
             return self._call(node, file)
@@ -878,13 +878,17 @@ class Project:
             return (Value("rows", f"django.contrib.auth.models.{USER_RELATIONS[name]}"),)
         return ()
 
-    def of_request(self, name: str) -> frozenset[Value]:
+    def of_request(self, name: str, path: str) -> frozenset[Value]:
         """What Django, or a middleware of the project, puts on a request."""
         if self.settings is None:
             return frozenset()
         if name == "user":
-            return self.user if self.settings.signs_in else frozenset()
-        return frozenset(v for value, path in self._put_on_requests.get(name, ()) for v in self.eval(value, path)
+            # An API finds the user by itself, except for what asks Django first.
+            by_itself = "rest_framework/views.py" in self.outside and (
+                path not in self.outside or path.startswith("rest_framework/")
+                and path != "rest_framework/authentication.py")
+            return self.user if self.settings.signs_in or by_itself else frozenset()
+        return frozenset(v for value, where in self._put_on_requests.get(name, ()) for v in self.eval(value, where)
                          if v.kind == "instance" and v.path in self.files)
 
     @cached_property
