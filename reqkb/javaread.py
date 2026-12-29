@@ -369,7 +369,12 @@ class _Reader:
         if kind == "string_literal":
             return self._node("s", java_string(node))
         if kind in _NUMBERS:
-            return self._node("k", _NUMBERS[kind], _text(node))
+            text, type_ = _text(node), _NUMBERS[kind]
+            if type_ == "int" and text[-1] in "lL":
+                type_ = "long"
+            elif type_ == "double" and text[-1] in "fF":
+                type_ = "float"
+            return self._node("k", type_, text)
         if kind in ("parenthesized_expression", "condition"):
             parts = _named(node)
             return self._expr(parts[0]) if parts else self._node("x")

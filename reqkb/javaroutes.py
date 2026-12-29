@@ -143,6 +143,43 @@ class JavaRoutes:
                 found.add(text)
         return self._settled(found.pop(), path) if len(found) == 1 else ""
 
+    def _mapping(self, path: str, mark: list, on: JType, depth: int = 0) -> tuple[list[str], list[str]] | None:
+        """The methods and paths an annotation declares, itself or by way
+        of one that the project made of a mapping; None if it is neither."""
+        name = mark[0].rpartition(".")[2]
+        if name in _MAPPINGS:
+            return self._methods(path, mark), self._paths(path, mark[1], on)
+        made = self.project.named(mark[0], path)
+        if ":" not in made or depth > 3:
+            return None
+        home, found = self.project.paths[made], None
+        for above in self.project.types[made]["annotations"]:
+            if found := self._mapping(home, above, JType(made), depth + 1):
+                break
+        if not found:
+            return None
+        verbs, urls = found
+        for given, number in mark[1].items():
+            to = self._alias(made, given)
+            if to in ("value", "path"):
+                urls = self._paths(path, {"value": number}, on)
+            elif to == "method":
+                verbs = self.tables._words(path, number)
+        return verbs, urls
+
+    def _alias(self, made: str, name: str) -> str:
+        """What an element of an annotation sets on the one it is made of."""
+        for _ in range(3):
+            field = self.project.fields[made].get(name)
+            alias = field and self.project.annotations(field["annotations"]).get("AliasFor")
+            if alias is None:
+                return ""
+            to = alias.get("attribute", alias.get("value"))
+            name = self.project.text(self.project.paths[made], to, JType(made)) if to is not None else name
+            if "annotation" in alias:
+                return name
+        return ""
+
     def _mapped(self, key: str) -> Iterator[tuple[str, int, dict, list, JType]]:
         """The methods of a class that answer, those it takes over from
         interfaces and classes above included."""
@@ -154,7 +191,7 @@ class JavaRoutes:
             for number in self.project.types[owner.name]["methods"]:
                 method = self.project.method(path, number)
                 for mark in method["annotations"]:
-                    if mark[0].rpartition(".")[2] in _MAPPINGS:
+                    if self._mapping(path, mark, owner):
                         name = method["name"], len(method["params"]), tuple(
                             p[0][0] if p[0] else "" for p in method["params"])
                         if name not in seen:
@@ -164,9 +201,9 @@ class JavaRoutes:
     def _class_paths(self, key: str) -> list[str]:
         for owner in self.project.lineage(JType(key)):
             if owner.ours:
-                listed = self.project.annotations(self.project.types[owner.name]["annotations"])
-                if "RequestMapping" in listed:
-                    return self._paths(self.project.paths[owner.name], listed["RequestMapping"], JType(key, exact=True))
+                for mark in self.project.types[owner.name]["annotations"]:
+                    if found := self._mapping(self.project.paths[owner.name], mark, JType(key, exact=True)):
+                        return found[1]
         return [""]
 
     def _methods(self, path: str, mark: list) -> list[str]:
@@ -191,9 +228,10 @@ class JavaRoutes:
             if owner.name != key and (own := self.project._same_method(key, target)):
                 target = own[0]
             handler = target if self.project.of(target)["body"] else None
-            for verb in self._methods(path, mark):
+            verbs, urls = self._mapping(path, mark, on)
+            for verb in verbs:
                 for front in fronts:
-                    for url in self._paths(path, mark[1], on):
+                    for url in urls:
                         self.routes.append(JavaRoute(
                             verb, joined(before, front, url), path, mark[2], handler,
                             unknown=[NO_PREFIX] if self.prefixed else [], before=first))
@@ -206,9 +244,9 @@ class JavaRoutes:
         front = project.text(path, given["path"], on) if "path" in given else ""
         fronts = self._class_paths(key)
         for at, number, _, mark, _ in self._mapped(key):
-            self.remote[at, number] = [
-                (verb, joined(self._settled(front, path), one, url)) for verb in self._methods(at, mark)
-                for one in fronts for url in self._paths(at, mark[1], on)]
+            verbs, urls = self._mapping(at, mark, on)
+            self.remote[at, number] = [(verb, joined(self._settled(front, path), one, url))
+                                       for verb in verbs for one in fronts for url in urls]
 
     # --- WebFlux and the like: route().GET("/x", handler::get) ---------------------------
 

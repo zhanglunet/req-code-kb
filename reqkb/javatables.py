@@ -422,7 +422,7 @@ class JavaTables:
                 continue
             text = " ".join(project.texts(path, value, on)).strip()
             native = kind not in ("Query",) or "nativeQuery" in given and project.node(
-                path, given["nativeQuery"])[0] == "k" or not self.entities
+                path, given["nativeQuery"])[2:] == ["true"] or not self.entities
             if kind == "Query" and text.lstrip().startswith("{"):  # of MongoDB
                 continue
             if text.startswith("<script>"):

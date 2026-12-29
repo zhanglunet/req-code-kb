@@ -138,6 +138,36 @@ class Chains(unittest.TestCase):
         self.assertEqual(self.steps("GET /shop/a/list"), {"BaseController.list": True, "AController.load": True})
         self.assertIsNone(self.data["incomplete"])
 
+    def test_annotations_made_of_mappings(self):
+        meta = "import org.springframework.core.annotation.AliasFor;\n" + WEB
+        found = self.chains({
+            "Read": meta + "@RequestMapping(method = RequestMethod.GET, path = \"/custom\")\npublic @interface Read {\n"
+                "  @AliasFor(annotation = RequestMapping.class, attribute = \"path\") String[] value() default {};\n"
+                "  String name() default \"\";\n}\n",
+            "Api": meta + "@RestController @RequestMapping(\"/api\") public @interface Api {}\n",
+            "AController": WEB + "@Api class AController {\n  @Read void a() {}\n  @Read(\"/b\") void b() {}\n"
+                "  @Read(name = \"/c\") void c() {}\n  @Deprecated void d() {}\n}\n"})
+        self.assertEqual([(r["method"], r["url"], r["line"]) for r in self.data["routes"]],
+                         [("GET", "/api/custom", 4), ("GET", "/api/b", 5), ("GET", "/api/custom", 6)])
+        self.assertEqual(len(found), 2)
+
+    def test_literals_that_choose(self):
+        found = self.chains({
+            "Order": JPA + "@Entity @Table(name = \"orders\") public class Order { @Id Long id; }\n",
+            "Orders": DATA + "public interface Orders extends JpaRepository<Order, Long> {\n"
+                "  @Query(value = \"select o from Order o\", nativeQuery = false) List<Order> a();\n"
+                "  @Query(value = \"select * from old\", nativeQuery = true) List<Order> b();\n}\n",
+            "Store": "class Store {\n  JdbcTemplate jdbc;\n"
+                + "".join(f"  void load({t} x) {{ jdbc.update(\"delete from t_{t}\"); }}\n"
+                          for t in ("int", "long", "float", "double")) + "}\n",
+            "AController": WEB + "@RestController class AController {\n  Orders orders; Store store;\n"
+                "  @GetMapping(\"/a\") void a() { orders.a(); }\n  @GetMapping(\"/b\") void b() { orders.b(); }\n"
+                + "".join(f"  @GetMapping(\"/{x}\") void m{n}() {{ store.load({x}); }}\n"
+                          for n, x in enumerate(("1", "1L", "1.0f", "1.0", "0xF"))) + "}\n"})
+        self.assertEqual({url: list(tables) for url, tables in found.items()}, {
+            "GET /a": ["orders"], "GET /b": ["old"], "GET /1": ["t_int"], "GET /1L": ["t_long"],
+            "GET /1.0f": ["t_float"], "GET /1.0": ["t_double"], "GET /0xF": ["t_int"]})
+
     def test_services_and_jpa(self):
         found = self.chains({
             "Order": JPA + "@Entity @Table(name = \"orders\") public class Order {\n  @Id Long id;\n"

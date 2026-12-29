@@ -410,13 +410,14 @@ TypeScript 和 JavaScript：
 | [spring-petclinic](https://github.com/spring-projects/spring-petclinic) | JPA | 17 | 15 | 不到 1 秒 |
 | [spring-boot-realworld-example-app](https://github.com/gothinkster/spring-boot-realworld-example-app) | MyBatis | 19 | 19 | 不到 1 秒 |
 | [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue) | MyBatis | 147 | 125 | 约 2 秒 |
-| [eladmin](https://github.com/elunez/eladmin) | JPA | 144 | 133 | 约 2 秒 |
+| [eladmin](https://github.com/elunez/eladmin) | JPA | 151 | 138 | 约 2 秒 |
 | [mall](https://github.com/macrozheng/mall) | MyBatis | 246 | 229 | 约 3 秒 |
 | [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)，约 1 万个 Java 文件 | MyBatis-Plus | 4,365 | 4,291 | 约 75 秒 |
 
 由写这个功能的 Claude 读源码核对，没有编译和运行这些项目，也没有别人复核：
 
-- 用另写的文字搜索数了接口声明，六个项目都没有漏。ruoyi-vue-pro 比文字搜索多 15 处，看了其中 5 处，是地址里的 `/**` 被文字搜索当成了注释。
+- 用另写的文字搜索数了接口声明，对上了。第一次数的时候，搜索和 reqkb 都漏了 eladmin 的 7 个接口，它们写在项目自己的注解（`@AnonymousGetMapping` 等）上，
+  后来由代码审查指出，已补上。所以两边都数到不等于没有漏。ruoyi-vue-pro 比文字搜索多 15 处，看了其中 5 处，是地址里的 `/**` 被文字搜索当成了注释。
 - 核对了 36 个接口的表和读写：spring-petclinic 全部 17 个，另外五个项目里 19 个。没有多出来的，也没有漏的。
   核对时发现的问题已经改了规则，所以这个数字不能当作没见过的项目的准确率。
 - 没查到表的接口，没有逐个核对。看过名字的多是登录信息、文件上传、缓存和验证码。
