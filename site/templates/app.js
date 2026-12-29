@@ -122,7 +122,7 @@
   });
 
   /* 5. Copy button on code blocks */
-  document.querySelectorAll('.doc-main pre:not(.mermaid), .use-panel pre').forEach(function (pre) {
+  document.querySelectorAll('.doc-main pre:not(.mermaid), .use-panel pre, .pane pre, .install-line').forEach(function (pre) {
     var code = pre.querySelector('code');
     if (!code || !navigator.clipboard) return;
     var btn = document.createElement('button');
@@ -138,7 +138,31 @@
     pre.appendChild(btn);
   });
 
-  /* 6. Back-to-top button */
+  /* 6. Tabs. Without JavaScript every pane shows, one below the other. */
+  document.querySelectorAll('.tabs').forEach(function (box) {
+    var tabs = Array.prototype.slice.call(box.querySelectorAll('[role="tab"]'));
+    function select(tab, focus) {
+      tabs.forEach(function (other) {
+        var on = other === tab;
+        other.setAttribute('aria-selected', on ? 'true' : 'false');
+        other.tabIndex = on ? 0 : -1;
+        document.getElementById(other.getAttribute('aria-controls')).hidden = !on;
+      });
+      if (focus) tab.focus();
+    }
+    tabs.forEach(function (tab, i) {
+      tab.addEventListener('click', function () { select(tab); });
+      tab.addEventListener('keydown', function (event) {
+        var step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+        if (step) select(tabs[(i + step + tabs.length) % tabs.length], true);
+      });
+    });
+    box.querySelector('[role="tablist"]').hidden = false;
+    box.classList.add('is-on');
+    select(tabs[0]);
+  });
+
+  /* 7. Back-to-top button */
   var topBtn = document.getElementById('back-to-top');
   if (topBtn) {
     window.addEventListener('scroll', function () {

@@ -24,10 +24,10 @@ groups. No whole-repo dumping.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/figure-inside-dark.png">
-  <img src="docs/images/figure-inside-light.png" alt="从 Git 提交、Python 代码和 reqkb.json 算出图谱，再用 reqkb impact 和 reqkb trace 查看">
+  <img src="docs/images/figure-inside-light.png" alt="从 Git 提交、源代码和 reqkb.json 算出图谱，再用 reqkb impact 和 reqkb trace 查看">
 </picture>
 
-“谁在用谁”目前只支持 Python，按名字动态调用的看不出来，见[判断规则](docs/trace.md)。
+“谁在用谁”支持 Python、TypeScript 和 JavaScript，按名字动态调用的看不出来，见[判断规则](docs/trace.md)。
 
 ## 让 AI 帮你接入
 
@@ -154,7 +154,7 @@ reqkb mcp --store <存放发布包的目录>
 
 用 14 个开源项目自动打分，标准答案来自这些项目自己的测试和编译器。怎么跑、目前多少分，见[自我评测](docs/self-eval.md)。
 
-网站上也能看这些文档：<https://req-code-kb.pages.dev/docs/>
+网站上也能看这些文档：<https://req-code-kb.pages.dev/docs/>，还有可以直接查的[在线演示](https://req-code-kb.pages.dev/demo/)。
 
 ## 它怎么做
 

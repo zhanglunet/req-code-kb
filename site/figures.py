@@ -86,7 +86,7 @@ def _usage() -> str:
 def _inside() -> str:
     body = ('<div class="fig-row fig-inside">'
             + _column("读什么", [_box("Git 提交", "标题和分支名里的需求编号"),
-                              _box("Python 代码", "导入、调用、继承"),
+                              _box("源代码", "导入、调用、继承"),
                               _box("reqkb.json", "需求的目的，人或 AI 写", code=True)])
             + _lines(3, 3)
             + _column("怎么算", [_box("提交对到需求", "得出每条需求改了哪些代码", kind="is-step"),
@@ -100,7 +100,7 @@ def _inside() -> str:
             + "</div>")
     return _figure("03 · 里面怎么工作", "从提交记录和代码里算出图谱",
                    "需求改了哪些代码，看的是真实提交，不是预测。整个过程不调用大模型。", body,
-                   '“谁在用谁”目前只支持 Python，按名字动态调用的看不出来。'
+                   '“谁在用谁”支持 Python、TypeScript 和 JavaScript，按名字动态调用的看不出来。'
                    '<a href="docs/trace.html">看判断规则</a>')
 
 
