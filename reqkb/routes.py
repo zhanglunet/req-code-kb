@@ -55,7 +55,9 @@ class Route:
     kind: str = "http"  # or one of those in entries.py
     trigger: str = ""  # when it runs, or its queue
     before: list[tuple[Key, int, str]] = field(default_factory=list)  # groups of a command
-    first: Key | None = None  # what a framework runs before the handler
+    first: list[Key] = field(default_factory=list)  # what a framework runs before the handler
+    home: Key | None = None  # the class it is a view of
+    through: list[tuple[Key, int, str]] = field(default_factory=list)  # middleware
     # Those of ``around`` that run only if a method of a framework does.
     hooks: list[tuple[str, tuple[Key, int, str]]] = field(default_factory=list)
     perhaps: list[tuple[Key, int, str]] = field(default_factory=list)  # it is not certain to run them
@@ -326,6 +328,8 @@ class _Finder:
         if not (found := self._as_view(node, path)):
             return None
         classes = [v.key for v in self.project.eval(found[0].func.value, found[1]) if self.project.is_class(v)]
+        # class DetailView(DetailView): the one of the project comes last
+        classes = [key for key in classes if key[0] not in self.project.outside] or classes
         return classes[0] if len(classes) == 1 else None
 
     def _actions(self, call: ast.Call) -> dict[str, str]:
@@ -456,23 +460,79 @@ class _Finder:
             if made := self._view_class(view, path):
                 call, where = self._as_view(view, path)
                 for method, key in self._class_methods(made, None, self._actions(call), (call, where)):
-                    self._django(method, whole, key, path, item, *self._checked(made, call, where))
+                    first, hooks = self._checked(made, call, where)
+                    self._django(method, whole, key, path, item, [*self._wrapping(view, path), *first], hooks, made)
                 continue
-            keys = [k for k in self.functions(view, path)]
+            first = self._wrapping(view, path)
+            for value in self.project.eval(view, path):  # LatestPosts(), a feed
+                if value.kind == "instance" and value.path in self.project.files \
+                        and (answers := self.project.method(value.key, "__call__")):
+                    self._django(ANY, whole, self._bound(value.key, answers), path, item, first, (), value.key)
+                    break
+            else:
+                value = None
+            if value:
+                continue
+            keys = self._own_functions(view, path)
             while isinstance(view, ast.Call) and not keys and view.args:
                 view = view.args[0]
-                keys = self.functions(view, path)
+                keys = self._own_functions(view, path)
             if len(keys) == 1:
+                checks, hooks = self._checked_function(keys[0])
                 for method in self._allowed(keys[0]):
-                    self._django(method, whole, keys[0], path, item)
+                    self._django(method, whole, keys[0], path, item, [*first, *checks], hooks)
             else:
                 self._django(ANY, whole, None, path, item)
 
     def _django(self, method: str, url: str, key: Key | None, path: str, node: ast.AST,
-                first: Key | None = None,
-                hooks: Iterable[tuple[str, tuple[Key, int, str]]] = ()) -> None:
+                first: Iterable[Key] = (),
+                hooks: Iterable[tuple[str, tuple[Key, int, str]]] = (), home: Key | None = None) -> None:
         self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, node.lineno,
-                                 first=first, hooks=list(hooks)))
+                                 first=list(first), hooks=list(hooks), home=home, through=[*self._middleware]))
+
+    @cached_property
+    def _middleware(self) -> list[tuple[Key, int, str]]:
+        """The functions of the project's own middleware."""
+        project, found = self.project, []
+        for name, (path, line) in project.settings.middleware.items() if project.settings else ():
+            for value in project.lookup(name, path):
+                if project.is_class(value) and value.path not in project.outside:
+                    keys = [self._bound(value.key, key) for method in (
+                        "process_request", "process_view", "__call__", "process_template_response", "process_response")
+                        if (key := project.method(value.key, method))]
+                elif project.is_function(value):  # gives the function that answers
+                    keys = [value.key, *(v.key for v in project.returns(value.key) if project.is_function(v))]
+                else:
+                    continue
+                found += [(key, line, path) for key in keys]
+        return found
+
+    def _own_functions(self, node: ast.expr, path: str) -> list[Key]:
+        return [key for key in self.functions(node, path) if key[0] not in self.project.outside]
+
+    def _wrapping(self, node: ast.expr | None, path: str) -> list[Key]:
+        """What Django runs for ``login_required(view)`` in a list of
+        addresses, or for ``@method_decorator(login_required, "dispatch")``."""
+        found = []
+        while isinstance(node, ast.Call):
+            found += [key for key in (*self.functions(node, path), *self.functions(node.func, path))
+                      if key[0] in self.project.outside
+                      and isinstance(self.project.node(key), (ast.FunctionDef, ast.AsyncFunctionDef))]
+            found += self.project.asked(node.func, path)
+            node = node.args[0] if node.args else None
+        return found
+
+    def _checked_function(self, key: Key) -> tuple[list[Key], list[tuple[str, tuple[Key, int, str]]]]:
+        """The same as ``_checked`` for a function with ``@api_view``."""
+        given = {}
+        for decorator in self.project.node(key).decorator_list:
+            if isinstance(decorator, ast.Call):
+                given[tail(decorator.func)] = decorator
+        views = [v.key for v in self.project.lookup("rest_framework.views.APIView", key[0]) if self.project.is_class(v)]
+        if "api_view" not in given or not views:
+            return [], []
+        return self._checked(views[0], None, key[0], {
+            name: call.args[0] for name, call in given.items() if name.endswith("_classes") and call.args}, key)
 
     def _allowed(self, key: Key) -> list[str]:
         """The methods the decorators of a view let through."""
@@ -571,7 +631,7 @@ class _Finder:
             shown = True
             if verbs is None or verb in verbs or DYNAMIC in verbs:
                 self._django(verb, url, self._bound(key, method, settings, method[0]), path, call,
-                             *self._checked(key, settings, method[0]))
+                             *self._checked(key, settings, method[0]), key)
 
         for action, (verb, single) in _VIEWSET.items():
             if method := self.project.method(key, action):
@@ -614,28 +674,39 @@ class _Finder:
         """A method as it runs for a class that may only inherit it, with
         what ``as_view()`` or ``@action`` puts in place of names of the class."""
         made = ()
-        if settings and self._of_rest(key) and any(k.arg not in _ABOUT_ACTIONS for k in settings.keywords):
+        if settings and self._of_framework(key) and any(k.arg not in _ABOUT_ACTIONS for k in settings.keywords):
             made = where, self.project.files[where].call_index[settings], ()
         return self.project.bind(Value("instance", *key[:2], made=made), method)
 
-    def _of_rest(self, key: Key) -> bool:
-        """Whether a class is a view of Django REST framework."""
+    def _of_framework(self, key: Key) -> bool:
+        """Whether a class is a view of Django or its REST framework."""
         outside = self.project.outside
         return bool(outside) and any(owner[0] in outside for owner in self.project.bases(key)[0])
 
     def _checked(self, key: Key, settings: ast.Call | None = None, where: str = "",
-                 ) -> tuple[Key | None, list[tuple[str, tuple[Key, int, str]]]]:
-        """What Django REST framework runs before the method; then the
-        permissions and filters of the view, each with the method of the
-        framework that asks it."""
+                 named: dict[str, ast.expr] | None = None, home: Key | None = None,
+                 ) -> tuple[list[Key], list[tuple[str, tuple[Key, int, str]]]]:
+        """What the framework runs before the method; then what decides
+        who a request is from and what it may do, and the filters of the
+        view, each with the method of the framework that asks it."""
         project, hooks = self.project, []
-        if not self._of_rest(key) or not (first := project.method(key, "initial")):
-            return None, hooks
+        if not self._of_framework(key) or not (first := project.method(key, "dispatch")):
+            return [], hooks
         owners = project.bases(key)[0]
-        for name, asked in (("permission_classes", {"has_permission": "check_permissions",
+        before = []
+        for owner in owners if home is None else ():
+            for decorator in project.node(owner).decorator_list:
+                if isinstance(decorator, ast.Call) and tail(decorator.func) == "method_decorator" and decorator.args:
+                    part = decorator.args[0]
+                    for one in part.elts if isinstance(part, (ast.List, ast.Tuple)) else [part]:
+                        before += [v for f in self.functions(one, owner[0]) if f[0] in project.outside
+                                   for v in [f, *(r.key for r in project.returns(f) if project.is_function(r))]]
+        for name, asked in (("authentication_classes", {"authenticate": "perform_authentication"}),
+                            ("permission_classes", {"has_permission": "check_permissions",
                                                     "has_object_permission": "check_object_permissions"}),
+                            ("throttle_classes", {"allow_request": "check_throttles"}),
                             ("filter_backends", {"filter_queryset": "filter_queryset"})):
-            place, given = "", self.keyword(settings, name) if settings else None
+            place, given = "", self.keyword(settings, name) if settings else (named or {}).get(name)
             if given is not None:
                 place = where
             for owner in owners if given is None else ():
@@ -652,10 +723,13 @@ class _Finder:
                     if not project.is_class(value):
                         continue
                     for method, trigger in asked.items():
-                        if (at := project.method(value.key, method)) and at[0] not in project.outside:
-                            item = self._bound(value.key, at), part.lineno, place
+                        if at := project.method(value.key, method):
+                            # What the settings name is shown at the class.
+                            shown = home or key
+                            item = self._bound(value.key, at), *((part.lineno, place) if place not in project.outside
+                                                                 else (project.node(shown).lineno, shown[0]))
                             hooks.append((trigger, item))
-        return self._bound(key, first, settings, where), list(dict.fromkeys(hooks))
+        return [*before, self._bound(key, first, settings, where)], list(dict.fromkeys(hooks))
 
 
 def _plain_path(pattern: str) -> str:

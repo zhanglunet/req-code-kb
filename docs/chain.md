@@ -203,6 +203,11 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 - **Django REST framework**：路由器注册的 `ViewSet`、通用视图和 `@action` 都列成接口。增删改查没有自己写函数时，按框架的做法接着查：
   `queryset` 或 `get_queryset` 读哪张表，序列化器写哪张表，`perform_create`、`validate_xxx`、权限类等由框架调用的方法也算，标为“由框架调用”。
   嵌套的序列化器不一定有数据，它的表算“提到”。自动加的 `.json` 后缀写法不单独列。
+- **Django 自己做的事**：框架替项目做的事，写在项目里看不见，也接着查，标为“由框架调用”：
+  - `ListView`、`CreateView` 等通用视图读写的表；表单的 `clean_xxx`、可选的行和 `save()`；`Feed` 订阅源。
+  - 用到登录用户时读的用户表，包括 `request.user`、`login_required`、`LoginRequiredMixin`；`has_perm` 读的权限表；`authenticate`、`login`。会话表不列。
+  - `settings.py` 里写的中间件、模板变量函数（`context_processors`）、登录方式、用户模型，以及 Django REST framework 的默认登录、权限、限流和过滤。几份设置文件合在一起看，不区分开发和生产。
+  - 删除时跟着删除或修改的其他表（`on_delete`）、多对多的中间表，保存和删除时触发的信号函数，`simple_history` 的历史表。跟着删的表只在真有相关数据时才会写。
 - **函数**：按导入、类型标注、赋值和返回值找到被调用的函数。FastAPI 的 `Depends` 和装饰器也算。
 - **SQL**：只看传给 `execute`、`text`、`raw` 等调用的文字，从中找出表名。
 - **ORM**：认 SQLAlchemy、Flask-SQLAlchemy、SQLModel 和 Django ORM 的模型，包括多对多的中间表。
@@ -214,19 +219,18 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 
 Python：
 
-- 中间件、信号、`before_request` 等每个请求前后都会执行的代码，没有算进接口。
+- Flask 和 FastAPI 的中间件、`before_request` 等每个请求前后都会执行的代码，没有算进接口。Django 的算。
+- Django 中间件只在某些路径上做的事，会算到每个接口上：看不出它按路径区分。
 - 用 `argparse` 或 `if __name__ == "__main__"` 写的脚本，存在数据库里的定时配置，crontab 和部署平台上的定时配置，
   自己写的调度器，rq-scheduler、Huey、arq，以及在循环里取消息的消费者，例如 `for message in consumer`。
 - 任务先放进字典或变量再投递，或者交给自己写的投递函数。后一种会连到任务，但标成“只是引用”。
-- Django 里用 `related_name` 从另一头取关联的行，例如 `project.locales.all()`。
 - 第三方包自己读写的表，例如发站内通知的包。
 - 运行时才决定模型的查询，例如 `apps.get_model(名字)`。
-- 模板里触发的查询，数据库的触发器、视图和外键级联删除。
+- 模板里触发的查询，例如模板里的 `perms.shop.add_item` 会读权限表；数据库自己的触发器、视图和级联删除。
 - `getattr`、字符串拼出来的函数名，以及没有类型标注的参数。项目里有同名方法时会标为“查不到去向”。
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。
-- 表单里由框架调用的校验方法，例如 Django 的 `clean_xxx`，以及 Django 自带的 `ListView`、`CreateView` 等通用视图读写的表。
-- 没有写子类、直接在路由里用的 Django REST framework 视图，例如 `ListAPIView.as_view(queryset=...)`：接口会列出，不查它的表。
-- Django REST framework 的登录验证、`filterset_class` 和写在 `settings.py` 里的默认权限。
+- 没有写子类、直接在路由里用的视图，例如 `ListAPIView.as_view(queryset=...)` 和 `LoginView.as_view()`：接口会列出，不查框架替它读写的表。
+- `filterset_class` 查的表，以及 Django 自带的管理后台。
 - 用自己写的函数统一注册的路由。命令行和网页会列出这些声明的位置。
 
 TypeScript 和 JavaScript：

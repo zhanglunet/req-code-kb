@@ -16,6 +16,7 @@ import re
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import NamedTuple
 
 from .atoms import Snapshot, SnapshotError
@@ -26,7 +27,7 @@ from .interfaces import DYNAMIC
 from .requests import ENDPOINT, connect
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
-from .values import FRAMEWORK_MODELS, FUNCTIONS, Key, Project, Value, tail
+from .values import FRAMEWORK_MODELS, FUNCTIONS, USER_RELATIONS, Key, Project, Relation, Value, tail
 from .treesitter import SCRIPTS
 from .words import is_test_path
 
@@ -55,8 +56,12 @@ _ORM = {"sqlalchemy", "sqlmodel", "flask_sqlalchemy"}
 _STATEMENTS = {"select": READ, "exists": READ, "insert": WRITE, "update": WRITE, "delete": WRITE}
 _WRITING = {"create", "acreate", "bulk_create", "abulk_create", "get_or_create", "aget_or_create",
             "update_or_create", "aupdate_or_create", "bulk_update", "abulk_update", "update",
-            "aupdate", "delete", "adelete", "insert"}
+            "aupdate", "delete", "adelete", "insert", "create_user", "create_superuser"}
 _JOINING = {"add", "aadd", "remove", "aremove", "set", "aset", "clear", "aclear"}
+# Methods of a user that read what the user may do, unless it may do all.
+_PERMITTING = {"has_perm", "has_perms", "has_module_perms", "get_all_permissions", "get_group_permissions",
+               "get_user_permissions"}
+_SIGNALS = {"pre_save", "post_save", "pre_delete", "post_delete"}
 _SAVING = {"save", "asave", "delete", "adelete"}
 # How SQLAlchemy loads the other side of a relation: in the same query, or in
 # one of its own that is only sent when there are rows to load it for.
@@ -142,6 +147,12 @@ def _body(project: Project, key: Key) -> tuple[tuple[str, str, int, int], ...]:
     return tuple(found)
 
 
+def _app(path: str) -> str:
+    """The app of Django that a file with models belongs to."""
+    parts = path.removesuffix(".py").split("/")
+    return parts[parts.index("models") - 1] if "models" in parts[1:] else parts[-2:][0]
+
+
 def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
     path, node = key[0], project.node(key)
     own = project.class_of(key)
@@ -162,9 +173,7 @@ def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
         if given := settings.get("db_table"):
             texts = project.texts(given[0][0], path)
             return (texts[0].replace(HOLE, DYNAMIC) if texts else DYNAMIC), False
-        parts = path.removesuffix(".py").split("/")
-        app = parts[parts.index("models") - 1] if "models" in parts[1:] else parts[-2:][0]
-        return f"{app}_{node.name.lower()}", True
+        return f"{_app(path)}_{node.name.lower()}", True
     if any(base.startswith("flask_sqlalchemy.") and base.endswith(".Model") for base in outside):
         if any(k.arg == "abstract" for k in node.keywords) or "__abstract__" in own.attributes:
             return None
@@ -194,6 +203,7 @@ class _Reader:
                 if isinstance(node, ast.ClassDef):
                     self.classes[node.name].append((path, index))
         self.uses = 0  # of tables, however often the same
+        self.users = {value.key for value in project.user}
 
     def model(self, value: Value) -> Key | None:
         """The model a value is, holds, or is a query of."""
@@ -296,9 +306,15 @@ class _Reader:
         self.seen[table, how].lines.add(line)
 
     def fields(self, key: Key, step: Step) -> None:
-        """What a serializer of Django REST framework does for its fields."""
+        """What a serializer of Django REST framework, or a form of
+        Django, does for its fields."""
         project, name = self.project, self.project.qualname(key).rpartition(".")[2]
-        if name not in ("to_representation", "to_internal_value") or len(key) < 3:
+        if name in ("_clean_fields", "_options") and len(key) > 2:
+            self._cleaned(key, name, step)
+        if len(key) < 3:
+            return
+        self._related(key, name, step)
+        if name not in ("to_representation", "to_internal_value"):
             return
         owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
         value = Value("instance", *key[2][:2], made=key[2][2])
@@ -336,6 +352,82 @@ class _Reader:
                 lead(named.value if isinstance(named, ast.Constant) else f"get_{field_}")
                 continue
             nested(call, path)
+
+    def _related(self, key: Key, name: str, step: Step) -> None:
+        """The relations of a model among the fields of its form or
+        serializer: rows to choose from, and tables that only join."""
+        form = key[0].startswith("django/")
+        asks, writes, tells = (("_clean_fields", "_options", "_check_made"), ("_save_m2m", "_save_made"), ()) if form else (
+            ("to_internal_value",), ("create", "update"), ("to_representation",))
+        if name not in (*asks, *writes, *tells):
+            return
+        project = self.project
+        owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
+        own = self._declared(owners)
+        # A view may have a model and fields but no form.
+        view = "ModelFormMixin." in project.qualname(key)
+        meta = own if view else self._meta(owners)
+        given = meta.get("model") or view and meta.get("queryset")
+        if not given or view and ("fields" not in meta or "form_class" in meta or any(
+                "get_form_class" in project.class_of(owner).methods for owner in owners)):
+            return
+        models = {v.key for v in project.eval(*given) if project.is_class(v) or v.kind == "rows"}
+        for model in sorted(models) if name == "_check_made" else ():
+            if clean := project.method(model, "clean"):
+                self._lead(step, project.bind(Value("instance", *model), clean), 0, CALL)
+        for model in sorted(models & self.models.keys()) if name == "_save_made" else ():
+            if not project.method(model, "save"):
+                self._use(step, 0, WRITE, self.models[model].name)
+            self._written(step, 0, Value("instance", *model), model, "create")
+        for one in project.relations:
+            if one.model not in models or one.to not in self.models or self._left_out(meta, one.field) \
+                    or not view and one.field in own and (name not in writes or not isinstance(
+                        call := own[one.field][0], ast.Call) or _says(call, "read_only")):
+                continue
+            if not form and name not in tells and one.field not in own and (
+                    self._only_read(meta, one.field) or any(k.arg == "through" for k in one.call.keywords)):
+                continue  # rows of a model of its own are not written along
+            many = one.kind == "ManyToManyField"
+            if name in asks or name in tells and many:
+                self._use(step, 0, READ, self.models[one.to].name)
+            if many and name not in asks:
+                for table in self._between(one):
+                    self._use(step, 0, WRITE if name in writes else READ, table)
+
+    def _between(self, one: Relation) -> set[str]:
+        """The table that joins the two ends of a ManyToManyField."""
+        through = next((k.value for k in one.call.keywords if k.arg == "through"), None)
+        if through is not None:
+            return {self.models[key].name for key in self.project.model_named(through, one.path, one.model)
+                    if key in self.models}
+        return {self._joined_by(one.call, one.path, one.model, one.field)} if one.model in self.models else set()
+
+    def _joined_by(self, call: ast.Call, path: str, model: Key, field_: str) -> str:
+        """The table Django makes for a ManyToManyField."""
+        named = next((k.value for k in call.keywords if k.arg == "db_table"), None)
+        if named is None or isinstance(named, ast.Constant) and named.value is None:
+            return f"{self.models[model].name}_{field_}"
+        texts = self.project.texts(named, path)
+        return texts[0].replace(HOLE, DYNAMIC) if texts else DYNAMIC
+
+    def _cleaned(self, key: Key, name: str, step: Step) -> None:
+        """``clean_<field>``, and the rows a field may choose from."""
+        project = self.project
+        owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
+        value = Value("instance", *key[2][:2], made=key[2][2])
+        fields, meta = self._declared(owners), self._meta(owners)
+        for method in dict.fromkeys(m for owner in owners for m in project.class_of(owner).methods):
+            cleaned = method.removeprefix("clean_")
+            if method.startswith("clean_") and name == "_clean_fields" and (
+                    cleaned in fields or not self._left_out(meta, cleaned)):
+                for found in project.attribute(value, method):
+                    if project.is_function(found) and found.path not in project.outside:
+                        self._lead(step, found.runs, 0, CALL)
+        for call, path in fields.values():
+            if isinstance(call, ast.Call) and tail(call.func) in ("ModelChoiceField", "ModelMultipleChoiceField"):
+                for part in [*call.args[:1], *(k.value for k in call.keywords if k.arg == "queryset")]:
+                    for table in self.tables(part, path):
+                        self._use(step, 0, READ, table)
 
     def _declared(self, owners: list[Key]) -> dict[str, tuple[ast.expr, str]]:
         """The names a serializer has, the nearest class first, and the
@@ -377,21 +469,25 @@ class _Reader:
             return None if only else CALL
         if "model" not in meta:
             return None  # only the fields written out
-        if "read_only_fields" in meta and name in self._names(*meta["read_only_fields"])[0]:
+        if self._only_read(meta, name):
             return None
-        if "extra_kwargs" in meta:
-            extra, _ = project.alias(*meta["extra_kwargs"])
-            for key, options in zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ():
-                if isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict) \
-                        and any(isinstance(k, ast.Constant) and k.value == "read_only"
-                                and isinstance(v, ast.Constant) and v.value is True
-                                for k, v in zip(options.keys, options.values)):
-                    return None
         if "fields" in meta and name in self._names(*meta["fields"])[0] or any(name in project.class_of(base).attributes
                                 for model in project.eval(*meta["model"]) if project.is_class(model)
                                 for base in project.bases(model.key)[0]):
             return CALL
         return REFERENCE
+
+    def _only_read(self, meta: dict[str, tuple[ast.expr, str]], name: str) -> bool:
+        """Whether the Meta of a serializer says so of a field that is
+        not written out."""
+        if "read_only_fields" in meta and name in self._names(*meta["read_only_fields"])[0]:
+            return True
+        extra = self.project.alias(*meta["extra_kwargs"])[0] if "extra_kwargs" in meta else None
+        return any(isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict)
+                   and any(isinstance(k, ast.Constant) and k.value == "read_only"
+                           and isinstance(v, ast.Constant) and v.value is True
+                           for k, v in zip(options.keys, options.values))
+                   for key, options in (zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ()))
 
     def _names(self, node: ast.expr, path: str) -> tuple[set[str], bool]:
         """The names in a list, and whether those are all of them."""
@@ -426,12 +522,115 @@ class _Reader:
                 for key in self._runs(value):
                     self._lead(step, key, arg.lineno, DEPENDS)
 
+    @cached_property
+    def _signals(self) -> dict[tuple[str, Key | None], list[Key]]:
+        """Functions Django calls when a row of a model is saved or
+        deleted, by the signal and the model; None for every model."""
+        found = defaultdict(list)
+        project = self.project
+
+        def add(signals: ast.expr, call: ast.Call, path: str, functions: list[Key]) -> None:
+            sender = next((k.value for k in call.keywords if k.arg == "sender"), None)
+            senders = [None] if sender is None else project.model_named(sender, path, ("", -1))
+            for part in signals.elts if isinstance(signals, (ast.List, ast.Tuple)) else [signals]:
+                for key in senders:
+                    found[tail(part), key] += functions
+
+        for path, file in project.files.items() if project.settings else ():
+            if is_test_path(path) or path in project.outside:
+                continue
+            for index, (_, node, _) in enumerate(file.definitions):
+                for call in node.decorator_list:
+                    if isinstance(call, ast.Call) and tail(call.func) == "receiver" and call.args:
+                        add(call.args[0], call, path, [(path, index)])
+            for call in file.calls:
+                if isinstance(call.func, ast.Attribute) and call.func.attr == "connect" \
+                        and tail(call.func.value) in _SIGNALS:
+                    told = call.args[0] if call.args else next(
+                        (k.value for k in call.keywords if k.arg == "receiver"), None)
+                    add(call.func.value, call, path,
+                        [v.key for v in project.eval(told, path) if project.is_function(v)])
+        return found
+
+    def _told(self, step: Step, line: int, model: Key, signals: Iterable[str], way: str = FRAMEWORK) -> None:
+        for signal in signals:
+            for key in (*self._signals.get((signal, model), ()), *self._signals.get((signal, None), ())):
+                self._lead(step, key, line, way)
+
+    def _written(self, step: Step, line: int, value: Value, model: Key, name: str) -> None:
+        """What Django does along with writing rows of a model."""
+        name = name.removeprefix("a")
+        makes = name in ("create", "get_or_create", "update_or_create", "create_user", "create_superuser")
+        if makes:
+            if model[0] in self.project.files and (own := self.project.method(model, "save")):
+                self._lead(step, self.project.bind(Value("instance", *value.key), own), line, FRAMEWORK)
+                return  # which goes on to the one of Django, or does not
+        if makes or name in ("save", "delete"):
+            self._recorded(step, line, model)
+        if makes or name == "save":
+            self._told(step, line, model, ("pre_save", "post_save"))
+        elif name == "delete":
+            self._told(step, line, model, ("pre_delete", "post_delete"))
+            self._deleted(step, line, model)
+
+    def _recorded(self, step: Step, line: int, model: Key) -> None:
+        """The table where ``HistoricalRecords()`` of simple_history keeps
+        every version of a row."""
+        for owner in self.project.bases(model)[0]:
+            for given, _ in (pair for pairs in self.project.class_of(owner).attributes.values() for pair in pairs):
+                if isinstance(given, ast.Call) and tail(given.func) == "HistoricalRecords":
+                    named = next((k.value for k in given.keywords if k.arg == "table_name"), None)
+                    texts = self.project.texts(named, owner[0]) if named is not None else [
+                        f"{_app(model[0])}_historical{self.models[model].model.rpartition('.')[2].lower()}"]
+                    for text in texts or [DYNAMIC]:
+                        self._use(step, line, WRITE, text.replace(HOLE, DYNAMIC))
+                    return  # the nearest one
+
+    def _deleted(self, step: Step, line: int, model: Key) -> None:
+        """Rows of other models that go, or change, with those deleted."""
+        waiting, seen = [model], {model}
+        while waiting:
+            gone = waiting.pop()
+            name = self.models[gone].name
+            if gone in self.users:
+                for field_ in USER_RELATIONS:
+                    self._use(step, line, WRITE, f"{name}_{field_}")
+            for one in self.project.relations:
+                if one.model not in self.models:
+                    continue
+                table = self.models[one.model].name
+                if one.kind == "ManyToManyField":
+                    if gone in (one.model, one.to) and not any(k.arg == "through" for k in one.call.keywords):
+                        self._use(step, line, WRITE, self._joined_by(one.call, one.path, one.model, one.field))
+                    continue  # else rows of a model of its own
+                if one.to != gone:
+                    continue
+                rule = next((k.value for k in one.call.keywords if k.arg == "on_delete"),
+                            one.call.args[1] if len(one.call.args) > 1 else ast.Name("CASCADE"))
+                rule = tail(rule.func if isinstance(rule, ast.Call) else rule)
+                if rule in ("PROTECT", "RESTRICT"):
+                    self._use(step, line, READ, table)
+                elif rule != "DO_NOTHING":
+                    self._use(step, line, WRITE, table)
+                    if rule == "CASCADE" and one.model not in seen:
+                        seen.add(one.model)
+                        waiting.append(one.model)
+                        self._told(step, line, one.model, ("pre_delete", "post_delete"), REFERENCE)
+                        self._recorded(step, line, one.model)
+
     def _decorator(self, node: ast.expr, path: str, step: Step) -> None:
+        if isinstance(node, ast.Call) and tail(node.func) == "method_decorator" and node.args \
+                and not any(k.arg == "name" for k in node.keywords):
+            for part in node.args[0].elts if isinstance(node.args[0], (ast.List, ast.Tuple)) else node.args[:1]:
+                self._decorator(part, path, step)
+            return
         for part in ast.walk(node):
             if isinstance(part, ast.Call) and tail(part.func) in ("Depends", "Security") and part.args:
                 for value in self.project.eval(part.args[0], path):
                     for key in self._runs(value):
                         self._lead(step, key, part.lineno, DEPENDS)
+        for key in self.project.asked(node, path):
+            self._lead(step, key, node.lineno, DECORATOR)
         called = node.func if isinstance(node, ast.Call) else node
         for value in self.project.eval(called, path):
             keys = self._runs(value)
@@ -571,6 +770,8 @@ class _Reader:
         if any(tail(c.func) in _LOADING for c in _chain(base)):
             return  # .options(...), .load_only(...)
         bases = self.project.eval(base, path)
+        if name in _PERMITTING and self.users & {v.key for v in bases if v.kind == "instance"}:
+            self._permitted(step, line, "has_perm" if name == "has_perms" else name)
         for value in bases:
             model = self.model(value)
             if value.kind == "rows" and model and not any(
@@ -582,6 +783,8 @@ class _Reader:
                 elif node in self.written or any(tail(c.func) in _WRITING for c in chain):
                     continue
                 self._use(step, line, WRITE if name in _WRITING else READ, self.models[model].name)
+                if name in _WRITING and self._is_django(model):
+                    self._written(step, line, value, model, name)
                 for part in given:  # .join(Other)
                     if name in ("join", "outerjoin", "select_from", "add_entity"):
                         for table in self.tables(part, path):
@@ -591,6 +794,7 @@ class _Reader:
                 key = self.model(value._replace(kind="instance"))
                 if key and self._is_django(key):
                     self._use(step, line, WRITE, self.models[key].name)
+                    self._written(step, line, value, key, name)
             elif table := self.made_table(value):
                 if name in _STATEMENTS:
                     self._use(step, line, _STATEMENTS[name], table)
@@ -602,6 +806,27 @@ class _Reader:
                 for table in self.tables(part, path):
                     self._use(step, line, how, table)
 
+    def _permitted(self, step: Step, line: int, name: str) -> None:
+        """What is asked whether a user may do something: the backends
+        in the settings, and the tables of the one Django has."""
+        project = self.project
+        usual = not (project.settings and project.settings.backends)
+        for backend in project.settings.backends if project.settings else ():
+            classes = [v.key for v in project.lookup(backend, "") if project.is_class(v)]
+            usual |= not classes
+            for key in classes:
+                usual |= any(base.startswith("django.contrib.auth.backends.")
+                             and not base.endswith(".BaseBackend") for base in project.bases(key)[1])
+                if method := project.method(key, name):
+                    self._lead(step, project.bind(Value("instance", *key), method), line, FRAMEWORK)
+        for table in self._permissions() if usual else ():
+            self._use(step, line, READ, table)
+
+    def _permissions(self) -> list[str]:
+        """The tables Django keeps what a user may do in."""
+        return ["auth_permission", "auth_group", "auth_group_permissions", *(
+            f"{self.models[key].name}_{name}" for key in self.users if key in self.models for name in USER_RELATIONS)]
+
     def _joining(self, node: ast.expr, path: str) -> set[str]:
         """Tables that only join two others, behind ``user.followers``
         or a ManyToManyField."""
@@ -609,8 +834,14 @@ class _Reader:
         if not isinstance(node, ast.Attribute):
             return found
         for value in self.project.eval(node.value, path):
-            if value.kind != "instance" or not (model := self.model(value)) \
-                    or value.path not in self.project.files:
+            if value.kind != "instance" or not (model := self.model(value)):
+                continue
+            if node.attr in USER_RELATIONS and value.key in self.users:
+                found.add(f"{self.models[model].name}_{node.attr}")
+            for key in self.project.bases(value.key)[0] or [value.key]:
+                if one := self.project.joined.get((key, node.attr)):
+                    found |= self._between(one)
+            if value.path not in self.project.files:
                 continue
             if node.attr.endswith("_set"):
                 found |= self._joined_from(value.key, node.attr[:-4])
@@ -629,7 +860,7 @@ class _Reader:
                             found |= {table for v in self.project.member(owner[0], named.id)
                                       if (table := self.made_table(v))}
                     elif kind == "ManyToManyField":
-                        found.add(f"{self.models[model].name}_{node.attr}")
+                        found.add(self._joined_by(given, owner[0], model, node.attr))
         return found
 
     def _joined_from(self, key: Key, name: str) -> set[str]:
@@ -638,10 +869,9 @@ class _Reader:
         for other, table in self.models.items():
             if other[0] in self.project.files and table.model.lower() == name:
                 for field, given in self.project.class_of(other).attributes.items():
-                    if any(isinstance(call, ast.Call) and tail(call.func) == "ManyToManyField"
-                           and call.args and key in self.project.model_named(
-                               call.args[0], other[0], other) for call, _ in given):
-                        found.add(f"{table.name}_{field}")
+                    found |= {self._joined_by(call, other[0], other, field) for call, _ in given
+                              if isinstance(call, ast.Call) and tail(call.func) == "ManyToManyField"
+                              and call.args and key in self.project.model_named(call.args[0], other[0], other)}
         return found
 
     def _is_django(self, key: Key) -> bool:
@@ -669,6 +899,11 @@ class _Reader:
     def _name(self, node: ast.expr, path: str, step: Step, called: bool) -> None:
         project = self.project
         if isinstance(node, ast.Attribute):
+            if node.attr == "user" and tail(node.value) == "request" and project.settings \
+                    and project.settings.signs_in:
+                for value in project.eval(node, path):  # looked up when it is first used
+                    if value.key in self.users and value.key in self.models:
+                        self._use(step, node.end_lineno, READ, self.models[value.key].name)
             for value in project.eval(node.value, path):
                 if node.attr in SENDING | PREPARING and (
                         task := task_of(project, self.entries.tasks, value)):
@@ -815,8 +1050,8 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
             waiting += step.calls
 
     follow(deque(key for route in routes for key in (
-        *(key for key in (route.handler, route.first) if key),
-        *(key for key, _, _ in (*route.before, *route.around)))))
+        *([route.handler] if route.handler else ()), *route.first,
+        *(key for key, _, _ in (*route.before, *route.around, *route.through)))))
     for route in routes:
         _hooked(project, route, steps)
     follow(deque(key for route in routes for key, _, _ in (*route.around, *route.perhaps)))
@@ -844,16 +1079,21 @@ def _says(call: ast.Call, name: str) -> bool:
     return any(k.arg == name and isinstance(k.value, ast.Constant) and k.value.value is True for k in call.keywords)
 
 
+# What a project may put in place of the classes a view names.
+_CHOSEN = {"check_permissions": "get_permissions", "check_object_permissions": "get_permissions",
+           "perform_authentication": "get_authenticators", "check_throttles": "get_throttles"}
+
+
 def _hooked(project: Project, route: Route, steps: dict[Key, Step]) -> None:
     """What a framework runs around the handler of an endpoint: the
     functions of the project it calls first, and those hooks whose method
     of the framework is reached."""
-    if not route.first:
-        return
     ran: dict[str, bool] = {}
     before: dict[Key, bool] = {}
     # Whether a step is certain, and whether the framework itself runs it.
-    work, seen = [(route.first, True, True)], set()
+    work, seen = [(key, True, True) for key in route.first], set()
+    if not work:
+        return
     if route.handler:
         work.append((route.handler, True, False))
     while work:
@@ -870,10 +1110,14 @@ def _hooked(project: Project, route: Route, steps: dict[Key, Step]) -> None:
         work += [(to, sure and way in SURE, first) for to, (_, way) in steps[key].calls.items()]
     for key, sure in sorted(before.items(), key=lambda item: item[0][:2]):
         (route.around if sure else route.perhaps).append((key, project.node(key).lineno, key[0]))
+    asked = set()
     for trigger, place in route.hooks:
         if trigger in ran:
             # A get_permissions of the project may choose others.
-            sure = ran[trigger] and (trigger == "filter_queryset" or ran.get("get_permissions", False))
+            sure = ran[trigger] and (trigger not in _CHOSEN or ran.get(_CHOSEN[trigger], False))
+            if trigger == "perform_authentication":  # the first that knows the user is enough
+                sure = sure and trigger not in asked
+            asked.add(trigger)
             (route.around if sure else route.perhaps).append(place)
 
 
@@ -884,8 +1128,9 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
     outside = project.outside
 
     def inside(step: Step, start: Key, line: int, way: str,
-               doing: Callable[[Key], set[str]]) -> None:
-        """Takes over what ``start`` leads to, all of it at one line."""
+               doing: Callable[[Key], set[str]], without: frozenset[int] = frozenset()) -> None:
+        """Takes over what ``start`` leads to, all of it at one line;
+        not from its lines ``without``: ``form.save(commit=False)``."""
         work, seen = [(start, way in SURE)], set()
         while work:
             key, sure = work.pop()
@@ -893,13 +1138,17 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
                 continue
             seen.add((key, sure))
             for a in steps[key].accesses:
+                if key == start and a.lines <= without:
+                    continue
                 how = a.how if sure else MENTION
                 old = next((b for b in step.accesses if (b.table, b.how) == (a.table, how)), None)
                 if old is None:
                     step.accesses.append(old := Access(line, how, a.table, a.by))
                 old.lines.add(line)
             name = project.qualname(key).rpartition(".")[2]
-            for to, (_, how) in steps[key].calls.items():
+            for to, (at, how) in steps[key].calls.items():
+                if key == start and {*steps[key].sites.get(to, (at,))} <= without:
+                    continue
                 certain = sure and how in SURE
                 target = project.qualname(to).rpartition(".")[2]
                 does = doing(key[2][:2] if len(key) > 2 else key[:2]) if name == "save" else {target}
@@ -953,14 +1202,39 @@ def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> di
         if key[0] not in outside:
             for to in [to for to in step.calls if to[0] in outside]:
                 line, way = step.calls.pop(to)
-                step.sites.pop(to, None)
-                inside(step, to, line, way, purpose(key))
+                skips = [*step.sites.pop(to, {}).values()]
+                inside(step, to, line, way, purpose(key), frozenset.intersection(*skips) if skips else frozenset())
             step.calls.pop(key, None)
             found[key] = tidy(step)
+    homes: dict[tuple, Key | None] = {}
     for route in routes:
+        # What the framework itself does before the handler, as for the
+        # user of a request, is told of the class of the view.
+        starts = [(key, CALL) for key in route.first] + [
+            (key, way) for places, way in ((route.around, CALL), (route.perhaps, REFERENCE))
+            for key, _, _ in places if key[0] in outside]
+        for places in (route.around, route.perhaps):
+            places[:] = [place for place in places if place[0][0] not in outside]
+        if starts and (home := route.home or route.handler) and home[0] not in outside:
+            at = (home[:2], tuple(starts))
+            if at not in homes:
+                step = Step()
+                for i, (key, way) in enumerate(starts):
+                    if key[0] in outside:
+                        inside(step, key, project.node(home).lineno, way, purpose(key))
+                    if i < len(route.first):  # _hooked has listed the functions these lead to
+                        step.calls, step.sites = {}, {}
+                homes[at] = (*home[:2], ("framework", *at[1])) if step.accesses or step.calls else None
+                if homes[at]:
+                    found[homes[at]] = tidy(step)
+            if homes[at]:
+                route.around.insert(0, (homes[at], project.node(home).lineno, home[0]))
         if (key := route.handler) and key[0] in outside:
             if len(key) < 3 or key[2][0] in outside:  # ListAPIView.as_view(queryset=...)
-                route.handler = None
+                route.handler, step = None, Step()
+                inside(step, key, route.line, CALL, purpose(key))
+                for to, (_, way) in step.calls.items():
+                    (route.around if way in SURE else route.perhaps).append((to, route.line, route.path))
                 continue
             route.handler = *key[2][:2], (*key[:2], key[2][2])
             if route.handler not in found:
@@ -1031,7 +1305,8 @@ def _route(route: Route, number: dict[Key, int]) -> dict:
             "path": route.path, "line": route.line,
             "handler": number.get(route.handler),
             "around": [{"to": number[key], "line": line, "path": path, "way": way}
-                       for places, way in ((route.before, GROUP), (route.around, DEPENDS),
+                       for places, way in ((route.through, MIDDLEWARE), (route.before, GROUP),
+                                           (route.around, FRAMEWORK if route.framework == "Django" else DEPENDS),
                                            (route.perhaps, REFERENCE))
                        for key, line, path in places],
             "unknown": [*route.unknown, *([] if route.handler else ["没有找到处理它的函数"])]}

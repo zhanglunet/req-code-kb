@@ -52,7 +52,23 @@ _MANY_RELATIONS = {"ManyToManyField", "relationship", "Relationship"}
 FRAMEWORK_MODELS = {"django.contrib.auth.models.User": "auth_user",
                     "django.contrib.auth.models.Group": "auth_group",
                     "django.contrib.contenttypes.models.ContentType": "django_content_type",
-                    "django.contrib.sessions.models.Session": "django_session"}
+                    "django.contrib.auth.models.Permission": "auth_permission",
+                    "django.contrib.sessions.models.Session": "django_session",
+                    "rest_framework.authtoken.models.Token": "authtoken_token"}
+# What a relation to the users of a project may name.
+USER_RELATIONS = {"groups": "Group", "user_permissions": "Permission"}
+_USERS = {"django.conf.settings.AUTH_USER_MODEL", "settings.AUTH_USER_MODEL"}
+
+
+class Relation(NamedTuple):
+    """A ForeignKey, OneToOneField or ManyToManyField of Django."""
+
+    model: Key
+    field: str
+    kind: str
+    to: Key
+    call: ast.Call
+    path: str  # of the call
 
 
 class Value(NamedTuple):
@@ -215,7 +231,7 @@ class Project:
         self.files: dict[str, SourceFile] = {}
         self.unread: list[str] = []
         # Files standing for a framework: read like the project's, never shown.
-        self.outside = known(texts)
+        self.outside, self.settings = known(texts)
         for path, text in (texts | self.outside).items():
             try:
                 self.files[path] = SourceFile(path, text)
@@ -233,6 +249,12 @@ class Project:
         self.me: Self = ()  # what ``self`` is in the function being read
         self._keeping: dict[Key, bool] = {}
         self._changing: dict[tuple[Key, Key], bool] = {}
+        self.relations: list[Relation] = []
+        self._behind: dict[Key, dict[str, Value]] = {}
+        # A ManyToManyField by the name it has at its other end.
+        self.joined: dict[tuple[Key, str], Relation] = {}
+        if self.settings:
+            self._relate()
 
     # --- definitions ---------------------------------------------------
 
@@ -451,6 +473,34 @@ class Project:
                  for key in self.bases(v.key)[0]}
         return {v for v in found if v.kind != "instance" or v.made or v.key not in above}
 
+    def _relate(self) -> None:
+        """Finds the relations between the models of Django, and what
+        each is called from the other end."""
+        for path, file in self.files.items():
+            for index, (_, node, _) in enumerate(file.definitions):
+                if not isinstance(node, ast.ClassDef) or path in self.outside:
+                    continue
+                for owner in self.bases((path, index))[0]:
+                    for name, given in self.class_of(owner).attributes.items():
+                        call = given[-1][0]
+                        kind = tail(call.func) if isinstance(call, ast.Call) else ""
+                        if kind in _RELATIONS or kind == "ManyToManyField":
+                            self.relations += [Relation((path, index), name, kind, key, call, owner[0])
+                                               for part in [*call.args[:1], *_keyword(call, "to")][:1]
+                                               for key in self.model_named(part, owner[0], (path, index))]
+        behind: dict[Key, dict[str, Value]] = defaultdict(dict)
+        for one in self.relations:
+            plain = self.qualname(one.model).rpartition(".")[2].lower()
+            named = next((texts[0] for part in _keyword(one.call, "related_name")
+                          if (texts := self.texts(part, one.path)) and len(texts) == 1), None)
+            name = (named or plain + ("" if one.kind == "OneToOneField" else "_set")).replace("%(class)s", plain)
+            if one.kind == "ManyToManyField":
+                self.joined.setdefault((one.to, name), one)
+            behind[one.to].setdefault(name, Value("instance" if one.kind == "OneToOneField" else "rows", *one.model))
+        # What was found out before did not know of these.
+        self._known.clear()
+        self._behind = dict(behind)
+
     # --- names across files --------------------------------------------
 
     def _file(self, path: str) -> SourceFile | None:
@@ -612,6 +662,14 @@ class Project:
                     and isinstance(part.slice, ast.Tuple):
                 waiting += [(item, path) for item in part.slice.elts[1:]]
 
+    def asked(self, node: ast.expr, path: str) -> list[Key]:
+        """What ``user_passes_test(check)`` asks before a view runs."""
+        node, path = self.alias(node, path)
+        if not isinstance(node, ast.Call) or tail(node.func) != "user_passes_test":
+            return []
+        given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "test_func"), None)
+        return [v.runs for v in self.eval(given, path) if self.is_function(v)]
+
     def alias(self, node: ast.expr, path: str) -> tuple[ast.expr, str]:
         """The expression a name stands for, wherever it was assigned,
         and the file it is in; the node itself if it is not a name."""
@@ -743,8 +801,12 @@ class Project:
                 return self._bound(bindings, file)
             return () if file.names.builtin(node) is None else self.member(path, node.id)
         if isinstance(node, ast.Attribute):
-            return {v for value in self.eval(node.value, path)
-                    for v in self.attribute(value, node.attr)}
+            found = {v for value in self.eval(node.value, path)
+                     for v in self.attribute(value, node.attr)}
+            if tail(node.value) == "request" and all(
+                    v.kind == "ext" and v.package in ("django", "rest_framework") for v in found):
+                return self.of_request(node.attr, path) or found
+            return found
         if isinstance(node, ast.Call):
             return self._call(node, file)
         if isinstance(node, (ast.Await, ast.NamedExpr, ast.Starred)):
@@ -780,7 +842,7 @@ class Project:
             # The query goes on, with the methods of its manager.
             return (Value("rows", value.path, value.index, name),)
         if value.path not in self.files:  # a model of the framework
-            return (Value("rows", value.path, value.index),) if name == "objects" else ()
+            return (Value("rows", value.path, value.index),) if name == "objects" else self._other_end(value, name)
         if value.kind == "def" and not self.is_class(value):
             return ()
         if value.kind == "instance" and value.made and (given := self._setting(value.made, name)):
@@ -795,6 +857,8 @@ class Project:
             return (Value("super", value.path, value.index, name),)
         if value.kind == "def" and name in ("objects", "query"):
             return (Value("rows", *value.key),)
+        if value.kind == "instance" and (behind := self._other_end(value, name)):
+            return behind
         # The other side of a Django relation: project.check_set
         if value.kind == "instance" and name.endswith("_set"):
             return {Value("rows", path, i) for path, file in self.files.items()
@@ -812,6 +876,49 @@ class Project:
             return None
         return next((k.value for k in call.keywords if k.arg == name), None)
 
+    def _other_end(self, value: Value, name: str) -> tuple[Value, ...]:
+        """What a relation of another model to this one is called here,
+        ``project.checks``; and what every user of Django has."""
+        for key in self.bases(value.key)[0] or [value.key]:
+            if found := self._behind.get(key, {}).get(name):
+                return (found,)
+        if name in USER_RELATIONS and any(value.key == user.key for user in self.user):
+            return (Value("rows", f"django.contrib.auth.models.{USER_RELATIONS[name]}"),)
+        return ()
+
+    def of_request(self, name: str, path: str) -> frozenset[Value]:
+        """What Django, or a middleware of the project, puts on a request."""
+        if self.settings is None:
+            return frozenset()
+        if name == "user":
+            # An API finds the user by itself, except for what asks Django first.
+            by_itself = "rest_framework/views.py" in self.outside and (
+                path not in self.outside or path.startswith("rest_framework/")
+                and path != "rest_framework/authentication.py")
+            return self.user if self.settings.signs_in or by_itself else frozenset()
+        return frozenset(v for value, where in self._put_on_requests.get(name, ()) for v in self.eval(value, where)
+                         if v.kind == "instance" and v.path in self.files)
+
+    @cached_property
+    def user(self) -> frozenset[Value]:
+        """The user a request of Django has."""
+        found = self.lookup("django.contrib.auth._User", "") if self.settings else ()
+        return frozenset(Value("instance", *v.key) if self.is_class(v) else Value("instance", v.name)
+                         for v in found if self.is_class(v) or v.kind == "ext" and v.name in FRAMEWORK_MODELS)
+
+    @cached_property
+    def _put_on_requests(self) -> dict[str, list[tuple[ast.expr, str]]]:
+        """``request.profile = ...`` in the middleware of a project."""
+        found = defaultdict(list)
+        paths = {v.path for name, (path, _) in self.settings.middleware.items() for v in self.lookup(name, path)
+                 if v.kind == "def"}
+        for path in sorted(paths - self.outside.keys()):
+            for part in ast.walk(self.files[path].tree):
+                for target in part.targets if isinstance(part, ast.Assign) else ():
+                    if isinstance(target, ast.Attribute) and tail(target.value) == "request":
+                        found[target.attr].append((part.value, path))
+        return found
+
     def _own(self, owner: Key, name: str, value: Value) -> set[Value]:
         """A name as one class defines it."""
         path, class_ = owner[0], self.class_of(owner)
@@ -821,7 +928,7 @@ class Project:
             if value.kind != "def" and self.is_property(key):
                 return set(self.result(key))
             return {Value("def", *key[:2], made=key[2] if len(key) > 2 else ())}
-        if value.made:  # self.model = model, in __init__
+        if value.made or path in self.outside:  # self.model = model, in __init__
             with self.running_for((*value.key, value.made)):
                 return self._attributes_of(owner, name, value)
         return self._attributes_of(owner, name, value)
@@ -837,7 +944,7 @@ class Project:
             relation = tail(given.func) if isinstance(given, ast.Call) else ""
             if relation in _RELATIONS | _MANY_RELATIONS:
                 many = relation in _MANY_RELATIONS
-                for argument in given.args[:1]:
+                for argument in given.args[:1] or [k.value for k in given.keywords if k.arg == "to"]:
                     found |= {Value("rows" if many else "instance", *key)
                               for key in self.model_named(argument, path, owner)}
             else:
@@ -849,7 +956,13 @@ class Project:
     def model_named(self, node: ast.expr, path: str, owner: Key) -> list[Key]:
         """The class a relation names, as itself or as text."""
         if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
-            return [v.key for v in self.eval(node, path) if self.is_class(v)]
+            values = self.eval(node, path)
+            if any(v.kind == "ext" and v.name in _USERS for v in values):
+                return [v.key for v in self.user]
+            return [(v.name, -1) if v.kind == "ext" else v.key for v in values
+                    if self.is_class(v) or v.kind == "ext" and v.name in FRAMEWORK_MODELS]
+        if node.value == "auth.User":
+            return [v.key for v in self.user]
         name = node.value.rpartition(".")[2]
         if name == "self":
             return [owner]
@@ -1011,6 +1124,10 @@ def _joined(parts: list[list[str]]) -> list[str]:
     for part in parts:
         found = [text + more for text in found for more in part][:_MAX_TEXTS]
     return found
+
+
+def _keyword(call: ast.Call, name: str) -> list[ast.expr]:
+    return [k.value for k in call.keywords if k.arg == name]
 
 
 def tail(node: ast.expr) -> str:
