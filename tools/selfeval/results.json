@@ -28,7 +28,7 @@
    "said untested": 55,
    "sure": 794
   },
-  "seconds": 22
+  "seconds": 21
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -183,18 +183,18 @@
    "wrong": 2
   },
   "tables": {
-   "maybe": 85,
+   "maybe": 86,
    "missed": 783,
    "missed silently": 626,
-   "own maybe": 85,
+   "own maybe": 86,
    "own missed": 783,
    "own real": 1642,
-   "own sure": 774,
+   "own sure": 773,
    "real": 1642,
    "said doubtful": 5,
-   "said seen": 812,
-   "said untested": 741,
-   "sure": 774,
+   "said seen": 810,
+   "said untested": 740,
+   "sure": 773,
    "writes found": 97,
    "writes real": 167
   },
@@ -215,18 +215,18 @@
   },
   "tables": {
    "maybe": 308,
-   "missed": 1096,
+   "missed": 1086,
    "missed silently": 0,
    "own maybe": 308,
-   "own missed": 1096,
+   "own missed": 1086,
    "own real": 2654,
-   "own sure": 1250,
+   "own sure": 1260,
    "real": 2654,
    "said doubtful": 92,
-   "said seen": 1325,
-   "said untested": 6377,
-   "sure": 1250,
-   "writes found": 313,
+   "said seen": 1335,
+   "said untested": 6389,
+   "sure": 1260,
+   "writes found": 323,
    "writes real": 450
   },
   "calls": {
@@ -238,7 +238,7 @@
    "said untested": 69,
    "sure": 801
   },
-  "seconds": 30
+  "seconds": 29
  },
  "codex-lb": {
   "routes": {
@@ -348,7 +348,7 @@
    "said untested": 139,
    "sure": 4846
   },
-  "seconds": 57
+  "seconds": 54
  },
  "karakeep": {
   "calls": {

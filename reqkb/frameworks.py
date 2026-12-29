@@ -693,22 +693,18 @@ class FormMixin(ContextMixin):
 class ModelFormMixin(FormMixin, SingleObjectMixin):
     def form_valid(self, form: get_form):
         self.object = form.save()
-        self._row().save()
-        self._save_m2m()
+        self._save_made()
         return super().form_valid(form)
 
     def get_context_data(self, **kwargs):
         self._options()
         return super().get_context_data()
 
-    def _row(self):
-        return self.get_queryset().get()
-
-    # Of the form Django makes from ``model`` and ``fields``.
+    # Of the form Django makes from ``model`` and ``fields``: chain.py.
     def _options(self):
         pass
 
-    def _save_m2m(self):
+    def _save_made(self):
         pass
 
 class ProcessFormView(View):

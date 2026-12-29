@@ -147,6 +147,12 @@ def _body(project: Project, key: Key) -> tuple[tuple[str, str, int, int], ...]:
     return tuple(found)
 
 
+def _app(path: str) -> str:
+    """The app of Django that a file with models belongs to."""
+    parts = path.removesuffix(".py").split("/")
+    return parts[parts.index("models") - 1] if "models" in parts[1:] else parts[-2:][0]
+
+
 def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
     path, node = key[0], project.node(key)
     own = project.class_of(key)
@@ -167,9 +173,7 @@ def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
         if given := settings.get("db_table"):
             texts = project.texts(given[0][0], path)
             return (texts[0].replace(HOLE, DYNAMIC) if texts else DYNAMIC), False
-        parts = path.removesuffix(".py").split("/")
-        app = parts[parts.index("models") - 1] if "models" in parts[1:] else parts[-2:][0]
-        return f"{app}_{node.name.lower()}", True
+        return f"{_app(path)}_{node.name.lower()}", True
     if any(base.startswith("flask_sqlalchemy.") and base.endswith(".Model") for base in outside):
         if any(k.arg == "abstract" for k in node.keywords) or "__abstract__" in own.attributes:
             return None
@@ -353,7 +357,7 @@ class _Reader:
         """The relations of a model among the fields of its form or
         serializer: rows to choose from, and tables that only join."""
         form = key[0].startswith("django/")
-        asks, writes, tells = (("_clean_fields", "_options"), ("_save_m2m",), ()) if form else (
+        asks, writes, tells = (("_clean_fields", "_options"), ("_save_m2m", "_save_made"), ()) if form else (
             ("to_internal_value",), ("create", "update"), ("to_representation",))
         if name not in (*asks, *writes, *tells):
             return
@@ -363,9 +367,15 @@ class _Reader:
         # A view may have a model and fields but no form.
         view = "ModelFormMixin." in project.qualname(key)
         meta = own if view else self._meta(owners)
-        if "model" not in meta or view and "fields" not in meta:
+        given = meta.get("model") or view and meta.get("queryset")
+        if not given or view and ("fields" not in meta or "form_class" in meta or any(
+                "get_form_class" in project.class_of(owner).methods for owner in owners)):
             return
-        models = {v.key for v in project.eval(*meta["model"]) if project.is_class(v)}
+        models = {v.key for v in project.eval(*given) if project.is_class(v) or v.kind == "rows"}
+        for model in sorted(models & self.models.keys()) if name == "_save_made" else ():
+            if not project.method(model, "save"):
+                self._use(step, 0, WRITE, self.models[model].name)
+            self._written(step, 0, Value("instance", *model), model, "create")
         for one in project.relations:
             if one.model not in models or one.to not in self.models or self._left_out(meta, one.field) \
                     or not view and one.field in own:
@@ -527,11 +537,7 @@ class _Reader:
     def _written(self, step: Step, line: int, value: Value, model: Key, name: str) -> None:
         """What Django does along with writing rows of a model."""
         if name in ("save", "delete", "create", "get_or_create", "update_or_create"):
-            for owner in self.project.bases(value.key)[0]:
-                for given, _ in (pair for pairs in self.project.class_of(owner).attributes.values() for pair in pairs):
-                    if isinstance(given, ast.Call) and tail(given.func) == "HistoricalRecords":  # simple_history
-                        app, _, own = self.models[model].name.rpartition("_")
-                        self._use(step, line, WRITE, f"{app}_historical{self.models[model].model.lower()}")
+            self._recorded(step, line, model)
         name = name.removeprefix("a")
         if name in ("create", "get_or_create", "update_or_create", "create_user", "create_superuser"):
             if model[0] in self.project.files and (own := self.project.method(model, "save")):
@@ -543,6 +549,19 @@ class _Reader:
         elif name == "delete":
             self._told(step, line, model, ("pre_delete", "post_delete"))
             self._deleted(step, line, model)
+
+    def _recorded(self, step: Step, line: int, model: Key) -> None:
+        """The table where ``HistoricalRecords()`` of simple_history keeps
+        every version of a row."""
+        for owner in self.project.bases(model)[0]:
+            for given, _ in (pair for pairs in self.project.class_of(owner).attributes.values() for pair in pairs):
+                if isinstance(given, ast.Call) and tail(given.func) == "HistoricalRecords":
+                    named = next((k.value for k in given.keywords if k.arg == "table_name"), None)
+                    texts = self.project.texts(named, owner[0]) if named is not None else [
+                        f"{_app(model[0])}_historical{self.models[model].model.rpartition('.')[2].lower()}"]
+                    for text in texts or [DYNAMIC]:
+                        self._use(step, line, WRITE, text.replace(HOLE, DYNAMIC))
+                    return  # the nearest one
 
     def _deleted(self, step: Step, line: int, model: Key) -> None:
         """Rows of other models that go, or change, with those deleted."""
@@ -574,6 +593,7 @@ class _Reader:
                         seen.add(one.model)
                         waiting.append(one.model)
                         self._told(step, line, one.model, ("pre_delete", "post_delete"), REFERENCE)
+                        self._recorded(step, line, one.model)
 
     def _decorator(self, node: ast.expr, path: str, step: Step) -> None:
         if isinstance(node, ast.Call) and tail(node.func) == "method_decorator" and node.args \

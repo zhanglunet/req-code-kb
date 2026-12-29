@@ -624,6 +624,8 @@ class DjangoAlone(unittest.TestCase):
                  "    class Meta:\n        model = Shop\n        fields = ['tags']\n"
                  "    def clean_tags(self): Log.objects.get()\n"
                  "class View(UpdateView):\n    model = Shop\n    form_class = ShopForm\n"
+                 "class Kept(ShopForm):\n    def save(self): return super().save(commit=False)\n"
+                 "class Other(UpdateView):\n    model = Shop\n    form_class = Kept\n"
                  "def view(request):\n    form = ShopForm(request.POST)\n    if form.is_valid(): form.save()\n"
                  "def later(request):\n    form = ShopForm(request.POST)\n    form.save(commit=False)\n")
         ran = self.ran(views, "views.View.as_view()")
@@ -631,6 +633,7 @@ class DjangoAlone(unittest.TestCase):
         self.assertEqual(ran["POST", "shop_log"], ["read"])
         self.assertIn("write", ran["POST", "shop_shop"])
         self.assertEqual(ran["GET", "shop_item"], ["read"])
+        self.assertEqual(self.ran(views, "views.Other.as_view()")["POST", "shop_shop"], ["read"])
         ran = self.ran(views)
         self.assertEqual(ran["ANY", "shop_log"], ["read"])
         self.assertIn("write", ran["ANY", "shop_shop"])
@@ -692,6 +695,14 @@ class DjangoAlone(unittest.TestCase):
             with self.subTest(body):
                 ran = self.ran(f"def view(request): {body}\n", models=models)
                 self.assertEqual(("ANY", "shop_historicallog") in ran, written)
+        for options, meta, expected in (("table_name='audit'", "", "audit"),
+                                        ("", "    class Meta: db_table = 'things'\n", "shop_historicalitem")):
+            with self.subTest(expected):
+                models = "from simple_history.models import HistoricalRecords\n" + self.MODELS.replace(
+                    "class Item(models.Model):\n",
+                    f"class Item(models.Model):\n    history = HistoricalRecords({options})\n{meta}")
+                ran = self.ran("def view(request): Shop().delete()\n", models=models)  # and its items
+                self.assertEqual(ran["ANY", expected], ["write"])
 
     def test_a_feed(self):
         self.assertEqual(self.ran(
