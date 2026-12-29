@@ -62,27 +62,32 @@ class _Reader:
     def _listeners(self) -> dict[str, list[Target]]:
         """By class of event, the methods told of it."""
         project, found = self.project, {}
-        for key, made in project.types.items():
-            path = project.paths[key]
-            if is_test_file(path) or project.is_abstract(key):
+        for key in project.types:
+            if is_test_file(project.paths[key]) or project.is_abstract(key):
                 continue
             on = JType(key, exact=True)
-            for number in made["methods"]:
-                method = project.method(path, number)
-                listed = project.annotations(method["annotations"])
+            for target, path, marks, _ in project.marked(key):
+                method, listed = project.of(target), project.annotations(marks)
                 given = listed.get("EventListener", listed.get("TransactionalEventListener"))
                 if given is None:
                     continue
-                types = [project.type_of(method["params"][0][0], path, made["name"])] if method["params"] else [
+                types = [self._first(target)] if method["params"] else [
                     t.args[0] for value in given.values() if (t := project.eval(path, value, on))
                     and t.name == "Class" and t.args]
                 for one in types:
                     if one and one.ours:
-                        found.setdefault(one.name, []).append(Target(path, number, key, on))
+                        found.setdefault(one.name, []).append(target)
             for above in project.external(on):
                 if above.last == "ApplicationListener" and above.args and above.args[0] and above.args[0].ours:
                     found.setdefault(above.args[0].name, []).extend(project.look_up(on, "onApplicationEvent", None))
         return found
+
+    def _first(self, target: Target) -> JType | None:
+        """The type of what a method is given first."""
+        project = self.project
+        owner = project.as_type(target.on, target.owner) or JType(target.owner)
+        return project.type_of(project.of(target)["params"][0][0], target.path,
+                               project.types[owner.name]["name"], project.bound(owner))
 
     def _by_request(self) -> dict[tuple[str, str], list[Target]]:
         found: dict[tuple[str, str], list[Target]] = {}

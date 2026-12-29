@@ -107,6 +107,7 @@ class JavaProject:
             for number in made["methods"]:
                 by.setdefault(self.method(self.paths[key], number)["name"], []).append(number)
         self._beans: dict[str, list[JType]] | None = None
+        self._bean_types: set[str] = set()
         self.fields = {key: {f["name"]: f for f in made["fields"]} for key, made in self.types.items()}
         self.names = {name for by in self.methods.values() for name in by}
         self.below: dict[str, list[str]] = defaultdict(list)
@@ -116,6 +117,7 @@ class JavaProject:
                     if parent.ours:
                         self.below[parent.name].append(key)
         self._evals: dict[tuple, JType | None] = {}
+        self._homes: dict[tuple[str, JType], list] = {}
         self._busy: set[tuple] = set()
         self._below_of: dict[Target, list[Target]] = {}
         self._lineages: dict[JType, list[JType]] = {}
@@ -418,6 +420,25 @@ class JavaProject:
         return self.look_up(on, method["name"], [
             self.type_of(p[0], target.path, around, bound) for p in method["params"]])[:1]
 
+    def marked(self, key: str) -> Iterator[tuple[Target, str, list, bool]]:
+        """The methods of a class with their annotations and the file of
+        those; for a bean also what it takes over from classes above, last
+        whether that is written again below without the annotations."""
+        on, seen = JType(key, exact=True), set()
+        for owner in self.lineage(on):
+            if not owner.ours or owner.name != key and not self.is_bean(key):
+                continue
+            path = self.paths[owner.name]
+            for number in self.types[owner.name]["methods"]:
+                target = Target(path, number, owner.name, on)
+                listed = self.method(path, number)["annotations"]
+                if not listed or "private" in self.method(path, number)["mods"] and owner.name != key:
+                    continue
+                runs = next(iter(self._same_method(key, target)), target) if owner.name != key else target
+                if (runs.path, runs.method) not in seen:
+                    seen.add((runs.path, runs.method))
+                    yield runs, path, listed, runs.method != number or runs.path != path
+
     # --- which object is put in ---------------------------------------------------
 
     def bean_name(self, key: str) -> str | None:
@@ -429,6 +450,10 @@ class JavaProject:
                 short = made["name"].rpartition(".")[2]
                 return value or (short if short[:2].isupper() else short[:1].lower() + short[1:])
         return None
+
+    def is_bean(self, key: str) -> bool:
+        self.beans("")
+        return key in self._bean_types
 
     def beans(self, name: str) -> list[JType]:
         """The objects that Spring keeps under a name."""
@@ -447,6 +472,7 @@ class JavaProject:
                     if type_ and type_.ours:
                         for called in self.texts(path, told, JType(key)) if told is not None else [method["name"]]:
                             self._beans.setdefault(called, []).append(type_)
+            self._bean_types = {t.name for listed in self._beans.values() for t in listed}
         return self._beans.get(name, [])
 
     def injected(self, type_: JType | None, name: str, listed: list, path: str, on: JType) -> JType | None:
@@ -527,8 +553,14 @@ class JavaProject:
         self._evals[key] = found
         return found
 
-    def _home(self, on: JType, path: str) -> str:
-        """The class written in this file that the object is seen as."""
+    def _home(self, on: JType, path: str, number: int) -> str:
+        """The class written in this file that the object is seen as, in an expression."""
+        if (key := (path, on)) not in self._homes:
+            self._homes[key] = [(self.types[t.name]["nodes"], t.name) for t in self.lineage(on)
+                                if t.ours and self.paths[t.name] == path]
+        around = [(first, name) for (first, last), name in self._homes[key] if first <= number < last]
+        if around:
+            return max(around)[1]
         if on.ours and self.paths[on.name] == path:
             return on.name
         for one in self.lineage(on):
@@ -536,14 +568,14 @@ class JavaProject:
                 return one.name
         return on.name
 
-    def _scope(self, path: str, on: JType) -> tuple[str, dict]:
-        home = self._home(on, path)
+    def _scope(self, path: str, on: JType, number: int) -> tuple[str, dict]:
+        home = self._home(on, path, number)
         seen = self.as_type(on, home) or JType(home)
         return self.types[home]["name"], self.bound(seen)
 
-    def written(self, type_: list | None, path: str, on: JType) -> JType | None:
+    def written(self, type_: list | None, path: str, on: JType, number: int) -> JType | None:
         """A type in the code of a class, whose parameters the object settles."""
-        name, bound = self._scope(path, on)
+        name, bound = self._scope(path, on, number)
         return self.type_of(type_, path, name, bound)
 
     def _eval(self, path: str, number: int, on: JType, depth: int) -> JType | None:
@@ -554,21 +586,22 @@ class JavaProject:
             return JType(rest[0]) if rest[0] != "?" else None
         if kind == "this":
             if rest[0]:
-                return JType(self.named(rest[0], path, self._scope(path, on)[0]))
+                return JType(self.named(rest[0], path, self._scope(path, on, number)[0]))
             return on
         if kind == "super":
-            home = self.as_type(on, self._home(on, path))
+            home = self.as_type(on, self._home(on, path, number))
             above = [self.filled(p, self.bound(home)) for p in self.parents(home.name)] if home else []
             return above[0]._replace(exact=True) if above else None
         if kind == "l":
-            return self._local(path, rest[0], on, depth)
+            return self._local(path, rest[0], on, depth, number)
         if kind == "n":
             name = rest[0]
-            home = self._home(on, path)
-            for owner in self.around(on, path, home):
+            home = self._home(on, path, number)
+            # A field of the class that says it, not one of that name below.
+            for owner in self.around(self.as_type(on, home) or on, path, home):
                 if (found := self.field_type(owner, name)) or self.field(owner, name):
                     return found
-            if (owner := self.statics[path].get(name)) and (found := self.type_named(owner, path, on)):
+            if (owner := self.statics[path].get(name)) and (found := self.type_named(owner, path, on, number)):
                 return self.field_type(found, name)
             # Written by an annotation of Lombok, such as @Slf4j.
             return JType("Logger") if name == "log" else None
@@ -580,12 +613,12 @@ class JavaProject:
                 return JType("int")
             return self.field_type(inner, rest[1]) if inner.ours else None
         if kind == "new":
-            made = self.written(rest[0], path, on)
+            made = self.written(rest[0], path, on, number)
             return made and made._replace(exact=True)
         if kind == "cast":
-            return self.written(rest[0], path, on)
+            return self.written(rest[0], path, on, number)
         if kind == "cls":
-            return JType("Class", (self.written(rest[0], path, on),))
+            return JType("Class", (self.written(rest[0], path, on, number),))
         if kind == "+":
             types = [self.eval(path, p, on, depth) for p in rest[0]]
             if any(t is not None and t.last == "String" for t in types):
@@ -604,18 +637,18 @@ class JavaProject:
             return self._called(path, number, on, depth)
         return None
 
-    def type_named(self, name: str, path: str, on: JType) -> JType | None:
-        key = self.named(name, path, self._scope(path, on)[0])
+    def type_named(self, name: str, path: str, on: JType, number: int) -> JType | None:
+        key = self.named(name, path, self._scope(path, on, number)[0])
         return JType(key) if ":" in key or key != name or name[:1].isupper() else None
 
     def class_named(self, path: str, number: int, on: JType) -> JType | None:
         """The class that a name in front of a "." is."""
         kind, *rest = self.node(path, number)
         if kind == "n":
-            return self.type_named(rest[0], path, on) if rest[0][:1].isupper() or \
+            return self.type_named(rest[0], path, on, number) if rest[0][:1].isupper() or \
                 f"{path}:{rest[0]}" in self.types else None
         if kind == "." and (dotted := self.dotted(path, number)):
-            key = self.named(dotted, path, self._scope(path, on)[0])
+            key = self.named(dotted, path, self._scope(path, on, number)[0])
             return JType(key) if ":" in key or dotted.rpartition(".")[2][:1].isupper() else None
         return None
 
@@ -626,10 +659,10 @@ class JavaProject:
         inner = self.dotted(path, rest[0]) if kind == "." else ""
         return f"{inner}.{rest[1]}" if inner else ""
 
-    def _local(self, path: str, local: int, on: JType, depth: int) -> JType | None:
+    def _local(self, path: str, local: int, on: JType, depth: int, number: int) -> JType | None:
         type_, how, by = self.modules[path].locals[local]
         if type_ is not None:
-            found = self.written(type_, path, on)
+            found = self.written(type_, path, on, number)
             if how == "e" and found and found.ours and self.node(path, by)[0] == "new" and not found.exact:
                 return self._declared(self.eval(path, by, on, depth), found)
             return found
@@ -660,7 +693,7 @@ class JavaProject:
             params = method["params"]
             if arg >= len(params) or owner is None:
                 continue
-            bound = self.bound(owner) | self._inferred(path, node, target, on, depth)
+            bound = self.bound(owner) | self._inferred(path, call, target, on, depth)
             wanted = self.type_of(params[arg][0], target.path, self.types[owner.name]["name"], bound)
             if wanted is None:
                 continue
@@ -693,7 +726,7 @@ class JavaProject:
         """What a call, ``new`` or a reference to a method may run."""
         kind, *rest = self.node(path, call)
         if kind == "new":
-            made = self.written(rest[0], path, on)
+            made = self.written(rest[0], path, on, call)
             return self.runs(made._replace(exact=True), "<init>", self.args(path, rest[1], on, depth)) \
                 if made and made.ours else []
         if kind == "ref":
@@ -704,7 +737,7 @@ class JavaProject:
             return self.runs(inner, rest[1], None) if inner and inner.ours and not inner.dims else []
         obj, name, numbers = rest[0], rest[1], rest[2]
         args = self.args(path, numbers, on, depth)
-        home = self._home(on, path)
+        home = self._home(on, path, call)
         if name in ("<this>", "<super>"):
             if name == "<this>":
                 return self.runs(JType(home, exact=True), "<init>", args)
@@ -717,7 +750,7 @@ class JavaProject:
             owners = [self.statics[path][name]] if name in self.statics[path] else [
                 n for n, static in self.wide[path] if static]
             for owner in owners:
-                found = self.type_named(owner, path, on)
+                found = self.type_named(owner, path, on, call)
                 if found and found.ours and (runs := self.runs(found, name, args)):
                     return runs
             return []
@@ -729,14 +762,14 @@ class JavaProject:
             return [(t._replace(on=on), SURE) for t in found[:1]]
         return self.runs(inner, name, args)
 
-    def _inferred(self, path: str, node: list, target: Target, on: JType, depth: int) -> dict[str, JType | None]:
+    def _inferred(self, path: str, number: int, target: Target, on: JType, depth: int) -> dict[str, JType | None]:
         """The type parameters of a method itself, from what it is given."""
-        method = self.of(target)
+        node, method = self.node(path, number), self.of(target)
         found: dict[str, JType | None] = {name: None for name, _ in method["types"]}
         if not found:
             return found
         if node[0] == "c" and node[5]:
-            return dict(zip(found, (self.written(t, path, on) for t in node[5])))
+            return dict(zip(found, (self.written(t, path, on, number) for t in node[5])))
         around = self.types[target.owner]["name"]
         own = {name: JType(f"<{name}>") for name in found}
 
@@ -752,13 +785,13 @@ class JavaProject:
             for one, other in zip(wanted.args, given.args):
                 match(one, other)
 
-        for param, number in zip(method["params"], node[3] if node[0] == "c" else ()):
+        for param, one in zip(method["params"], node[3] if node[0] == "c" else ()):
             wanted = self.type_of(param[0], target.path, around, own)
-            arg = self.eval(path, number, on, depth)
+            arg = self.eval(path, one, on, depth)
             if arg == JType("<lambda>") and wanted and wanted.args and wanted.last in (
                     "Function", "Supplier", "Callable", "BiFunction"):
                 if wanted.args[-1] and wanted.args[-1].name.startswith("<"):
-                    match(wanted.args[-1], self.gives(path, number, on, depth))
+                    match(wanted.args[-1], self.gives(path, one, on, depth))
             elif arg != JType("<lambda>"):
                 match(wanted, arg)
         return found
@@ -802,13 +835,13 @@ class JavaProject:
         _, obj, name, numbers, _, given = node
         targets = self.targets(path, number, on, depth)
         for target, _ in targets:
-            if target.on.ours and (found := self.returned(target, self._inferred(path, node, target, on, depth))):
+            if target.on.ours and (found := self.returned(target, self._inferred(path, number, target, on, depth))):
                 return found
         if targets:
             return None
         inner = on if obj is None else self.eval(path, obj, on, depth) or self.class_named(path, obj, on)
         if inner is None:
-            return self.written(given[0], path, on) if given else None
+            return self.written(given[0], path, on, number) if given else None
         if name == "getClass":
             return JType("Class", (inner,))
         if (found := self.accessed(inner, name)) and not numbers:
@@ -826,14 +859,14 @@ class JavaProject:
                 if above.last in ("ServiceImpl", "IService") and name == "getBaseMapper" and above.args:
                     return above.args[0] if above.last == "ServiceImpl" else None
             return None
-        return self._library(path, inner, name, numbers, given, on, depth)
+        return self._library(path, number, inner, name, numbers, given, on, depth)
 
-    def _library(self, path: str, inner: JType, name: str, numbers: list[int], given: list, on: JType,
-                 depth: int) -> JType | None:
+    def _library(self, path: str, number: int, inner: JType, name: str, numbers: list[int], given: list,
+                 on: JType, depth: int) -> JType | None:
         """What common methods of Java's own classes and the like give."""
         last = inner.last
         if given:
-            return JType(inner.name, tuple(self.written(t, path, on) for t in given))
+            return JType(inner.name, tuple(self.written(t, path, on, number) for t in given))
         classes = [t.args[0] for t in self.args(path, numbers, on, depth) if t and t.name == "Class" and t.args]
         if last in ("List", "Set", "Arrays", "Stream", "Optional", "Collections", "Lists", "Mono", "Flux",
                     "Collectors", "Sets", "CollUtil", "ListUtil", "Objects") and not inner.args and numbers:
@@ -980,10 +1013,10 @@ class JavaProject:
         name = rest[0] if kind == "n" else rest[1]
         owners: Iterable[JType | None]
         if kind == "n":
-            owners = [*self.around(on, path, self._home(on, path))]
+            owners = [*self.around(self.as_type(on, home := self._home(on, path, number)) or on, path, home)]
             if owner := self.statics[path].get(name):
-                owners.append(self.type_named(owner, path, on))
-            owners += [self.type_named(n, path, on) for n, static in self.wide[path] if static]
+                owners.append(self.type_named(owner, path, on, number))
+            owners += [self.type_named(n, path, on, number) for n, static in self.wide[path] if static]
         else:
             owners = [self.class_named(path, rest[0], on) or self.eval(path, rest[0], on)]
         for owner in owners:

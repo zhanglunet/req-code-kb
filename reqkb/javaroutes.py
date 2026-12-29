@@ -337,12 +337,12 @@ class JavaRoutes:
     def _others(self, key: str) -> None:
         project = self.project
         made, path, on = project.types[key], project.paths[key], JType(key, exact=True)
-        for number in made["methods"]:
-            method = project.method(path, number)
-            target = Target(path, number, key, on)
-            name = project.qualname(path, number)
-            for mark in method["annotations"]:
+        for target, path, listed, again in project.marked(key):
+            name = self._name(target, key)
+            for mark in listed:
                 word, given = mark[0].rpartition(".")[2], mark[1]
+                if again and word in ("Scheduled", "XxlJob"):
+                    continue  # written again without it, it does not run by itself
                 if word == "Scheduled":
                     when = self._when(path, given, on)
                     self._start(SCHEDULE, name, "Spring", path, mark[2], target, when, [] if when else [_TIME])
@@ -354,13 +354,15 @@ class JavaRoutes:
                     where = [t for k in keys if k in given for t in self._listed(path, given[k], on)]
                     self._start(MESSAGE, name, title, path, mark[2], target, "、".join(dict.fromkeys(where)),
                                 [] if where and DYNAMIC not in "".join(where) else ["队列名不能从源码确定"])
+        path = project.paths[key]
         above = {t.last for t in project.external(on)}
         listed = project.annotations(made["annotations"])
         if above & _JOBS:
             for name in ("execute", "executeInternal"):
-                for number in project.methods[key].get(name, ()):
-                    self._start(TASK, project.qualname(path, number), "Quartz", path, project.method(
-                        path, number)["at"], Target(path, number, key, on), "", [_TIME])
+                for target in project.look_up(on, name, None):
+                    if project.of(target)["body"]:
+                        self._start(TASK, self._name(target, key), "Quartz", target.path, project.of(target)["at"],
+                                    target, "", [_TIME])
         if "RocketMQMessageListener" in listed or "RabbitListener" in listed:
             topic = {**listed.get("RabbitListener", {}), **listed.get("RocketMQMessageListener", {})}
             topic = topic.get("topic", topic.get("queues"))
@@ -372,6 +374,10 @@ class JavaRoutes:
                             "RocketMQ" if "RocketMQMessageListener" in listed else "RabbitMQ", path,
                             project.of(target)["at"] if target.path == path else made["at"], target, where,
                             ["队列名不能从源码确定"] if DYNAMIC in where else [])
+
+    def _name(self, target: Target, key: str) -> str:
+        """Child.run also for what a class above writes."""
+        return f"{self.project.types[key]['name']}.{self.project.of(target)['name']}"
 
     def _start(self, kind: str, name: str, framework: str, path: str, line: int, target: Target, trigger: str,
                unknown: list[str]) -> None:

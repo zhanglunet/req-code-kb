@@ -351,6 +351,44 @@ class Chains(unittest.TestCase):
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "a": {"wide"}, "b": {"slim"}, "c": {"over"}, "d": {"wide"}, "e": {"wide"}})
 
+    def test_generic_class_and_its_child_in_one_file(self):
+        found = self.chains({
+            "User": JPA + "@Entity public class User { @Id Long id; }\n",
+            "Note": JPA + "@Entity public class Note { @Id Long id; }\n",
+            "Users": DATA + "public interface Users extends JpaRepository<User, Long> { }\n",
+            "Notes": DATA + "public interface Notes extends JpaRepository<Note, Long> { }\n",
+            "Child": WEB + "abstract class Base<T extends CrudRepository> {\n  T row; Users same;\n"
+                "  @GetMapping(\"/a\") void a(T given) { given.count(); }\n  @GetMapping(\"/b\") void b() { row.count(); }\n"
+                "  @GetMapping(\"/c\") void c() { same.count(); }\n}\n"
+                "@RestController public class Child extends Base<Notes> {\n  Notes same;\n"
+                "  @GetMapping(\"/d\") void d() { same.count(); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"note"}, "b": {"note"}, "c": {"user"}, "d": {"note"}})
+
+    def test_starts_that_a_class_takes_over(self):
+        head = "import org.springframework.scheduling.annotation.Scheduled;\nimport org.springframework.stereotype.*;\n" \
+            "import org.springframework.context.event.EventListener;\nimport org.quartz.*;\n"
+        found = self.chains({
+            "Users": DATA + "public interface Users extends JpaRepository<User, Long> { }\n",
+            "Notes": DATA + "public interface Notes extends JpaRepository<Note, Long> { }\n",
+            "User": JPA + "@Entity public class User { @Id Long id; }\n",
+            "Note": JPA + "@Entity public class Note { @Id Long id; }\n",
+            "Told": "public class Told { }\n",
+            "Base": head + "public abstract class Base {\n  Notes notes;\n  protected abstract void work();\n"
+                "  @Scheduled(fixedRate = 5) public void run() { work(); }\n"
+                "  @EventListener public void on(Told t) { notes.count(); }\n}\n",
+            "One": head + "@Component public class One extends Base { Users users; protected void work() { users.count(); } }\n",
+            "Two": head + "@Component public class Two extends Base { protected void work() { } public void run() { } }\n",
+            "Plain": head + "public class Plain extends Base { protected void work() { } }\n",
+            "Work": head + "public abstract class Work implements Job {\n"
+                "  public void execute(JobExecutionContext c) { go(); }\n  abstract void go();\n}\n",
+            "Mine": head + "public class Mine extends Work { Users users; void go() { users.count(); } }\n",
+            "AController": WEB + "import org.springframework.context.ApplicationEventPublisher;\n"
+                "@RestController class AController {\n  ApplicationEventPublisher p;\n"
+                "  @GetMapping(\"/a\") void a() { p.publishEvent(new Told()); }\n}\n"})
+        self.assertEqual({k: set(t) for k, t in found.items()}, {
+            "定时 One.run": {"user"}, "任务 Mine.execute": {"user"}, "GET /a": {"note"}})
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"

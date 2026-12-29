@@ -116,7 +116,7 @@ class _Reader:
                 "at": _line(node.child_by_field_name("name") or node),
                 "end": node.end_point.row + 1, "mods": mods, "annotations": annotations,
                 "params": self._type_params(node), "extends": [], "implements": [], "fields": [],
-                "methods": [], "def": self.defined.get(node.id)}
+                "methods": [], "def": self.defined.get(node.id), "nodes": [len(self.module.nodes), 0]}
         self.module.types.append(made)
         for child in _named(node):
             if child.type == "superclass":
@@ -157,6 +157,7 @@ class _Reader:
             elif child.type == "enum_constant":
                 made["fields"].append(self._field(_text(child.child_by_field_name("name")), [name, [], 0],
                                                   (["static"], []), None, child))
+        made["nodes"][1] = len(self.module.nodes)
 
     @staticmethod
     def _field(name: str, type_: list, modifiers: tuple[list, list], value: int | None, node) -> dict:
