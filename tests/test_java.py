@@ -268,6 +268,28 @@ class Chains(unittest.TestCase):
         self.assertEqual(self.data["tables"]["customer"]["derived"], True)
         self.assertEqual(self.data["tables"]["orders"]["model"], "Order")
 
+    def test_what_is_always_read_along(self):
+        found = self.chains({
+            "Order": JPA + "@Entity public class Order {\n  private Long id;\n  private Buyer buyer;\n  private Shop shop;\n"
+                "  @Id public Long getId() { return id; }\n  @ManyToOne public Buyer getBuyer() { return buyer; }\n"
+                "  @ManyToOne(fetch = FetchType.LAZY) public Shop getShop() { return shop; }\n}\n",
+            "Buyer": JPA + "@Entity public class Buyer { @Id Long id; String name; }\n",
+            "Shop": JPA + "@Entity public class Shop { @Id Long id; @ManyToOne Buyer owner; }\n",
+            "Orders": DATA + "public interface Orders extends JpaRepository<Order, Long> {\n"
+                "  @Query(\"select o from Order o\") List<Order> a();\n  @Query(\"from Order o\") List<Order> b();\n"
+                "  @Query(\"select o.id, count(o) from Order o group by o.id\") List<Object[]> c();\n"
+                "  @Query(\"select o.shop from Order o\") List<Shop> d();\n"
+                "  @Modifying @Query(\"delete from Order o where o.id = 1\") void e();\n}\n",
+            "AController": WEB + "@RestController class AController {\n  Orders orders;\n"
+                + "".join(f"  @GetMapping(\"/{x}\") void {x}() {{ orders.{x}(); }}\n" for x in "abcde")
+                + "  @GetMapping(\"/f\") void f() { orders.findById(1L); }\n"
+                "  @GetMapping(\"/g\") void g(Order o) { o.getShop().getOwner(); }\n}\n"})
+        self.assertEqual({url[5:]: {n: h for n, h in t.items()} for url, t in found.items()}, {
+            "a": {"order": "r", "buyer": "r"}, "b": {"order": "r", "buyer": "r"}, "c": {"order": "r"},
+            "d": {"order": "r", "shop": "r", "buyer": "r"}, "e": {"order": "w"}, "f": {"order": "r", "buyer": "r"},
+            "g": found["GET /g"]})
+        self.assertIn("shop", found["GET /g"])
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"

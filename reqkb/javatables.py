@@ -325,7 +325,7 @@ class JavaTables:
             if not owner.ours:
                 continue
             path = project.paths[owner.name]
-            for one in project.fields[owner.name].values():
+            for one in (*project.fields[owner.name].values(), *self._getters(owner.name)):
                 listed = project.annotations(one["annotations"])
                 kind = next((k for k in _RELATIONS if k in listed), None)
                 if kind is None:
@@ -345,6 +345,15 @@ class JavaTables:
                     "ALL", "PERSIST", "MERGE", "REMOVE"}, DYNAMIC if HOLE in between else between))
         self._relations[key] = found
         return found
+
+    def _getters(self, key: str) -> Iterator[dict]:
+        """Properties whose annotations are on the method that reads them."""
+        for number in self.project.types[key]["methods"]:
+            made = self.project.method(self.project.paths[key], number)
+            m = re.fullmatch(r"(?:get|is)([A-Z]\w*)", made["name"])
+            if m and made["annotations"] and made["returns"] and not made["params"]:
+                yield {"name": m[1] if m[1][:2].isupper() else m[1][0].lower() + m[1][1:],
+                       "type": made["returns"], "annotations": made["annotations"]}
 
     def _words(self, path: str, number: int) -> list[str]:
         kind, *rest = self.project.node(path, number)
@@ -460,6 +469,12 @@ class JavaTables:
                     found[one.between, READ] = None
             elif name == DYNAMIC:
                 found[DYNAMIC, how] = None
+        # Whole objects come with what is always read along with them.
+        if m := re.match(r"\s*(?:select\s+(?:distinct\s+)?(.*?)\s+)?from\s+[\w.]+(?:\s+(?:as\s+)?(\w+))?", text, re.I | re.S):
+            chosen = m[1].split(",") if m[1] else [m[2] or ""]
+            for one in (re.sub(r"\s+as\s+\w+$", "", c.strip(), flags=re.I) for c in chosen):
+                if key := names.get(one) or self._along(one, names):
+                    found.update(dict.fromkeys(self.with_rows(key, READ)))
         # a.b.c reads what b leads to.
         for m in re.finditer(r"\b(\w+)((?:\.\w+){2,})", text):
             parts, key = m[2][1:].split("."), names.get(m[1])
