@@ -3,7 +3,7 @@
    people's code, so they are only ever written as text, never as HTML.
 
    Addresses: #/project, #/project/kind/name, #/library/PyPI/django,
-   #/concept/user. */
+   #/concept/user, #/project/map/kind/name for the map around one thing. */
 (function () {
   'use strict';
   var KINDS = ['file', 'requirement', 'code', 'table', 'entry'];  // as they are numbered
@@ -374,8 +374,10 @@
       add(about, placeLink(project, node.file, node.line));
       if (kind === 'entry') add(about, [node.row[3] ? '，' + node.row[3] : '', node.row[6] ? '，' + node.row[6] : '']);
       if (kind === 'table') add(about, [node.row[1] ? '，模型 ' + node.row[1] : '', node.row[4] ? '，表名按框架规则推出' : '']);
+      if (business(node)) add(head, el('p', '', business(node)[0] + '：' + business(node)[1], el('span', 'muted', '（AI 写的，没有经过项目方确认）')));
     }
     add(head, about);
+    if (kind !== 'code' && kind !== 'file' && inMap(node)) add(head, el('p', '', link('', mapAddress(project, node), '在三维图里看')));
     if (node.unknown) add(head, el('p', 'kg-warn', '它有 ' + node.unknown + ' 处没查清，下面可能不全。'));
     var parts = pages[kind](node).filter(Boolean);
     show([head].concat(parts, parts.some(function (p) { return p.tagName === 'SECTION'; }) ? [] : el('p', 'muted', '没有查到它和别的东西的关系。不等于没有。')));
@@ -386,11 +388,220 @@
     var parts = name.replace(/<dynamic>/g, '').split('/').filter(function (p) { return p && !/^(?:api|v\d+|rest|<.*|\{.*|:.*|\[.*|\(.*|\^.*|\*.*)$/i.test(p); });
     return parts.length ? '/' + parts[0] : '/';
   }
+  /* ---- The map: a part of the project in layers. Without a centre, the
+     tables that most entries and requirements lead to; else what is next to
+     the centre, which is a node or {group, members}, entries put together by
+     their address. site/graph/names/ has business names for some projects. */
+  function business(node) { var names = node.project.data.names; return names && node.kind === 'table' ? names[node.name] : null; }
+  function calledBy(table) { return neighbours(only(TABLE, table.into), 'from').filter(function (n) { return n.node.kind === 'entry'; }); }
+  function tablesOf(node) { return neighbours(only(node.kind === 'entry' ? TABLE : ['changed'], node.out), 'to').filter(function (n) { return n.node.kind === 'table'; }); }
+  function changers(node) {
+    return neighbours(only(['changed'], node.into), 'from').sort(function (a, b) { return b.node.name.replace(/\D/g, '') - a.node.name.replace(/\D/g, ''); });
+  }
+  function changedEntries(node) { return neighbours(only(['changed'], node.out), 'to').filter(function (n) { return n.node.kind === 'entry'; }); }
+  function certain(found) { return found.filter(function (n) { return n.sure; }); }
+  function groupOf(entry) { return entry.row[1] ? group(entry.row[0]) : ENTRY[entry.row[2]] || entry.row[2]; }
+  function inMap(node) {
+    return node.kind === 'table' || (node.kind === 'entry' && (tablesOf(node).length || changers(node).length)) ||
+      (node.kind === 'requirement' && (tablesOf(node).length || changedEntries(node).length));
+  }
+  /* The most frequent of what each of these leads to; with use, a count of
+     all that lead to one, what is mostly for these comes before what all have. */
+  function common(from, to, but, use) {
+    var seen = new Map();
+    from.forEach(function (node) { to(node).forEach(function (n) { if (n.node !== but) seen.set(n.node, (seen.get(n.node) || 0) + 1); }); });
+    if (use) seen.forEach(function (count, node) { seen.set(node, count * count / use(node)); });
+    return Array.from(seen.keys()).sort(function (a, b) { return seen.get(b) - seen.get(a) || a.number - b.number; });
+  }
+  /* Entries as they are if there is room, else put together by address. */
+  function together(entries, most) {
+    if (entries.length <= most) return entries.map(function (e) { return { node: e, members: [e] }; });
+    var by = Object.create(null);
+    entries.forEach(function (e) { (by[groupOf(e)] = by[groupOf(e)] || []).push(e); });
+    var names = Object.keys(by).sort(function (a, b) { return by[b].length - by[a].length || (a < b ? -1 : 1); });
+    if (names.length === 1) return together(entries.slice(0, most), most);
+    return names.slice(0, most).map(function (name) {
+      return by[name].length === 1 ? { node: by[name][0], members: by[name] } : { group: name, members: by[name] };
+    });
+  }
+  function picture(project, centre, narrow) {
+    var most = centre ? (narrow ? 4 : 12) : (narrow ? 8 : 12), sure = !centre;
+    function fits(found) { return sure ? certain(found) : found; }
+    function nodesOf(found) { return found.map(function (n) { return n.node; }); }
+    var tables, entries, prs, all = {};
+    if (!centre) {
+      var weight = new Map();
+      project.nodes.forEach(function (n) {
+        if (n.kind === 'table' && n.name !== '<dynamic>') weight.set(n, certain(calledBy(n)).length + changers(n).length);
+      });
+      tables = Array.from(weight.keys()).sort(function (a, b) { return weight.get(b) - weight.get(a) || a.number - b.number; }).slice(0, most);
+      prs = common(tables, changers);
+      entries = common(tables, function (t) { return certain(calledBy(t)); });
+    } else if (centre.kind === 'table') {
+      var users = calledBy(centre);
+      entries = nodesOf(users);
+      all.possible = users.length - certain(users).length;
+      prs = nodesOf(changers(centre));
+      all.beside = common(entries, function (e) { return certain(tablesOf(e)); }, centre, function (t) { return certain(calledBy(t)).length; }).slice(0, narrow ? 2 : 4);
+      tables = [centre].concat(all.beside);
+    } else if (centre.kind === 'requirement') {
+      tables = nodesOf(tablesOf(centre));
+      entries = nodesOf(changedEntries(centre));
+      prs = [centre];
+    } else {
+      entries = centre.group ? centre.members.slice().sort(function (a, b) { return tablesOf(b).length - tablesOf(a).length || a.number - b.number; }) : [centre];
+      tables = common(entries, tablesOf);
+      prs = common(entries, changers);
+    }
+    all.tables = tables.length; all.entries = entries.length; all.prs = prs.length;
+    tables = tables.slice(0, narrow ? 6 : most); prs = prs.slice(0, Math.min(most, 8));  // their names are long
+    var pages = centre && centre.group ? together(entries.slice(0, most), most) : together(entries, most);
+
+    var named = !!project.data.names, layers = [['req', '需求', '当初为什么做']].concat(
+      named ? [['object', '业务对象', '业务上叫什么']] : [], [['table', '数据表', '存在哪里'], ['page', '页面和接口', '谁在用']]);
+    var nodes = [], links = [], at = new Map(), cut = narrow ? 14 : 22;
+    function put(layer, label, title, target, over) {
+      var node = { layer: layer, label: label, title: title, target: target, over: over, centre: !!centre && target === centre };
+      nodes.push(node);
+      return node;
+    }
+    prs.forEach(function (r) { at.set(r, put(0, short(r.name + ' ' + r.row[1], cut), r.name + ' ' + r.row[1], r)); });
+    tables.forEach(function (t) {
+      var node = put(layers.length - 2, short(t.name, cut), t.name, t), known = business(t);
+      at.set(t, node);
+      if (!known) return;
+      node.top = put(1, known[0], known[1], t, node);
+      links.push({ a: node.top, b: node });
+    });
+    var bottom = pages.map(function (p) {
+      if (p.group) return put(layers.length - 1, short(p.group, cut - 5) + '（' + p.members.length + '）', p.group + '：' + p.members.length + ' 个', p);
+      // Addresses differ at the end.
+      var name = p.node.name, method = p.node.row[1] ? p.node.row[1] + ' ' : '', room = cut - method.length - 1;
+      return put(layers.length - 1, name.length > cut ? method + '…' + name.slice(-room) : name, name, p.node);
+    });
+    prs.forEach(function (r) {
+      tablesOf(r).forEach(function (t) { var to = at.get(t.node); if (to) links.push({ a: at.get(r), b: to.top || to, maybe: !t.sure }); });
+    });
+    pages.forEach(function (p, i) {
+      var seen = new Map();
+      p.members.forEach(function (e) {
+        fits(tablesOf(e)).forEach(function (t) { if (at.has(t.node)) seen.set(at.get(t.node), seen.get(at.get(t.node)) || t.sure); });
+        // Straight to a requirement only if the picture is about one of the two.
+        if (centre && centre.kind !== 'table') changers(e).forEach(function (r) { if (at.has(r.node)) seen.set(at.get(r.node), true); });
+      });
+      seen.forEach(function (certainly, node) { links.push({ a: node, b: bottom[i], maybe: !certainly }); });
+    });
+    if (centre && !centre.group) {  // of a group all is about it
+      links.forEach(function (l) {
+        l.lit = l.a.centre || l.b.centre || (l.a.over === l.b && links.some(function (o) {
+          return (o.a.centre && o.b === l.a) || (o.b.centre && o.a === l.b);
+        }));
+        if (l.lit) l.a.lit = l.b.lit = true;
+      });
+      nodes.forEach(function (n) { if (n.centre) n.lit = true; });
+    }
+    return { layers: layers, nodes: nodes, links: links, tables: tables, prs: prs, pages: pages, all: all };
+  }
+  function mapAddress(project, centre) {
+    var base = address(project.name);
+    return centre ? base + '/map/' + (centre.group ? 'group/' + encodeURIComponent(centre.group) : centre.kind + '/' + encodeURIComponent(centre.key)) : base;
+  }
+  function calls(table) { var known = business(table); return known ? known[0] : table.name; }
+  function describe(project, centre, drawn) {
+    function part(shown, all, unit) { return num(all) + ' ' + unit + (shown < all ? '，画了 ' + num(shown) + ' ' + unit.charAt(0) : ''); }
+    var entries = drawn.pages.reduce(function (sum, p) { return sum + p.members.length; }, 0);
+    var grouped = drawn.pages.some(function (p) { return p.group; });
+    if (!centre) {
+      var d = project.data;
+      return [el('p', '', '这里只是一部分：画了' + (drawn.tables.length < d.table.length ? '牵连最广的 ' + drawn.tables.length + ' 张表（全部 ' + num(d.table.length) + ' 张）' : '全部 ' + d.table.length + ' 张表') + '，和它们相连的 ' +
+        drawn.prs.length + ' 个 PR / issue（全部 ' + num(d.requirement.length) + ' 个）、' + num(entries) + ' 个接口和任务' + (grouped ? '（按地址归成 ' + drawn.pages.length + ' 组，全部 ' : '（全部 ') + num(d.entry.length) + ' 个）。'),
+        el('p', '', '点一个名称，或者在上面搜，就换成以它为中心。')];
+    }
+    var rows = el('dl', '');
+    function say(head, value) { if (value) add(rows, [el('dt', '', head), el('dd', '', value)]); }
+    var known = !centre.group && business(centre), title = centre.group ? centre.group : centre.name;
+    var using = part(entries, drawn.all.entries, '个接口和任务') + (grouped ? '（按地址归成 ' + drawn.pages.length + ' 组）' : '') + (drawn.all.possible ? '，其中 ' + num(drawn.all.possible) + ' 个只是可能' : '');
+    var changed = num(drawn.all.prs) + ' 个 PR / issue' + (drawn.prs.length < drawn.all.prs ? '，画了' + (centre.kind === 'table' ? '最近的 ' : '其中 ') + drawn.prs.length + ' 个' : '');
+    var names = drawn.tables.map(calls).join('、') + (drawn.tables.length < drawn.all.tables ? ' 等 ' + drawn.all.tables + ' 张' : '');
+    if (centre.kind === 'table') {
+      if (known) { title = known[0]; say('是什么', known[1]); }
+      say('存在哪里', centre.name + ' 表');
+      say('谁在用', drawn.all.entries ? using : '没有查到，不等于没有');
+      say('为什么改过', drawn.all.prs ? changed : '没有查到');
+      if (drawn.all.beside.length) say('常一起用的', drawn.all.beside.map(calls).join('、'));
+    } else if (centre.kind === 'requirement') {
+      title = centre.name + ' ' + centre.row[1];
+      say('改过的表', names); say('改过的接口', drawn.all.entries ? using : '');
+    } else {
+      if (centre.group) say('是什么', '地址或类型相同的 ' + using);
+      say('用到什么', names || '没有查到'); say('为什么改过', drawn.all.prs ? changed : '没有查到');
+    }
+    return [el('h3', '', title), rows, el('p', '', link('', centre.group ? address(project.name, 'entry') + '?' + encodeURIComponent(centre.group) : href(centre),
+      centre.group ? '列出这些接口' : '看全部关系和代码位置'))];
+  }
+  function mapOf(project, centre) {
+    if (!project.nodes.some(function (n) { return n.kind === 'table'; })) return null;
+    var box = el('div', 'omap'), stage = el('div', 'omap-stage', s('svg', { 'aria-hidden': 'true' }));
+    var about = el('div', 'omap-about'), modes = el('div', 'omap-modes'), found = el('div', 'kg-found');
+    [['3d', '三维'], ['flat', '平面']].forEach(function (m) {
+      var b = el('button', '', m[1]);
+      b.type = 'button'; b.dataset.mode = m[0]; b.setAttribute('aria-pressed', String(m[0] === '3d'));
+      modes.appendChild(b);
+    });
+    modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', '怎么看');
+    var ask = el('input', 'kg-filter'), back = button('kg-more', '回到牵连最广的表', function () { go(null); });
+    ask.type = 'search'; ask.placeholder = '换一个中心：' + (project.data.names ? '业务名、' : '') + '表、接口或 PR'; ask.setAttribute('aria-label', '换一个中心');
+    add(box, [el('div', 'omap-bar', modes, ask, back, el('p', 'omap-tip', el('span', '', '左右拖动可以转。'), '虚线表示可能。')), found, stage, about]);
+    var part = el('section', 'kg-part kg-map', el('h2', '', '三维图'), project.data.names
+      ? el('p', 'muted', '业务对象的中文名和说明是 AI 根据代码里的表名和字段写的，没有经过 ' + project.name + ' 项目方确认，可能不准。') : null, box);
+    var map = null, narrow = false;
+    function draw() {
+      narrow = stage.clientWidth < 640;
+      var drawn = picture(project, centre, narrow);
+      map.show(drawn.layers, drawn.nodes, drawn.links);
+      about.textContent = '';
+      add(about, describe(project, centre, drawn));
+      back.hidden = !centre;
+    }
+    function go(next) {
+      if (next === centre) return;
+      centre = next; found.textContent = ''; ask.value = '';
+      history.pushState(null, '', mapAddress(project, centre));
+      draw();
+    }
+    var choices = [];
+    ask.addEventListener('input', function () {
+      var words = ask.value.toLowerCase().split(/\s+/).filter(Boolean);
+      found.textContent = ''; choices = [];
+      if (!words.length) return;
+      choices = project.nodes.filter(function (n) {
+        return (n.kind === 'table' || n.kind === 'entry' || n.kind === 'requirement') && words.every(function (w) { return textOf(n).indexOf(w) >= 0; }) && inMap(n);
+      }).map(function (n) { return { node: n, rank: Math.min(rank(n.name, words), rank(calls(n), words)) }; })
+        .sort(function (a, b) { return (b.node.kind === 'table') - (a.node.kind === 'table') || a.rank - b.rank || a.node.name.length - b.node.name.length; });
+      add(found, choices.length ? choices.slice(0, 8).map(function (c) {
+        var n = c.node, known = business(n);
+        return button('', [dot(n.kind), known ? known[0] + ' ' : '', short(n.name + (n.kind === 'requirement' ? ' ' + n.row[1] : ''), 60)], function () { go(n); });
+      }).concat(choices.length > 8 ? el('span', 'muted', '还有 ' + (choices.length - 8) + ' 个，多写几个字') : []) : el('span', 'muted', '没有找到和表、接口或 PR 有关系的。'));
+    });
+    ask.addEventListener('keydown', function (e) { if (e.key === 'Enter' && choices.length) { e.preventDefault(); go(choices[0].node); } });
+    // It is measured once it is in the page.
+    part.start = function () {
+      map = window.LayerMap(box, function (node) { go(node.target); });
+      draw();
+      var wide = stage.clientWidth;
+      if (window.ResizeObserver) new ResizeObserver(function () {
+        if (!stage.clientWidth || stage.clientWidth === wide) return;
+        wide = stage.clientWidth;
+        if ((wide < 640) !== narrow) draw(); else map.size();
+      }).observe(stage);
+    };
+    return part;
+  }
   function overview(project) {
     var groups = Object.create(null), tables = new Map(), links = Object.create(null);
     project.nodes.forEach(function (n) {
       if (n.kind !== 'entry') return;
-      var name = n.row[1] ? group(n.row[0]) : ENTRY[n.row[2]] || n.row[2];
+      var name = groupOf(n);
       only(['writes', 'reads'], n.out).forEach(function (e) {
         groups[name] = (groups[name] || 0) + 1;
         tables.set(e.to, (tables.get(e.to) || 0) + 1);
@@ -410,7 +621,7 @@
         Object.keys(links).map(function (k) { return links[k]; }).map(function (l) { return [left.indexOf(l[0]), right.indexOf(l[1]), l[2], l[3] || 'is-read']; })
           .filter(function (l) { return l[0] >= 0 && l[1] >= 0; }), '接口和表的关系'));
   }
-  function showProject(project, kind, filter) {
+  function showProject(project, kind, filter, centre) {
     var d = project.data, info = index.projects.find(function (p) { return p.name === project.name; });
     trail([[project.name, kind ? address(project.name) : null]].concat(kind ? [[LABEL[kind]]] : []));
     var gh = link('', d.url, d.url.replace('https://github.com/', ''));
@@ -430,8 +641,11 @@
       d.unknown.forEach(function (u) { missed[u[0]] = (missed[u[0]] || 0) + 1; });
       var told = { call: '处调用查不到去向', entry: '个接口有一部分看不懂', declaration: '处声明看不懂', request: '处页面请求没对上接口', language: '种语言没有分析' };
       var what = Object.keys(told).filter(function (k) { return missed[k]; }).map(function (k) { return num(missed[k]) + ' ' + told[k]; });
-      return show([head, tabs, overview(project) || el('p', 'muted', '没有查到接口读写表的关系，可以从上面的分类往下看。'),
+      var map = mapOf(project, centre || null);
+      show([head, tabs, map, overview(project) || el('p', 'muted', '没有查到接口读写表的关系，可以从上面的分类往下看。'),
         what.length ? el('p', 'kg-warn', '没查清的：' + what.join('，') + '。') : null]);
+      if (map) map.start();
+      return;
     }
     if (kind === 'library') {
       return show([head, tabs, list(d.libraries, function (l) {
@@ -459,7 +673,8 @@
   }
   function textOf(node) {
     if (!node.text) {
-      var more = node.kind === 'requirement' || node.kind === 'table' ? node.row[1] : node.kind === 'code' ? node.project.path(node.file) : '';
+      var known = business(node);
+      var more = known ? node.row[1] + ' ' + known[0] : node.kind === 'requirement' || node.kind === 'table' ? node.row[1] : node.kind === 'code' ? node.project.path(node.file) : '';
       node.text = (node.name + ' ' + more).toLowerCase();
     }
     return node.text;
@@ -591,7 +806,7 @@
     }
     result([
       ['entry', index.entry.map(function (e) { return { label: entryName(e[1], e[2], e[3]), t: e }; }).filter(function (i) { return fits(i.label); }), function (i) { return row1('entry', i.label, i.t, i.t[5]); }],
-      ['table', index.table.filter(function (t) { return fits(t[1] + ' ' + t[2]); }).map(function (t) { return { label: t[1], t: t }; }), function (i) { return row1('table', i.label, i.t, i.t[1]); }],
+      ['table', index.table.filter(function (t) { return fits(t.slice(1).join(' ')); }).map(function (t) { return { label: t[1], t: t }; }), function (i) { var item = row1('table', i.label, i.t, i.t[1]); if (i.t[4]) add(item, el('span', 'muted', i.t[4])); return item; }],
       libraries()
     ], el('p', 'kg-all', button('btn btn-secondary', '在函数、PR 和文件里也查', function (event) {
       event.target.disabled = true; event.target.textContent = '正在读取全部项目…';
@@ -631,7 +846,12 @@
     show([el('p', 'muted', '正在读取 ' + parts[0] + ' 的图谱…')]);
     open(parts[0]).then(function (project) {
       if (mine !== turn) return;
-      if (parts.length > 2) showNode(project, parts[1], parts[2]);
+      if (parts[1] === 'map') {
+        var centre = parts[2] === 'group' ? { group: parts[3], members: project.nodes.filter(function (n) { return n.kind === 'entry' && groupOf(n) === parts[3]; }) }
+          : project.byKey[parts[2] + '/' + parts[3]];
+        if (!centre || (centre.group ? !centre.members.length : !inMap(centre))) return missing('三维图里没有“' + (parts[3] || '') + '”。项目更新后，名字可能变了。');
+        showProject(project, '', '', centre);
+      } else if (parts.length > 2) showNode(project, parts[1], parts[2]);
       else showProject(project, LABEL[parts[1]] ? parts[1] : '', filter);
     }, failed);
   }
