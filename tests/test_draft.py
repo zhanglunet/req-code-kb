@@ -143,6 +143,8 @@ class Files(unittest.TestCase):
             CREATE TABLE users (id INT PRIMARY KEY, may SET('read', 'write') COMMENT 'rights', feels mood,
                 kind TEXT, state TEXT, CHECK (kind = 'guest' OR state IN ('new')),
                 level TEXT CHECK (level IS NULL OR level IN ('a', 'b')),
+                any1 TEXT CHECK ((any1)::text = ANY ((ARRAY['x'::character varying, 'y'::character varying])::text[])),
+                any2 TEXT CHECK (any2 LIKE ANY (ARRAY['x%', 'y%'])), any3 TEXT CHECK (any3 >= ANY (ARRAY['x'])),
                 bad TEXT CHECK (NOT (bad IN ('x', 'y'))), worse TEXT CHECK (worse NOT IN ('x')),
                 more TEXT CHECK (more = 'z' OR more IN ('x', 'y')), long TEXT CHECK (long LIKE 'z%' OR long IN ('x')),
                 sure TEXT CHECK (sure IS NOT NULL AND sure IN ('x')));
@@ -152,7 +154,7 @@ class Files(unittest.TestCase):
         made = reader.tables["users"]
         self.assertEqual({n: c.enum for n, c in made.columns.items()}, {
             "may": [], "feels": ["low", "ok", "glad"], "kind": [], "state": [], "level": ["a", "b"],
-            "bad": [], "worse": [], "more": [], "long": [], "sure": ["x"]})
+            "any1": ["x", "y"], "any2": [], "any3": [], "bad": [], "worse": [], "more": [], "long": [], "sure": ["x"]})
         self.assertEqual((made.key, made.columns["may"].says), ([], "rights\n可以同时取几个：read、write"))
 
     def test_a_named_key_that_is_dropped(self):

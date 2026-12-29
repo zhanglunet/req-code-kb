@@ -494,6 +494,9 @@ class Reader:
             if words[i + 1:i + 3] == ["in", "("]:
                 inside = tokens[i + 3:_closing(tokens, i + 2)]
             elif "any" in words[i + 1:i + 8]:  # as PostgreSQL writes it down
+                by = {t.word for t in tokens[i + 1:i + 1 + words[i + 1:].index("any")]}
+                if not {"="} <= by or by & {"<", ">", "!", "~", "like", "ilike", "similar"}:
+                    continue
                 inside = tokens[i + 1:]
             else:
                 continue
