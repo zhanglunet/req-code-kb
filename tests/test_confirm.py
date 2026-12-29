@@ -144,6 +144,18 @@ class Confirm(unittest.TestCase):
         self.assertNotIn("label", self.read("mappings.json")["mappings"]["Book"])
         self.assertEqual(self.read("aliases.json")["aliases"], {})
 
+    def test_a_name_that_is_another_name_of_something_else(self):
+        _, said = self.answer({"Loan": {"use": "yes", "name": "借阅", "also": "单子"}, "Book": {"use": "yes", "name": "单子"}})
+        self.assertIn("Book 和 Loan 都叫“单子”", said)
+        self.assertNotIn("label", self.read("mappings.json")["mappings"]["Book"])
+
+    def test_a_question_answered_later(self):
+        asked = {"question": "几本？", "where": "周报"}
+        for expect, wanted in (("", "待确认（在这里核对：周报）"), ("28", "28（在这里核对：周报）"), ("28", "28（在这里核对：周报）"), ("30", None)):
+            _, said = self.answer({}, probes=[asked | {"expect": expect}])
+            self.assertEqual("没有改" in said, wanted is None, said)
+            self.assertEqual(self.read("probes.json")["probes"], [{"question": "几本？", "expect": wanted or "28（在这里核对：周报）"}])
+
     def test_nothing_changes_when_it_cannot_be_read(self):
         before = {path.name: path.read_bytes() for path in self.out.iterdir()}
         self.assertIn("不是给这份初稿的", self.answer({}, id="other")[1])

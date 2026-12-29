@@ -265,6 +265,8 @@ def _one(documents: dict, one: dict, answer: dict, told: dict) -> None:
     if name := _clean(answer.get("name")):
         same = [t for t, m in documents[MAPPINGS]["mappings"].items()
                 if t != type_ and _key(str(m.get("label") or "")) == _key(name)]
+        same += [str(to) for alias, to in documents[ALIASES]["aliases"].items()
+                 if _key(alias) == _key(name) and to != type_ and to not in same]
         if same:
             told["problems"].append(f"{type_} 和 {'、'.join(same)} 都叫“{name}”，{type_} 的没有写，要问清楚怎么区分。")
         else:
@@ -354,7 +356,14 @@ def _probes(document: dict, answers, told: dict) -> None:
     probes = document["probes"]
     for one in map(_dict, answers if isinstance(answers, list) else []):
         question, expect, where = (_clean(one.get(key)) for key in ("question", "expect", "where"))
-        if not question or any(_dict(p).get("question") == question and _dict(p).get("expect") != OPEN for p in probes):
+        if not question:
+            continue
+        # One that was asked before without an answer can still get one.
+        settled = [text for p in map(_dict, probes) if p.get("question") == question
+                   and not (text := str(p.get("expect") or "")).startswith(OPEN)]
+        if settled:
+            if expect and settled[0].partition("（在这里核对：")[0] != expect:
+                told["problems"].append(f"验收问题“{question}”已经有答案“{settled[0]}”，这次答的是“{expect}”，没有改。")
             continue
         probes[:] = [p for p in probes if _dict(p).get("question") != question]
         probes.append({"question": question, "expect": (expect or OPEN) + (f"（在这里核对：{where}）" if where else "")})
