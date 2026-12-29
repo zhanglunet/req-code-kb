@@ -662,6 +662,14 @@ class Project:
                     and isinstance(part.slice, ast.Tuple):
                 waiting += [(item, path) for item in part.slice.elts[1:]]
 
+    def asked(self, node: ast.expr, path: str) -> list[Key]:
+        """What ``user_passes_test(check)`` asks before a view runs."""
+        node, path = self.alias(node, path)
+        if not isinstance(node, ast.Call) or tail(node.func) != "user_passes_test":
+            return []
+        given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "test_func"), None)
+        return [v.runs for v in self.eval(given, path) if self.is_function(v)]
+
     def alias(self, node: ast.expr, path: str) -> tuple[ast.expr, str]:
         """The expression a name stands for, wherever it was assigned,
         and the file it is in; the node itself if it is not a name."""

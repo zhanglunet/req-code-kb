@@ -518,6 +518,7 @@ class _Finder:
             found += [key for key in (*self.functions(node, path), *self.functions(node.func, path))
                       if key[0] in self.project.outside
                       and isinstance(self.project.node(key), (ast.FunctionDef, ast.AsyncFunctionDef))]
+            found += self.project.asked(node.func, path)
             node = node.args[0] if node.args else None
         return found
 

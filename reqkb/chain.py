@@ -415,12 +415,14 @@ class _Reader:
         project = self.project
         owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
         value = Value("instance", *key[2][:2], made=key[2][2])
+        fields, meta = self._declared(owners), self._meta(owners)
         for method in dict.fromkeys(m for owner in owners for m in project.class_of(owner).methods):
-            if method.startswith("clean_") and name == "_clean_fields":
+            cleaned = method.removeprefix("clean_")
+            if method.startswith("clean_") and name == "_clean_fields" and (
+                    cleaned in fields or not self._left_out(meta, cleaned)):
                 for found in project.attribute(value, method):
                     if project.is_function(found) and found.path not in project.outside:
                         self._lead(step, found.runs, 0, CALL)
-        fields, meta = self._declared(owners), self._meta(owners)
         for call, path in fields.values():
             if isinstance(call, ast.Call) and tail(call.func) in ("ModelChoiceField", "ModelMultipleChoiceField"):
                 for part in [*call.args[:1], *(k.value for k in call.keywords if k.arg == "queryset")]:
@@ -542,10 +544,12 @@ class _Reader:
                     if isinstance(call, ast.Call) and tail(call.func) == "receiver" and call.args:
                         add(call.args[0], call, path, [(path, index)])
             for call in file.calls:
-                if isinstance(call.func, ast.Attribute) and call.func.attr == "connect" and call.args \
+                if isinstance(call.func, ast.Attribute) and call.func.attr == "connect" \
                         and tail(call.func.value) in _SIGNALS:
+                    told = call.args[0] if call.args else next(
+                        (k.value for k in call.keywords if k.arg == "receiver"), None)
                     add(call.func.value, call, path,
-                        [v.key for v in project.eval(call.args[0], path) if project.is_function(v)])
+                        [v.key for v in project.eval(told, path) if project.is_function(v)])
         return found
 
     def _told(self, step: Step, line: int, model: Key, signals: Iterable[str], way: str = FRAMEWORK) -> None:
@@ -625,6 +629,8 @@ class _Reader:
                 for value in self.project.eval(part.args[0], path):
                     for key in self._runs(value):
                         self._lead(step, key, part.lineno, DEPENDS)
+        for key in self.project.asked(node, path):
+            self._lead(step, key, node.lineno, DECORATOR)
         called = node.func if isinstance(node, ast.Call) else node
         for value in self.project.eval(called, path):
             keys = self._runs(value)

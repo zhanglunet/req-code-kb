@@ -735,6 +735,35 @@ class DjangoAlone(unittest.TestCase):
                 ran = self.ran("def view(request): Log.objects.create()\n", models=models)
                 self.assertEqual(("ANY", "shop_historicallog") in ran, written)
 
+    def test_who_may_see_a_view(self):
+        start = ("from django.contrib.auth.decorators import user_passes_test\n"
+                 "def check(user): return Log.objects.exists()\nchecked = user_passes_test(check)\n")
+        for before, url in (("@user_passes_test(check)\n", "views.view"), ("@checked\n", "views.view"),
+                            ("@user_passes_test(test_func=check)\n", "views.view"),
+                            ("", "views.user_passes_test(views.check)(views.view)"), ("", "views.checked(views.view)")):
+            with self.subTest(before + url):
+                self.assertEqual(self.ran(f"{start}{before}def view(request): pass\n", url),
+                                 {("ANY", "auth_user"): ["read"], ("ANY", "shop_log"): ["read"]})
+
+    def test_only_fields_of_a_form_are_cleaned(self):
+        for fields, extra, read in (("[]", "", False), ("['tags']", "", True), ("'__all__'", "", True),
+                                    ("[]", "    tags = forms.CharField()\n", True)):
+            with self.subTest(fields + extra):
+                ran = self.ran("from django import forms\nclass F(forms.ModelForm):\n" + extra +
+                               f"    class Meta:\n        model = Shop\n        fields = {fields}\n"
+                               "    def clean_tags(self): Log.objects.get()\n"
+                               "def view(request): F(request.POST).is_valid()\n")
+                self.assertEqual(("ANY", "shop_log") in ran, read)
+
+    def test_a_receiver_given_by_name(self):
+        for given in ("told", "receiver=told"):
+            with self.subTest(given):
+                ran = self.ran("from django.db.models.signals import post_save\n"
+                               "def told(**kwargs): Log.objects.create()\n"
+                               f"post_save.connect({given}, sender=Item)\n"
+                               "def view(request): Item.objects.create()\n")
+                self.assertIn(("ANY", "shop_log"), ran)
+
     def test_a_named_table_that_joins(self):
         models = self.MODELS.replace("ManyToManyField(Tag)", "ManyToManyField(Tag, db_table='links')")
         for body in ("Shop().tags.clear()", "Tag().shop_set.clear()", "Shop().delete()", "F(request.POST).save()"):
