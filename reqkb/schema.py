@@ -388,7 +388,8 @@ def _in_python(project: Project) -> Iterator[tuple[str, int, str]]:
 # --- JavaScript and TypeScript ------------------------------------------------------
 
 def _prisma(path: str, text: str) -> Iterator[Made]:
-    enums = {m[1]: re.findall(r"^\s*([A-Za-z]\w*)", m[2], re.M)
+    enums = {m[1]: [stored or name for name, stored in re.findall(
+        r'^[ \t]*([A-Za-z]\w*)(?:[^\n/]*?[^@\n/]@map\(\s*(?:name:\s*)?"([^"]+)")?', m[2], re.M)]
              for m in re.finditer(r"^enum\s+(\w+)\s*\{(.*?)^\s*\}", text, re.M | re.S)}
     blocks = list(re.finditer(r"((?:^[ \t]*///[^\n]*\n)*)^model\s+(\w+)\s*\{(.*?)^\s*\}", text, re.M | re.S))
     mapped, columns = {}, {}

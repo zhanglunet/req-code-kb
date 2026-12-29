@@ -137,6 +137,20 @@ class Files(unittest.TestCase):
         self.assertEqual((made.key, [*made.columns]), (["order_id"], ["order_id", "number", "shop"]))
         self.assertEqual((made.columns["number"].unique, made.columns["shop"].to), (True, ("shops", "id")))
 
+    def test_what_a_column_may_hold(self):
+        reader, = read_files({"db/1.sql": """
+            CREATE TYPE mood AS ENUM ('sad', 'ok');
+            CREATE TABLE users (id INT PRIMARY KEY, may SET('read', 'write') COMMENT 'rights', feels mood,
+                kind TEXT, state TEXT, CHECK (kind = 'guest' OR state IN ('new')),
+                level TEXT CHECK (level IS NULL OR level IN ('a', 'b')));
+            ALTER TYPE mood ADD VALUE IF NOT EXISTS 'glad' AFTER 'ok';
+            ALTER TYPE mood RENAME VALUE 'sad' TO 'low';
+            ALTER TABLE users DROP COLUMN id;"""})
+        made = reader.tables["users"]
+        self.assertEqual({n: c.enum for n, c in made.columns.items()}, {
+            "may": [], "feels": ["low", "ok", "glad"], "kind": [], "state": [], "level": ["a", "b"]})
+        self.assertEqual((made.key, made.columns["may"].says), ([], "rights\n可以同时取几个：read、write"))
+
     def test_two_schemas(self):
         """The schema may be left out, but two that are told are two tables."""
         reader, = read_files({"db/1.sql": """CREATE TABLE shop.orders (id INT); CREATE TABLE crm.orders (id INT);
@@ -382,7 +396,7 @@ export const posts = sqliteTable("posts", {
 });
 const db = drizzle(env.DB);'''
         prisma = '''enum State {
-  DRAFT
+  DRAFT @map("draft") // @map("no")
   LIVE
 }
 
@@ -410,6 +424,7 @@ model Post {
             name = next(n for n, m in mappings.items() if m["table"] == table)
             self.assertEqual([*model[name]["relations"].values()], [next(n for n in model if n != name)])
             self.assertEqual({v.lower() for v in model[name]["attributes"]["state"]["enum"]}, {"draft", "live"})
+            self.assertIn("draft", model[name]["attributes"]["state"]["enum"])  # as it is stored
 
 
 if __name__ == "__main__":

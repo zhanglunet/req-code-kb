@@ -265,6 +265,17 @@ class Reader:
                 if at < len(tokens) and (made := self._find(_name(tokens[at]))):
                     for part in _parts(tokens[at + 1:]):
                         made = self._alter(text, made, part)
+            elif words[:2] == ["alter", "type"] and "value" in words:
+                values = [_quoted(t) for t in tokens if t.kind == "text"]
+                type_ = _name(tokens[2]).rpartition(".")[2].casefold()
+                known = [self.enums.get(type_, []), *(
+                    c.enum for made in self.tables.values() for c in made.columns.values()
+                    if _plain(c.written).rpartition(".")[2].casefold() == type_)]
+                for enum in known:
+                    if words[3] == "add" and enum and values[0] not in enum:
+                        enum.append(values[0])
+                    elif words[3] == "rename" and len(values) == 2:
+                        enum[:] = [values[1] if v == values[0] else v for v in enum]
             elif words[:2] == ["drop", "table"]:
                 at = 2 + _after(words[2:], "if", "exists")
                 for part in _parts(tokens[at:]):
@@ -384,6 +395,8 @@ class Reader:
             elif words[1] == "column" or len(tokens) == 2:
                 made.columns.pop(_name(tokens[at]), None)
                 made.rules = [rule for rule in made.rules if rule[1] != _name(tokens[at])]
+                if _name(tokens[at]) in made.key:
+                    made.key = []
         elif words[:1] == ["alter"] and "type" in words:
             at = 2 if words[1] == "column" else 1
             if column := made.columns.get(_name(tokens[at])):
@@ -406,8 +419,10 @@ class Reader:
         written = text.sql[tokens[1].start:tokens[ends - 1].end] if ends > 1 else ""
         column = Column(name, kind_of(written), text.path, tokens[0].line, " ".join(written.split()))
         column.says = "\n".join(filter(None, (text.said_above(tokens[0].line), text.behind.get(tokens[-1].line))))
-        if words[1:2] in (["enum"], ["set"]):
+        if words[1:2] == ["enum"]:
             column.enum = [_quoted(t) for t in tokens[2:ends] if t.kind == "text"]
+        elif words[1:2] == ["set"]:  # also several of them, and none
+            several = "可以同时取几个：" + "、".join(_quoted(t) for t in tokens[2:ends] if t.kind == "text")
         elif tokens[1:] and tokens[1].kind == "name":
             column.enum = list(self.enums.get(_name(tokens[1]).rpartition(".")[2].casefold(), ()))
         if column.kind == STRING and _NOW_RE.search(text.sql[tokens[0].start:tokens[-1].end]):
@@ -433,6 +448,8 @@ class Reader:
                 self._check(made, tokens[i + 1:], called)
             elif words[i] == "comment" and i + 1 < len(tokens) and tokens[i + 1].kind == "text":
                 column.says = _quoted(tokens[i + 1])
+        if words[1:2] == ["set"]:
+            column.says = "\n".join(filter(None, (column.says, several)))
 
     def _rule(self, made: Made, tokens: list[_Token], words: list[str]) -> None:
         called = ""
@@ -461,6 +478,8 @@ class Reader:
         """``status IN ('open', 'done')``: all that the column may hold."""
         tokens = tokens[:_closing(tokens, 0) + 1]
         words = [token.word for token in tokens]
+        if "or" in words and len({_name(t) for t in tokens if t.kind == "name"} & made.columns.keys()) > 1:
+            return  # only holds for some rows
         for i, word in enumerate(words):
             if tokens[i].kind != "name" or (column := made.columns.get(_name(tokens[i]))) is None:
                 continue
