@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from .chain import MENTION, Table, _snake
 from .interfaces import DYNAMIC
 from .javaproject import JavaProject, JType, is_test_file
-from .javaread import SETTINGS_RE
+from .javaread import OF_ONE_PROFILE_RE, SETTINGS_RE
 from .sqltables import HOLE, READ, WRITE, looks_like_sql, tables_in
 
 _MAPPER_RE = re.compile(r"<mapper\b[^>]*?\bnamespace\s*=\s*[\"']([^\"']+)[\"']", re.S)
@@ -247,7 +247,7 @@ class JavaTables:
         """Of the module that a file is in, or else of any one."""
         best, value = -1, ""
         for at, found in self.settings.items():
-            if name not in found:
+            if name not in found or is_test_file(at) or OF_ONE_PROFILE_RE.search(at.rpartition("/")[2]):
                 continue
             shared = next((n for n, (a, b) in enumerate(zip(at.split("/"), path.split("/"))) if a != b), 0)
             if shared > best:

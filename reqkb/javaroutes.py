@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from .entries import HTTP, LABELS, MESSAGE, SCHEDULE, TASK
 from .interfaces import DYNAMIC
 from .javaproject import JavaProject, JType, Target, is_test_file
+from .javaread import OF_ONE_PROFILE_RE
 from .javatables import JavaTables
 from .routes import ANY
 from .sqltables import HOLE
@@ -131,7 +132,7 @@ class JavaRoutes:
         closest to a file; nothing if several are as close."""
         best, found = -1, set()
         for at, settings in self.tables.settings.items():
-            if is_test_file(at) or re.search(r"[-]\w+\.(?:ya?ml|properties)$", at.rpartition("/")[2]):
+            if is_test_file(at) or OF_ONE_PROFILE_RE.search(at.rpartition("/")[2]):
                 continue
             shared = next((n for n, (a, b) in enumerate(zip(at.split("/"), path.split("/"))) if a != b), 0)
             text = joined(settings.get("server.servlet.context-path") or settings.get("server.context-path")

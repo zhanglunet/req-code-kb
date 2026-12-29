@@ -20,6 +20,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+# Settings of one environment, such as application-dev.yml, are not taken for all.
+OF_ONE_PROFILE_RE = re.compile(r"-[\w-]+\.(?:ya?ml|properties)$")
 SETTINGS_RE = re.compile(r"(?:^|/)(?:application|bootstrap)[\w-]*\.(?:ya?ml|properties)$")
 JAVA_TYPES = {
     "class_declaration": "class", "interface_declaration": "interface", "enum_declaration": "enum",

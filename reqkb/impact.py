@@ -209,13 +209,15 @@ class _View:
         if self.web is None:
             return None
         found = self.web.place(path, name)
-        if not found and path.endswith(".java"):
-            # A class of Java that only holds data is no step of its own.
+        if path.endswith(".java"):
+            # What only holds data is no step of its own, so ask for the
+            # methods that name it. A class may name it for one of many.
             users = {(user["path"], user["name"]) for d in self.files[path]["defs"]
                      if not name or d["name"] == name or d["name"].startswith(f"{name}.")
-                     for user in self.certain(path, d) if not user["test"]}
+                     for user in self.certain(path, d)
+                     if not user["test"] and user["name"].rpartition(".")[2][:1].islower()}
             routes: dict[int, dict] = {}
-            for entry in (e for user in sorted(users) if user[1] for e in self.web.place(*user)):
+            for entry in (*found, *(e for user in sorted(users) for e in self.web.place(*user))):
                 old = routes.setdefault(entry["route"], entry)
                 if old is not entry:
                     old["sure"] |= entry["sure"]

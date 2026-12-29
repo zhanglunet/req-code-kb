@@ -114,6 +114,14 @@ class Chains(unittest.TestCase):
         self.assertEqual([local[1] for local in module.locals], ["p", "e", "lp", "lp"])
         self.assertEqual([d[0] for d in parsed.definitions], ["T", "T.m", "T.E", "T.E.k", "T.R"])
 
+    def test_settings_of_one_environment(self):
+        found = self.chains({
+            "src/main/resources/application-dev.yml": "api:\n  prefix: dev\n  only: dev\n",
+            "src/main/resources/application.yml": "api:\n  prefix: v1\n",
+            "AController": WEB + "@RestController class AController {\n  @GetMapping(\"/${api.prefix}/a\") void a() {}\n"
+                "  @GetMapping(\"/${api.only}/b\") void b() {}\n}\n"})
+        self.assertEqual(sorted(found), ["GET /<dynamic>/b", "GET /v1/a"])
+
     def test_endpoints(self):
         found = self.chains({
             "src/main/resources/application.yml": "server:\n  servlet:\n    context-path: /shop\napi:\n  v: v2\n",
@@ -437,8 +445,19 @@ class Chains(unittest.TestCase):
             SRC + "AController.java": "package shop;\n" + WEB + "@RestController public class AController {\n"
                 "  @PostMapping(\"/a\") String a(@RequestBody Form form) { return form.getName(); }\n"
                 "  @PostMapping(\"/b\") void b(@RequestBody Form form) {}\n  @GetMapping(\"/c\") void c() {}\n}\n"})
-        for what, expected in ((SRC + "Form.java", ["/a", "/b"]), ("Form.getName", ["/a"]), ("Form.getN", [])):
+        questions = [(SRC + "Form.java", ["/a", "/b"]), ("Form.getName", ["/a"]), ("Form.getN", [])]
+        for what, expected in questions:
             with self.subTest(what):
+                answer = json.loads(self.ask("impact", what, "--json"))
+                self.assertEqual([e["url"] for e in answer["endpoints"]], expected)
+        # With a getter that does more, it is a step of one of the two.
+        self.repo.commit("y", {
+            SRC + "Form.java": "package shop;\npublic class Form {\n  private String name;\n"
+                "  public String getName() { return clean(name); }\n  String clean(String x) { return x.trim(); }\n}\n",
+            SRC + "BController.java": "package shop;\n" + WEB + "@RestController public class BController {\n"
+                "  Form last;\n  @GetMapping(\"/d\") void d() {}\n}\n"})
+        for what, expected in questions[:2]:
+            with self.subTest(what, more=True):
                 answer = json.loads(self.ask("impact", what, "--json"))
                 self.assertEqual([e["url"] for e in answer["endpoints"]], expected)
 
