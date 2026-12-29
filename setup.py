@@ -3,10 +3,14 @@
 pip keeps the installed copy when the version has not changed. The last part
 of the version is therefore the number of commits, followed by the commit.
 Without the full history (an archive, a shallow clone) it stays the one in
-`reqkb/__init__.py`.
+`reqkb/__init__.py`. A source package built from a checkout keeps the version
+it was built with. PyPI does not accept the commit part, so
+.github/workflows/publish.yml sets REQKB_RELEASE=1 to leave it out.
 """
+import os
 import subprocess
 import sys
+from email import message_from_string
 from pathlib import Path
 
 from setuptools import setup
@@ -23,6 +27,9 @@ def _git(*args):
 
 
 def numbered(base):
+    packaged = HERE / "PKG-INFO"  # only in a source package
+    if packaged.exists():
+        return message_from_string(packaged.read_text(encoding="utf-8"))["Version"]
     # Only our own repository: not one that a copy of the sources lies in.
     if not (HERE / ".git").exists():
         return base
@@ -32,7 +39,8 @@ def numbered(base):
         count, commit = _git("rev-list", "--count", "HEAD"), _git("rev-parse", "--short=7", "HEAD")
     except (OSError, subprocess.CalledProcessError):
         return base
-    return f"{base.rpartition('.')[0]}.{count}+g{commit}"
+    version = f"{base.rpartition('.')[0]}.{count}"
+    return version if os.environ.get("REQKB_RELEASE") == "1" else f"{version}+g{commit}"
 
 
 VERSION = numbered(__version__)

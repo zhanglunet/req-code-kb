@@ -1,0 +1,20 @@
+{
+  "name": "req-code-kb",
+  "interface": {
+    "displayName": "码需知 reqkb"
+  },
+  "plugins": [
+    {
+      "name": "reqkb",
+      "source": {
+        "source": "local",
+        "path": "./plugins/reqkb"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

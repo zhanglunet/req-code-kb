@@ -1,0 +1,17 @@
+{
+  "name": "reqkb",
+  "description": "改代码前查影响，从接口或表查调用链，给项目接入需求和代码图谱",
+  "author": {
+    "name": "zhanglunet"
+  },
+  "homepage": "https://github.com/zhanglunet/req-code-kb/blob/main/docs/skills.md",
+  "repository": "https://github.com/zhanglunet/req-code-kb",
+  "license": "MIT",
+  "keywords": [
+    "requirements",
+    "impact-analysis",
+    "call-chain"
+  ],
+  "displayName": "码需知 reqkb",
+  "skills": "./skills/"
+}

@@ -1,0 +1,32 @@
+{
+  "name": "reqkb",
+  "description": "改代码前查影响，从接口或表查调用链，给项目接入需求和代码图谱",
+  "author": {
+    "name": "zhanglunet"
+  },
+  "homepage": "https://github.com/zhanglunet/req-code-kb/blob/main/docs/skills.md",
+  "repository": "https://github.com/zhanglunet/req-code-kb",
+  "license": "MIT",
+  "keywords": [
+    "requirements",
+    "impact-analysis",
+    "call-chain"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "码需知 reqkb",
+    "shortDescription": "需求和代码互查",
+    "longDescription": "改代码前查影响，从接口或表查调用链，给项目接入需求和代码图谱",
+    "developerName": "zhanglunet",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "改这个接口会影响谁？",
+      "哪些接口在用这张表？"
+    ],
+    "websiteURL": "https://github.com/zhanglunet/req-code-kb"
+  }
+}
