@@ -54,6 +54,7 @@ class _Step:
 class _Reader:
     def __init__(self, project: JavaProject, tables: JavaTables, routes: JavaRoutes) -> None:
         self.project, self.tables, self.routes = project, tables, routes
+        self.done: dict[Place, _Step] = {}
         self.listeners = self._listeners()
         self.asked = self._by_request()
 
@@ -106,7 +107,9 @@ class _Reader:
         return Place(target.path, target.method, on._replace(dims=0))
 
     def read(self, place: Place) -> _Step:
-        step = _Step()
+        if place in self.done:
+            return self.done[place]
+        step = self.done[place] = _Step()  # empty for those it leads to, if they lead back here
         if place.method < 0:
             self._statement(step, place)
             return step
@@ -127,7 +130,11 @@ class _Reader:
         """Without constructors that do nothing, but with what they imply."""
         for target, how in targets:
             made = self.project.of(target)
-            if made["name"] == "<init>" and not made["uses"]:
+            if made["name"] == "<fields>":
+                step = self.read(self.place(target))  # most only make a list or the like
+                if step.calls or step.tables or step.sql or any(not common for *_, common in step.unknown):
+                    yield target, how
+            elif made["name"] == "<init>" and not made["uses"]:
                 if depth < 20:  # not without end where classes extend each other
                     yield from self._made(self.project.implied(target), depth + 1)
             else:
@@ -149,7 +156,7 @@ class _Reader:
         for line, asked in one.selects:
             full = asked if "." in asked else f"{space}.{asked}"
             if to := self.statement(full):
-                self._lead(step, to, line, FRAMEWORK)
+                self._lead(step, to, line or one.line, FRAMEWORK)
 
     def statement(self, full: str) -> Place | None:
         space, _, name = full.rpartition(".")
@@ -248,6 +255,10 @@ class _Reader:
         kind, *rest = project.node(path, number)
         line = rest[2] if kind in ("new", "ref") else rest[3]
         targets = project.targets(path, number, on)
+        if kind == "new" or kind == "ref" and rest[1] == "<init>":
+            made = project.eval(path, number, on) if kind == "new" else project.class_named(path, rest[0], on)
+            if made and made.ours and not made.dims:
+                targets = [*targets, *project.defaults(made.name, made._replace(exact=True, seen=""))]
         for target, how in self._made(targets):
             if is_test_file(target.path):
                 continue

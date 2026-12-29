@@ -54,7 +54,7 @@ class Texts(unittest.TestCase):
                          {"server.port": "80", "a": "b"})
 
     def test_a_mapper(self):
-        space, found = read_mapper(
+        space, found, maps = read_mapper(
             '<?xml version="1.0"?>\n<!DOCTYPE mapper>\n<mapper namespace="a.B">\n'
             '  <resultMap id="r" type="X"><collection property="y" select="ys"/></resultMap>\n'
             '  <sql id="c">id</sql>\n  <!-- <select id="old">select 1 from gone</select> -->\n'
@@ -62,7 +62,7 @@ class Texts(unittest.TestCase):
             '    <where><if test="x &gt; 1">and a &lt; #{a}</if></where>\n  </select>\n</mapper>\n', "b.xml")
         self.assertEqual((space, [(s.kind, s.name, s.line, s.end) for s in found]),
                          ("a.B", [("sql", "c", 5, 5), ("select", "one", 7, 10)]))
-        self.assertEqual(found[1].selects, [(4, "ys")])
+        self.assertEqual((found[1].results, maps), (["r"], {"r": [(4, "ys")]}))
         self.assertNotIn("gone", found[1].sql)
 
 
@@ -454,6 +454,42 @@ class Chains(unittest.TestCase):
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "a": {"audit"}, "b": {"audit", "own"}, "c": {"other"}})
 
+    def test_first_values_of_fields(self):
+        head = "import org.springframework.jdbc.core.JdbcTemplate;\nimport java.util.*;\n"
+        found = self.chains({
+            "Db": head + "public class Db {\n  static JdbcTemplate db;\n"
+                "  static int del(String t) { return db.update(\"delete from one_\" + t); }\n"
+                + "".join(f"  static int {x}() {{ return db.update(\"delete from {x}\"); }}\n" for x in ("aa", "bb", "cc", "dd"))
+                + "}\n",
+            "Base": "public class Base { int n = Db.aa(); }\n",
+            "Sub": head + "public class Sub extends Base {\n  List<String> all = new ArrayList<>();\n  int m;\n"
+                "  { m = Db.bb(); }\n  static int once = Db.dd();\n}\n",
+            "Told": "public class Told extends Sub {\n  int k = Db.cc();\n  Told() { }\n  Told(int n) { this(); }\n}\n",
+            "Plain": head + "public class Plain { List<String> all = new ArrayList<>(); Plain again = new Plain(); }\n",
+            "AController": WEB + "@RestController class AController {\n"
+                "  @GetMapping(\"/a\") void a() { new Sub(); }\n  @GetMapping(\"/b\") void b() { new Told(1); }\n"
+                "  @GetMapping(\"/c\") void c() { new Plain(); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"aa", "bb"}, "b": {"aa", "bb", "cc"}, "c": set()})
+
+    def test_a_result_map_of_another_file(self):
+        head = "import org.apache.ibatis.annotations.Mapper;\n@Mapper public interface "
+        xml = '<mapper namespace="shop.%s">\n%s\n</mapper>\n'
+        found = self.chains({
+            "Users": head + "Users { Object all(); Object old(); }\n", "Roles": head + "Roles { Object find(Long id); }\n",
+            "src/main/resources/mapper/Common.xml": xml % ("Common",
+                '<resultMap id="user" type="X"><collection property="r" select="shop.Roles.find"/></resultMap>\n'
+                '<resultMap id="more" type="X" extends="user"><association property="n" select="note"/></resultMap>\n'
+                '<select id="note">select * from notes</select>'),
+            "src/main/resources/mapper/Users.xml": xml % ("Users",
+                '<select id="all" resultMap="shop.Common.user">select * from users</select>\n'
+                '<select id="old" resultMap="shop.Common.more">select * from old_users</select>'),
+            "src/main/resources/mapper/Roles.xml": xml % ("Roles", '<select id="find">select * from roles</select>'),
+            "AController": WEB + "@RestController class AController {\n  Users users;\n"
+                "  @GetMapping(\"/a\") void a() { users.all(); }\n  @GetMapping(\"/b\") void b() { users.old(); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"users", "roles"}, "b": {"old_users", "roles", "notes"}})
+
     def test_an_array_for_a_list_of_arguments(self):
         head = "import org.springframework.jdbc.core.JdbcTemplate;\n"
         found = self.chains({
@@ -622,6 +658,8 @@ class Chains(unittest.TestCase):
             SRC + "ServiceImpl.java": "package shop;\n/**\n * Keeps orders.\n *\n * @author x\n */\n@Service\n"
                 "public class ServiceImpl implements Service {\n  Repo repo;\n  public void add() { repo.add(); }\n}\n",
             SRC + "Unused.java": "package shop;\npublic class Unused { void x() {} }\n",
+            SRC + "Rates.java": "package shop;\npublic class Rates { static int start() { return 1; } }\n",
+            SRC + "Keeper.java": "package shop;\npublic class Keeper { static int n = Rates.start(); }\n",
             SRC + "AController.java": "package shop;\n" + WEB + "@RestController public class AController {\n"
                 "  Service service;\n  @PostMapping(\"/orders\") void add() { service.add(); }\n}\n",
             "src/test/java/shop/RepoTest.java": "package shop;\nclass RepoTest { @Test void adds() { new Repo().add(); } }\n",
@@ -633,6 +671,8 @@ class Chains(unittest.TestCase):
         self.assertEqual([(e["method"], e["url"]) for e in answer["endpoints"]], [("POST", "/orders")])
         self.assertEqual(answer["state"], "on")
         self.assertEqual(json.loads(self.ask("impact", SRC + "Unused.java", "--json"))["state"], "off")
+        answer = json.loads(self.ask("impact", SRC + "Rates.java", "--json"))
+        self.assertEqual([u["path"] for u in answer["used_by"]["code"]], [SRC + "Keeper.java"])
         answer = json.loads(self.ask("impact", SRC + "ServiceImpl.java", "--json"))
         self.assertEqual((answer["about"], answer["state"]), ("Keeps orders.", "on"))
         self.assertIn("写表 orders", self.ask("chain", "POST /orders"))

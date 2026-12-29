@@ -37,8 +37,10 @@ def link_java(modules: dict[str, JavaModule]) -> tuple[dict[_Key, list[Link]], C
                 add(own, (project.paths[parent.name], to), made["line"], "reference")
         for field in made["fields"]:
             _types(project, path, made["name"], field["type"], field["line"], own, add)
-        for number in made["methods"]:
-            method = project.method(path, number)
+        # What the values of fields use counts for the class.
+        first = [] if made["start"] is None else project.method(path, made["start"])["uses"]
+        for method in ({"def": made["def"], "returns": None, "params": [], "at": made["line"],
+                        "uses": first + made["static"]}, *(project.method(path, n) for n in made["methods"])):
             if method["def"] is None:
                 continue
             source = path, method["def"]

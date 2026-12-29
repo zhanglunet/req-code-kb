@@ -147,7 +147,7 @@ reqkb chain --language java
 | 定时任务 | `@Scheduled`，Quartz 的 `Job` |
 | 后台任务 | XXL-JOB 的 `@XxlJob` |
 | 消息消费 | Kafka、RabbitMQ、JMS、SQS、Pulsar、RocketMQ 的监听注解，Spring Cloud Stream，WebSocket 的 `@MessageMapping` |
-| 表 | MyBatis 的 XML 和注解（含 `<include>`、`resultMap` 里的子查询、`SqlProvider`），MyBatis-Plus 的 `BaseMapper` 和 `ServiceImpl`，JPA 的实体、`Repository` 和 `@Query`，`EntityManager`，`JdbcTemplate` 等写明的 SQL，MongoDB 的 `@Document` |
+| 表 | MyBatis 的 XML 和注解（含 `<include>`、`resultMap` 里的子查询，也包括写在别的 XML 里的、`SqlProvider`），MyBatis-Plus 的 `BaseMapper` 和 `ServiceImpl`，JPA 的实体、`Repository` 和 `@Query`，`EntityManager`，`JdbcTemplate` 等写明的 SQL，MongoDB 的 `@Document` |
 
 - **接口和实现类**：调用写在接口上时，接着查实现它的类。只有一个就当作确定；有几个时按 `@Qualifier`、`@Primary` 和字段名选，
   选不出来就全部列出，标“可能是这几个里的一个”。
@@ -155,6 +155,7 @@ reqkb chain --language java
 - **不是直接调用的**：`publishEvent` 会连到监听这个事件的方法，`@Async` 标“放到后台异步执行”，
   Feign 客户端的请求会连到同一个仓库里对应的接口。`@PreAuthorize("@ss.hasPermi(…)")` 里调用的方法（写在接口的方法或它的类上）、
   `@ModelAttribute` 的方法标为先执行。
+- **创建对象时**：`new` 会接着查构造函数、上一级的构造函数，以及字段的初始值和初始化代码块。Spring 自己创建的对象在启动时就建好了，不算进接口。
 - **SQL 的位置**：写在 XML 里的语句单独成为一步，标出 XML 文件和行号。`<if>` 里的部分也算，所以列出的是可能用到的表。
 - **读写**：JPA 默认会一起读出的关系算读，`LAZY` 的只在代码取它时算。级联保存或删除的表算“提到”。
 
