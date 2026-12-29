@@ -53,7 +53,7 @@ npx reqkb install
 
 装给 Cursor 或 Codex，在后面加 `--target cursor` 或 `--target codex`。
 
-有三个技能：改代码前查影响、从接口或表查调用链、给项目接入。只装技能、装成插件、更新和卸载，见[给 AI 工具装技能](docs/skills.md)。
+有四个技能：改代码前查影响、从接口或表查调用链、建本体并请业务人员确认、给项目接入。只装技能、装成插件、更新和卸载，见[给 AI 工具装技能](docs/skills.md)。
 
 ## 快速开始
 
@@ -132,7 +132,7 @@ reqkb impact PRD-31              # 一条需求涉及的接口和表
 用法、判断规则、查不到什么和准确程度，见[调用链](docs/chain.md)。
 
 项目里有 [ontology-core](https://github.com/zhanglunet/ontology-core) 格式的 `ontology/` 目录时，还能直接用业务名称查，例如 `reqkb impact 订单`，
-见[按业务对象查](docs/ontology.md)。还没有这个目录时，`reqkb ontology` 可以从代码写出一份初稿，再由人确认。
+见[按业务对象查](docs/ontology.md)。还没有这个目录时，`reqkb ontology` 可以从代码写出一份初稿，并附带一个网页，业务人员不懂技术也能填，填完再写回初稿。
 
 ## 给别的系统用
 

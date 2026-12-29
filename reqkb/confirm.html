@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<title>业务确认</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: #f8fafc; --card: #fff; --ink: #0f172a; --muted: #5b6b80; --line: #cbd5e1;
+  --accent: #1d4ed8; --on: #fff; --soft: #e8eefc; --warn: #92400e; --warn-soft: #fef3c7; }
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0b1120; --card: #111827; --ink: #f1f5f9; --muted: #94a3b8; --line: #3b4a61;
+  --accent: #8ab4ff; --on: #0b1120; --soft: #1b2a4a; --warn: #fcd34d; --warn-soft: #3a2c0a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 -apple-system,
+  BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; overflow-wrap: anywhere; }
+main, header > div, footer > div { max-width: 720px; margin: 0 auto; padding: 0 20px; }
+header { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); }
+header > div { padding-top: 10px; padding-bottom: 10px; font-size: 14px; color: var(--muted); }
+progress { display: block; width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
+main { padding-top: 20px; padding-bottom: 32px; }
+h1 { font-size: 26px; line-height: 1.35; margin: 8px 0; } h1:focus { outline: none; }
+p { margin: 6px 0 14px; } .muted { color: var(--muted); font-size: 15px; }
+ol { padding-left: 24px; }
+fieldset { min-width: 0; margin: 0 0 16px; padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+legend { float: left; width: 100%; padding: 0; font-weight: 600; } legend + * { clear: both; }
+fieldset > p { margin: 2px 0 0; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; align-items: center; }
+.options label { display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 22px; cursor: pointer; }
+.options label:has(input:checked) { border-color: var(--accent); background: var(--soft); }
+.options input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+input[type=text], textarea { width: 100%; min-height: 44px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.options input[type=text] { flex: 1 1 200px; width: auto; min-width: 0; }
+.value { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.field { display: block; margin-top: 12px; } .field > span { display: block; margin-bottom: 4px; }
+.tag { display: inline-block; font-size: 13px; font-weight: 400; padding: 0 8px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); }
+button { font: inherit; min-height: 44px; padding: 8px 22px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600; }
+button.plain { border: 0; background: none; color: var(--muted); padding: 8px 0; font-size: 15px; text-decoration: underline; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+footer { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+footer > div { display: flex; justify-content: space-between; gap: 12px; padding-top: 10px; padding-bottom: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+pre { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; font: inherit; font-size: 15px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><div><span id="where" aria-live="polite"></span><progress id="bar" max="1" value="0" aria-label="进度"></progress></div></header>
+<main id="main"><noscript><p>这个页面要用浏览器打开才能填。请先把文件保存到电脑，再用浏览器打开。</p></noscript></main>
+<footer><div><button id="back" type="button">上一步</button><button id="next" type="button" class="main">下一步</button></div></footer>
+<script>
+"use strict";
+const D = /*DATA*/null;
+const KEY = "reqkb-confirm-" + D.id, main = document.getElementById("main");
+const fresh = () => ({by: "", answers: {}, missing: "", probes: [{}, {}, {}]});
+let S = fresh(), at = 0;
+// Some browsers keep nothing for a file that is opened from the disk.
+let kept = true;
+try { const old = JSON.parse(localStorage.getItem(KEY)); if (old && old.answers && old.probes) S = {...fresh(), ...old}; } catch { kept = false; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { kept = false; } };
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : v === true ? e.setAttribute(k, "") : v != null && v !== false && e.setAttribute(k, v);
+  e.append(...kids.flat(3).filter(k => k != null && k !== ""));
+  return e;
+}
+const of = type => S.answers[type] ||= {};
+const used = () => D.objects.filter(o => of(o.type).use === "yes");
+const nameOf = type => of(type).name || D.names[type] || "";
+const inEnglish = o => !o.name && !of(o.type).name;
+let count = 0;
+
+// One question: some answers to pick, a text of one's own, or "不知道" (null).
+function choose(get, set, {picks = [], own = "", label}) {
+  const group = "q" + ++count, now = get();
+  const box = el("div", {class: "options", role: "radiogroup", "aria-label": label});
+  const text = own && el("input", {type: "text", placeholder: own, "aria-label": `${label}：${own}`, maxlength: 200});
+  const put = v => { set(v); save(); };
+  for (const [value, shown] of [...picks, [null, "不知道"]]) {
+    const radio = el("input", {type: "radio", name: group});
+    radio.checked = now === value;
+    radio.addEventListener("change", () => { if (text) text.value = ""; put(value); });
+    box.append(el("label", null, radio, shown));
+  }
+  if (text) {
+    if (now != null && !picks.some(([v]) => v === now)) text.value = now;
+    text.addEventListener("input", () => {
+      const v = text.value.trim();
+      box.querySelectorAll("input[type=radio]").forEach(r => { r.checked = false; });
+      put(v || undefined);
+    });
+    picks.length ? box.append(text) : box.prepend(text);
+  }
+  return box;
+}
+const ask = (title, hint, ...rest) => el("fieldset", null, el("legend", null, title), hint ? el("p", {class: "muted"}, hint) : "", rest);
+function write(owner, key, {title, hint = "", long = false}) {
+  const input = el(long ? "textarea" : "input", {type: long ? null : "text", rows: long ? 3 : null, placeholder: hint, maxlength: 1000});
+  input.value = owner[key] || "";
+  input.addEventListener("input", () => { owner[key] = input.value; save(); });
+  return el("label", {class: "field"}, el("span", null, title), input);
+}
+const part = (owner, key) => owner[key] ||= {};
+const set = (owner, key) => v => { if (v === undefined) delete owner[key]; else owner[key] = v; };
+
+function start() {
+  return [el("h1", {tabindex: -1}, "请你帮忙确认几件事"),
+    el("p", null, `我们在整理“${D.title}”里的信息，想用你们平时的说法来称呼它们。你不需要懂技术，按平时工作中的理解回答就行。`),
+    el("ol", null, el("li", null, "先挑出你们工作中常说到的。"), el("li", null, "再逐个告诉我们叫什么、是什么意思。"),
+      el("li", null, "最后把答案发回给找你填的人。")),
+    el("p", null, "拿不准就选“不知道”，也可以跳过，千万不要猜。"),
+    el("p", {class: "muted"}, "这个页面不联网，填的内容只留在这台设备上，直到你自己把答案发出去。"
+      + (kept ? "中途关掉，下次在同一个浏览器里打开可以接着填。" : "这个浏览器不能自动保存，请一次填完，中途不要关掉。")),
+    ask("怎么称呼你？", "可以不填。有疑问时好找到你。", write(S, "by", {title: "名字或部门"})),
+    Object.keys(S.answers).length ? el("button", {type: "button", class: "plain", onclick: () => {
+      if (confirm("清掉这台设备上已经填的内容，从头开始？")) { S = fresh(); save(); show(0); } }}, "清掉已填的内容，重新开始") : ""];
+}
+
+function pick() {
+  return [el("h1", {tabindex: -1}, "哪些是你们工作中会说到的？"),
+    el("p", null, "只要平时会说到、会查、会统计的。下一步只会细问你选了“会说到”的，挑最要紧的几个就行。"),
+    D.objects.map(o => ask([o.name || o.english, " ", o.name ? "" : el("span", {class: "tag"}, "系统里的英文名")], o.about,
+      choose(() => of(o.type).use, set(of(o.type), "use"), {picks: [["yes", "会说到"], ["no", "用不到"]], label: o.name || o.english})))];
+}
+
+function one(o) {
+  const a = of(o.type), title = nameOf(o.type) || o.english, same = {};
+  o.links.forEach(l => { same[l.to] = (same[l.to] || 0) + 1; });
+  return [el("h1", {tabindex: -1}, `关于“${title}”`), o.about ? el("p", null, o.about) : "",
+    ask("你们平时叫它什么？", o.name ? "我们先猜了一个，不对就写你们的叫法。" : `系统里的英文名是 ${o.english}。`,
+      choose(() => a.name, set(a, "name"), {picks: o.name ? [[o.name, `就叫“${o.name}”`]] : [], own: o.name ? "叫别的，写在这里" : "写你们的叫法", label: "平时叫什么"}),
+      write(a, "also", {title: "还有别的叫法吗？没有就空着", hint: "例如：单子、订货单"})),
+    o.states.map((s, n) => ask(s.say ? `它的“${s.say}”有下面几种，各是什么意思？` : n ? "它还分下面几种，各是什么意思？" : "它分下面几种情况，各是什么意思？",
+      "粗体字是系统里的代号。", Object.entries(s.values).map(([v, guess]) => el("div", {class: "value"}, el("b", null, v),
+        choose(() => part(part(a, "states"), s.field)[v], set(part(part(a, "states"), s.field), v),
+          {picks: guess ? [[guess, guess]] : [], own: guess ? "别的意思，写在这里" : "写它的意思", label: `${v} 的意思`}))))),
+    o.links.filter(l => of(l.to).use !== "no").map(l => {
+      const to = nameOf(l.to), text = l.say ? `“${title}”里的“${l.say}”，指的是某一个“${to}”，对吗？` : `每条“${title}”都会记着和它对应的“${to}”，对吗？`;
+      return ask(text, !l.say && same[l.to] > 1 ? `系统里的英文名是 ${l.english}。` : "",
+        choose(() => part(a, "links")[l.name], set(part(a, "links"), l.name), {picks: [["yes", "对"], ["no", "不对"]], label: text}));
+    }),
+    ask("还有要提醒我们的吗？", "例如容易弄错的地方、特殊的规则。可以不填。", write(a, "note", {title: "补充", long: true}))];
+}
+
+function last() {
+  return [el("h1", {tabindex: -1}, "你最常问的问题"),
+    el("p", null, "写几个你平时会问、并且你知道正确答案的问题。以后就用它们检查系统答得对不对。"),
+    S.probes.map((p, n) => ask(`问题 ${n + 1}`, "",
+      write(p, "question", {title: "你会怎么问？", hint: n ? "" : "例如：上周已经付款的订单有几单？"}),
+      write(p, "expect", {title: "正确答案是什么？", hint: n ? "" : "例如：28 单"}),
+      write(p, "where", {title: "在哪里能查到这个答案？", hint: n ? "" : "例如：财务的周报"}))),
+    ask("前面没提到、但你们常说的东西", "例如某种单据、某类客户。没有就空着。", write(S, "missing", {title: "写在这里", long: true}))];
+}
+
+function result() {
+  const answers = {}, lines = [];
+  const say = v => v === null ? "不知道" : v;
+  for (const o of D.objects) {
+    const a = of(o.type);
+    if (a.use === undefined) continue;
+    const name = o.name || o.english, use = a.use;
+    if (use !== "yes") { answers[o.type] = {use}; lines.push(`${name}：${use === "no" ? "用不到" : "不知道"}`); continue; }
+    // Left out where the page did not ask in the end.
+    const links = Object.fromEntries(o.links.filter(l => of(l.to).use !== "no" && l.name in part(a, "links")).map(l => [l.name, a.links[l.name]]));
+    answers[o.type] = {use, name: a.name, also: a.also, states: a.states, links, note: a.note};
+    lines.push(`${name}：会说到` + (a.name !== undefined ? `，叫法：${say(a.name)}` : "") + (a.also ? `，也叫：${a.also}` : ""));
+    for (const s of o.states) for (const v of Object.keys(s.values)) {
+      const m = part(part(a, "states"), s.field)[v];
+      if (m !== undefined) lines.push(`  ${v}：${say(m)}`);
+    }
+    for (const l of o.links) if (l.name in links) lines.push(`  ${l.say || "对应"} → ${nameOf(l.to)}：${{yes: "对", no: "不对"}[links[l.name]] || "不知道"}`);
+    if (a.note) lines.push(`  补充：${a.note}`);
+  }
+  const probes = S.probes.filter(p => (p.question || "").trim());
+  probes.forEach(p => lines.push(`问题：${p.question}　答案：${p.expect || "没写"}`));
+  if (S.missing) lines.push(`还有：${S.missing}`);
+  const d = new Date(), on = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+  const json = JSON.stringify({format: D.format, id: D.id, by: S.by, on, answers, probes, missing: S.missing});
+  return {lines, on, text: `业务确认的答案（${D.title}）\n${lines.join("\n")}\n\n下面是给程序读的，请不要改动。\n----- 答案开始 -----\n${json}\n----- 答案结束 -----\n`};
+}
+
+function done() {
+  const {lines, on, text} = result(), said = el("p", {role: "status", class: "muted"});
+  const all = el("textarea", {rows: 6, readonly: true, "aria-label": "全部答案", hidden: true});
+  all.value = text;
+  const copy = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      all.hidden = false; all.focus(); all.select();
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+    }
+    if (ok) all.hidden = true;
+    said.textContent = ok ? "已复制。现在去聊天窗口粘贴，发给找你填的人。" : "没能自动复制。下面的文字已经选中，请自己复制，全部发回去。";
+  };
+  const file = () => {
+    const url = URL.createObjectURL(new Blob([text], {type: "text/plain;charset=utf-8"}));
+    const a = el("a", {href: url, download: `业务确认答案-${on}.txt`});
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    said.textContent = "文件已保存，一般在“下载”文件夹里。请把它发给找你填的人。";
+  };
+  const left = D.objects.filter(o => of(o.type).use === undefined).length;
+  return [el("h1", {tabindex: -1}, lines.length ? "填好了，请把答案发回来" : "还没有填任何内容"),
+    lines.length ? [el("p", null, "两种办法选一种，发给找你填这个页面的人："),
+      el("div", {class: "row"}, el("button", {type: "button", class: "main", onclick: file}, "保存成文件"), el("button", {type: "button", onclick: copy}, "复制全部答案")),
+      said, all, left ? el("p", {class: "muted"}, `有 ${left} 个没有选会不会说到，没关系，会留着以后再问。`) : "",
+      el("p", {class: "muted"}, "发之前可以再看一眼，要改就点“上一步”："), el("pre", null, lines.join("\n"))] : el("p", null, "点“上一步”回去填写。")];
+}
+
+const steps = () => [["开始", start], ["先挑一挑", pick], ...used().map(o => [`关于“${nameOf(o.type) || o.english}”`, () => one(o)]), ["最常问的问题", last], ["发回答案", done]];
+function show(n) {
+  const all = steps();
+  at = Math.max(0, Math.min(n, all.length - 1));
+  main.replaceChildren(...all[at][1]().flat(3).filter(k => k !== ""));
+  document.getElementById("where").textContent = `第 ${at + 1} 步，共 ${all.length} 步：${all[at][0]}`;
+  document.getElementById("bar").value = at / (all.length - 1);
+  document.getElementById("back").style.visibility = at ? "" : "hidden";
+  document.getElementById("next").style.visibility = at < all.length - 1 ? "" : "hidden";
+  document.getElementById("next").textContent = at ? "下一步" : "开始";
+  scrollTo(0, 0);
+  if (at || n) main.querySelector("h1").focus({preventScroll: true});
+}
+document.getElementById("back").addEventListener("click", () => show(at - 1));
+document.getElementById("next").addEventListener("click", () => show(at + 1));
+document.title = `业务确认 · ${D.title}`;
+show(0);
+</script>
+</body>
+</html>

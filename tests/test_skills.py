@@ -29,7 +29,7 @@ def frontmatter(path):
 class Skills(unittest.TestCase):
     def test_names_and_descriptions(self):
         self.assertEqual([p.parent.name for p in SKILLS],
-                         ["reqkb-chain", "reqkb-impact", "reqkb-setup"])
+                         ["reqkb-chain", "reqkb-impact", "reqkb-ontology", "reqkb-setup"])
         for path in SKILLS:
             with self.subTest(skill=path.parent.name):
                 head = frontmatter(path)
@@ -57,7 +57,7 @@ class Skills(unittest.TestCase):
                                  "run: python tools/skill_docs.py")
 
     def test_options_exist(self):
-        for command in ("impact", "chain", "trace"):
+        for command in ("impact", "chain", "trace", "ontology", "confirm"):
             usage = subprocess.run([sys.executable, "-m", "reqkb", command, "--help"], cwd=ROOT,
                                    check=True, capture_output=True, text=True, encoding="utf-8").stdout
             for path in SKILLS:

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = ["reqkb-chain", "reqkb-impact", "reqkb-setup"]
+NAMES = ["reqkb-chain", "reqkb-impact", "reqkb-ontology", "reqkb-setup"]
 # Stands in for uv: notes what it was asked, and "installs" a command.
 UV = """#!/bin/sh
 echo "$@" >> "$HOME/uv.log"

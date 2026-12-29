@@ -14,7 +14,7 @@ npx reqkb install                     # 装给 Claude Code
 npx reqkb install --target cursor     # 或 codex、agents
 ```
 
-它做两件事：把三个技能放进 AI 工具的技能目录；电脑上还没有 `reqkb` 命令时，从 PyPI 装好。
+它做两件事：把四个技能放进 AI 工具的技能目录；电脑上还没有 `reqkb` 命令时，从 PyPI 装好。
 
 | 选项 | 作用 |
 | --- | --- |
@@ -26,5 +26,5 @@ npx reqkb install --target cursor     # 或 codex、agents
 更新技能：运行 `npx reqkb@latest install`，选项和安装时一样。更新命令：`uv tool upgrade reqkb` 或 `pipx upgrade reqkb`。
 卸载技能：`npx reqkb uninstall`，选项和安装时一样。
 
-- [三个技能分别做什么](https://github.com/zhanglunet/req-code-kb/blob/main/docs/skills.md)
+- [四个技能分别做什么](https://github.com/zhanglunet/req-code-kb/blob/main/docs/skills.md)
 - [网站和在线演示](https://req-code-kb.pages.dev)
