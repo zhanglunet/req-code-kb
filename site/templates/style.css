@@ -661,6 +661,9 @@ blockquote p { margin: 0; }
 .ask-panel pre { white-space: pre-wrap; margin: 0; }
 .use-steps { margin: 14px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.7; color: var(--muted); }
 .use-steps li + li { margin-top: 12px; }
+.object-card dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 14px 0 0; font-size: 15px; }
+.object-card dt { color: var(--muted); }
+.object-card dd { margin: 0; }
 .use-steps b { display: block; color: var(--ink); }
 .use-steps pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font-size: 13px; }
 .ask-panel h3 { margin: 22px 0 8px; font-size: 15px; }

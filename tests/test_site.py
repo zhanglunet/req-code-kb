@@ -140,6 +140,7 @@ class Site(unittest.TestCase):
         for table, count, _, _ in home.OBJECTS:
             with self.subTest(table=table):
                 self.assertIn(f"读写它的接口：{count} 个\n", answers[table])
+        self.assertIn("改过读写它的代码或模型的需求：6 条\n", answers["post"])
         routes = developers.ONTOLOGY_OUTPUT.partition("读写它的接口")[2].splitlines()
         for line in [f"读写它的接口{routes[0]}", routes[1]]:
             self.assertIn(line + "\n", answers["post"])

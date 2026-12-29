@@ -35,6 +35,31 @@ OBJECTS = (
     ("task", 1, "后台任务的进度", "删掉，这是技术记录"),
 )
 
+# The five objects kept from that draft and how they relate. The relations are in
+# the draft (foreign keys of the project); the words on the lines are ours.
+OBJECT_FIGURE = (
+    '<figure class="hero-fig"><svg viewBox="0 0 420 330" role="img" '
+    'aria-label="用户在中间，动态、私信、关注关系和消息提醒都连到用户">'
+    '<g class="hf-entry"><rect x="14" y="14" width="132" height="58" rx="12"/>'
+    '<text x="80" y="39" class="hf-h">动态</text>'
+    '<text x="80" y="58" class="hf-s">存在 post</text></g>'
+    '<g class="hf-req"><rect x="274" y="14" width="132" height="58" rx="12"/>'
+    '<text x="340" y="39" class="hf-h">私信</text>'
+    '<text x="340" y="58" class="hf-s">存在 message</text></g>'
+    '<g class="hf-code"><rect x="144" y="136" width="132" height="58" rx="12"/>'
+    '<text x="210" y="161" class="hf-h">用户</text>'
+    '<text x="210" y="180" class="hf-s">存在 user</text></g>'
+    '<g class="hf-table"><rect x="14" y="258" width="132" height="58" rx="12"/>'
+    '<text x="80" y="283" class="hf-h">关注关系</text>'
+    '<text x="80" y="302" class="hf-s">存在 followers</text></g>'
+    '<g class="hf-test"><rect x="274" y="258" width="132" height="58" rx="12"/>'
+    '<text x="340" y="283" class="hf-h">消息提醒</text>'
+    '<text x="340" y="302" class="hf-s">存在 notification</text></g>'
+    '<path d="M90 72L164 136M330 72L256 136M164 194L90 258M256 194L330 258" class="hf-l-plain"/>'
+    '<text x="80" y="112" class="hf-s">谁写的</text><text x="342" y="112" class="hf-s">谁发给谁</text>'
+    '<text x="76" y="226" class="hf-s">谁关注谁</text><text x="342" y="226" class="hf-s">提醒谁</text>'
+    '</svg></figure>')
+
 SECTIONS = (("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("names", "用业务名称查"), ("when", "什么时候用"), ("prepare", "要准备什么"),
             ("steps", "每一步谁来做"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
             ("faq", "常见问题"))
@@ -165,9 +190,22 @@ def _names() -> str:
         '<section class="figs ask-panel">' + _head(
             "names", "用业务名称查",
             "你说“动态”，代码里写的是 post。给系统配一份业务名称对照表（行话叫“本体”），以后说业务名称就能查。")
+        + "<h3>它长什么样</h3><p class=\"sub\">先看整张图：业务上有哪些东西，彼此什么关系。再看其中一张卡片。例子还是前面那个微博网站。</p>"
+        + '<div class="grid g2">' + OBJECT_FIGURE + '<div class="tile object-card"><span class="tag t-entry">一张卡片</span><h3>动态</h3><dl>'
+        + "".join(f"<dt>{head}</dt><dd>{text}</dd>" for head, text in (
+            ("代码里叫", "Post，存在 post 这张数据表"),
+            ("记着什么", "内容、发布时间、语言"),
+            ("和谁有关", "用户（谁写的）"),
+            ("谁在用它", "10 个页面和接口，例如首页、搜索、个人主页"),
+            ("为什么改过", "6 条需求"),
+        ))
+        + '</dl><p class="get">前三行写在对照表里，后两行是查的时候从代码里算出来的。</p></div></div>'
+        + '<p class="sub after">保存下来是一个文件夹，里面是几个文本文件，通常和代码放在一起。你不用打开它：'
+        "说业务名称去问 AI 助手，或者在结果网页上看，表名旁边会写着业务名称。</p>"
+        + "<h3>怎么做出来</h3>"
         + '<figure class="fig"><p class="fig-head">对照表不用从零写：代码出初稿，人来确认</p>' + _steps(steps)
         + '<p class="fig-note">前三步做一次，以后系统新增了数据再补。</p></figure>'
-        + "<h3>例子：前面那个微博网站的初稿</h3>"
+        + "<h3>初稿里有什么，人要定什么</h3>"
         + _table(("代码里的名字", "业务上叫什么（人来填）", "要不要留（人来定）", "多少个页面或接口在用"),
                  [(f"<code>{table}</code>", name, keep, str(count)) for table, count, name, keep in OBJECTS])
         + '<p class="sub after">第一列和最后一列是码需知查出来的，中间两列是人填的。填好以后，说“动态”就能查到那 10 个页面和接口。</p>'
