@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from .atoms import MAX_MD_BYTES, Snapshot, _Blobs, _list_files
 from .chain import FRAMEWORK_MODELS, Table, _find_models, _texts
 from .ddl import BOOLEAN, DATE, DATETIME, INTEGER, NUMBER, STRING, Column, Made, Reader, Schema, \
-    joins_in, kind_of, read_files
+    _in_order, joins_in, kind_of, read_files
 from .interfaces import DYNAMIC
 from .parse import decode_text
 from .sqltables import HOLE
@@ -34,6 +34,9 @@ _PYTHON = {"int": INTEGER, "float": NUMBER, "Decimal": NUMBER, "bool": BOOLEAN, 
 _PRISMA = {"Int": INTEGER, "BigInt": INTEGER, "Float": NUMBER, "Decimal": NUMBER, "Boolean": BOOLEAN,
            "DateTime": DATETIME, "String": STRING, "Json": STRING, "Bytes": STRING}
 _COLUMN_CALLS = {"Column", "mapped_column"}
+_MAKES_RE = re.compile(r"^\s*create\s+(?:temp\w*\s+)?table\b", re.I | re.M)
+_CHANGES_RE = re.compile(r"^\s*(?:alter\s+table|create\s+unique\s+index|drop\s+index|comment\s+on)\b", re.I)
+_BACK_RE = re.compile(r"(?:^|[._])(?:down|downgrade|rollback|backwards?|revert|undo)$", re.I)
 
 
 def read_schema(repo: str, snapshot: Snapshot, chains: dict) -> Schema:
@@ -51,14 +54,9 @@ def read_schema(repo: str, snapshot: Snapshot, chains: dict) -> Schema:
         if known is None or len(made.columns) > len(known.columns):
             schema.tables[made.name] = made
     readers = read_files(sql)
-    for path, first, text in _in_python(project):
-        readers.append(reader := Reader())
-        reader.read(text, path, first)
-    for step in chains["steps"]:
-        for part in step["sql"]:
-            if re.search(r"\bcreate\s+table\b", part["text"], re.I) and not step["path"].endswith(".py"):
-                readers.append(reader := Reader())
-                reader.read(part["text"], step["path"], part["line"])
+    readers += _in_code([*_in_python(project), *(
+        (step["path"], part["line"], part["text"]) for step in chains["steps"] for part in step["sql"]
+        if not step["path"].endswith(".py") and not _BACK_RE.search(step["name"]))])
     for reader in readers:
         schema.views |= {name: place for name, place in reader.views.items() if name not in schema.views}
         for made in reader.tables.values():
@@ -66,6 +64,20 @@ def read_schema(repo: str, snapshot: Snapshot, chains: dict) -> Schema:
     schema.views = {name: place for name, place in schema.views.items() if name not in schema.tables}
     _joins(schema, chains)
     return schema
+
+
+def _in_code(texts: list[tuple[str, int, str]]) -> list[Reader]:
+    """SQL written in code: each text that makes tables on its own, then
+    what later texts change in them, by the names of the files."""
+    readers: list[Reader] = []
+    for path, first, text in sorted(texts, key=lambda t: (_in_order(t[0]), t[1])):
+        if _MAKES_RE.search(text):
+            readers.append(Reader())
+            readers[-1].read(text, path, first)
+        elif _CHANGES_RE.search(text):
+            for reader in readers:
+                reader.read(text, path, first)
+    return readers
 
 
 def _files(repo: str, commit: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -176,6 +188,15 @@ def _said(project: Project, node: ast.expr | None, path: str) -> str:
     return found[0].strip() if len(found) == 1 and HOLE not in found[0] else ""
 
 
+def _stored(project: Project, node: ast.expr | None, path: str) -> str:
+    """A value that a column may hold, also a whole number."""
+    try:
+        value = ast.literal_eval(node)
+    except (ValueError, TypeError):
+        value = None
+    return str(value) if type(value) is int else _said(project, node, path)
+
+
 def _keywords(call: ast.Call) -> dict[str, ast.expr]:
     return {k.arg: k.value for k in call.keywords if k.arg}
 
@@ -228,7 +249,7 @@ def _choices(project: Project, node: ast.expr, path: str) -> Iterator[tuple[str,
         if isinstance(part, ast.Tuple | ast.List) and len(part.elts) == 2:
             if isinstance(part.elts[1], ast.Tuple | ast.List):
                 yield from _choices(project, part.elts[1], path)
-            elif stored := _said(project, part.elts[0], path):
+            elif stored := _stored(project, part.elts[0], path):
                 yield stored, _said(project, part.elts[1], path)
 
 
@@ -236,7 +257,7 @@ def _members(project: Project, key: Key) -> Iterator[tuple[str, str]]:
     for name, given in project.class_of(key).attributes.items():
         value = given[0][0]
         parts = value.elts if isinstance(value, ast.Tuple) else [value]
-        if not name.startswith("_") and parts and (stored := _said(project, parts[0], key[0])):
+        if not name.startswith("_") and parts and (stored := _stored(project, parts[0], key[0])):
             yield stored, _said(project, parts[1], key[0]) if len(parts) > 1 else ""
 
 
@@ -345,13 +366,22 @@ def _core_tables(project: Project) -> Iterator[Made]:
 
 
 def _in_python(project: Project) -> Iterator[tuple[str, int, str]]:
-    """SQL that makes tables, written in Python."""
+    """SQL that makes or changes tables, written in Python, but not what
+    a migration does to go back."""
     for path, file in project.files.items():
         if path in project.outside:
             continue
-        for node in ast.walk(file.tree):
+        look = [file.tree]
+        while look:
+            node = look.pop()
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _BACK_RE.search(node.name):
+                continue
+            if isinstance(node, ast.Call) and tail(node.func) == "RunSQL":  # Django: there, and back
+                look += [*node.args[:1], *(k.value for k in node.keywords if k.arg == "sql")]
+                continue
+            look += ast.iter_child_nodes(node)
             if isinstance(node, ast.Constant) and isinstance(node.value, str) \
-                    and re.search(r"^\s*create\s+(?:temp\w*\s+)?table\b", node.value, re.I | re.M):
+                    and (_MAKES_RE.search(node.value) or _CHANGES_RE.search(node.value)):
                 yield path, node.lineno, node.value
 
 

@@ -121,6 +121,14 @@ class Files(unittest.TestCase):
         self.assertEqual([n for n, c in columns.items() if c.to or c.enum], [])
         self.assertEqual(list(columns), ["id", "room", "code", "label", "state", "hall", "kept"])
 
+    def test_two_schemas(self):
+        """The schema may be left out, but two that are told are two tables."""
+        reader, = read_files({"db/1.sql": """CREATE TABLE shop.orders (id INT); CREATE TABLE crm.orders (id INT);
+            CREATE TABLE shop.items (id INT); ALTER TABLE crm.orders ADD COLUMN customer TEXT;
+            ALTER TABLE items ADD COLUMN name TEXT; ALTER TABLE orders ADD COLUMN whose TEXT;"""})
+        self.assertEqual({name: [*made.columns] for name, made in reader.tables.items()}, {
+            "shop.orders": ["id"], "crm.orders": ["id", "customer"], "shop.items": ["id", "name"]})
+
     def test_joins(self):
         for sql, wanted in (
                 ("SELECT 1 FROM loans l JOIN books AS b ON b.id = l.book_id", [("books.id", "loans.book_id")]),
@@ -202,6 +210,29 @@ class Draft(unittest.TestCase):
         self.assertIn("## 借阅（Lending）", review)
         self.assertEqual(json.loads((self.out / "manifest.json").read_text())["namespace"], "lib")
 
+    def test_sql_in_python_that_changes_a_table(self):
+        model, _, _ = self.draft({"app.py": '''from flask import Flask
+app = Flask(__name__)
+@app.get("/a")
+def a():
+    return db.execute("SELECT status FROM orders").fetchall()
+''', "migrations/2_first.py": '''
+def upgrade():
+    op.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, code TEXT UNIQUE)")
+''', "migrations/10_more.py": '''
+def upgrade():
+    op.execute("ALTER TABLE orders ADD COLUMN status TEXT CHECK (status IN ('new', 'paid'))")
+    op.execute("ALTER TABLE orders DROP CONSTRAINT orders_code_key")
+
+def downgrade():
+    op.execute("ALTER TABLE orders DROP COLUMN status")
+
+class Migration:
+    operations = [migrations.RunSQL("ALTER TABLE orders ADD COLUMN note TEXT", "ALTER TABLE orders DROP COLUMN note")]
+'''})
+        self.assertEqual(model["Order"]["attributes"], {
+            "code": {"type": "string"}, "status": {"enum": ["new", "paid"]}, "note": {"type": "string"}})
+
     def test_a_key_shared_with_a_third_table(self):
         sql = ("CREATE TABLE notes (id INTEGER PRIMARY KEY); CREATE TABLE runs (note_id INTEGER PRIMARY KEY);"
                "CREATE TABLE items (id INTEGER PRIMARY KEY, note_id INTEGER);")
@@ -230,6 +261,12 @@ class Order(models.Model):
         NEW = "new", _("新建")
         PAID = "paid", _("已付")
 
+    class Level(models.IntegerChoices):
+        LOW = -1, "低"
+        HIGH = 1, "高"
+
+    level = models.IntegerField(choices=Level.choices)
+    kind = models.IntegerField(choices=[(0, "New"), (1, "Paid")])
     state = models.CharField(_("状态"), max_length=9, choices=State.choices)
     parent = models.ForeignKey("self", null=True, on_delete=models.CASCADE)
     tags = models.ManyToManyField(Tag)
@@ -255,6 +292,8 @@ urlpatterns = [path("pay/<int:pk>", views.pay)]
         self.assertEqual({*model}, {"Order", "Tag"})
         self.assertEqual(model["Order"]["attributes"], {
             "state": {"enum": ["new", "paid"], "meanings": {"new": "新建", "paid": "已付"}, "notes": "状态"},
+            "level": {"enum": ["-1", "1"], "meanings": {"-1": "低", "1": "高"}},
+            "kind": {"enum": ["0", "1"], "meanings": {"0": "New", "1": "Paid"}},
             "count": {"type": "integer", "unit": "待确认"}})
         self.assertEqual(model["Order"]["relations"], {"parent": "Order", "tags": "Tag"})
         self.assertEqual((mappings["Order"]["table"], mappings["Order"]["label"]), ("shop_order", "订单"))

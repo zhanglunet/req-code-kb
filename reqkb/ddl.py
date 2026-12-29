@@ -269,11 +269,12 @@ class Reader:
                 self._comment(words[2], _name(tokens[3]), _quoted(tokens[-1]))
 
     def _find(self, name: str) -> Made | None:
-        """As the code may leave out the schema."""
+        """As the code may leave out the schema; two that are told are two tables."""
         if name in self.tables:
             return self.tables[name]
-        short = name.rpartition(".")[2].casefold()
-        found = [t for n, t in self.tables.items() if n.rpartition(".")[2].casefold() == short]
+        schema, _, short = name.casefold().rpartition(".")
+        found = [t for n, t in self.tables.items() if n.casefold().rpartition(".")[2] == short
+                 and (not schema or n.casefold().rpartition(".")[0] in ("", schema))]
         return found[0] if len(found) == 1 else None
 
     def _create(self, text: _Text, tokens: list[_Token], words: list[str]) -> None:
