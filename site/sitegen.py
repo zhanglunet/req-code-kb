@@ -475,6 +475,8 @@ DOCS_DIR = ROOT.parent / "docs"
 BRAND_DIR = DOCS_DIR / "brand"
 # Pages of docs/ shown on the site, in reading order: file and summary.
 DOCS = (
+    ("agent", "发给 AI 助手一句话就能开始：装好命令，查改一处会影响谁，怎么回答。"),
+    ("ways", "一张表看全：命令行、AI 技能、插件、项目说明文件、MCP、数据文件和网页，各适合谁，怎么开始。"),
     ("use-in-your-project", "安装、改代码前先查、写图谱文件、合并后自动更新网页，一共四步。"),
     ("for-ai", "让 Claude Code 等 AI 工具读这一页，自己完成接入，并在改代码前先查。"),
     ("skills", "装进 Claude Code、Cursor、Codex 后，直接用一句话问，不用记命令。"),
@@ -550,10 +552,12 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
         content=f'<div class="l2-hero">{crumb}<span>使用文档</span></nav><h1>使用文档</h1>'
         f'<p class="lead">{lead}</p></div><div class="cards doc-cards">{"".join(cards)}</div>',
         generated=generated, mermaid=""), encoding="utf-8")
+    # The address in the text people paste to an agent (home.AGENT_ASK).
+    shutil.copy(DOCS_DIR / "agent.md", out_dir / "agent.md")
     # What AI tools look for at the root of a site (llmstxt.org).
     (out_dir / "llms.txt").write_text(
         "# 码需知 reqkb（需求代码知识库，Requirement Code Knowledge Base）\n\n> 查一条需求改了哪些代码、改一个文件会波及哪里的命令行工具 reqkb。"
-        "要给项目接入，先读“给 AI 的接入说明”。\n\n## 文档\n\n"
+        "马上要用，先读“给 agent 的快速上手”；要给整个项目接入，读“给 AI 的接入说明”。\n\n## 文档\n\n"
         + "".join(f"- [{extract_title((DOCS_DIR / f'{name}.md').read_text(encoding='utf-8'))}]"
                   f"({RAW_URL}/docs/{name}.md): {summary}\n" for name, summary in DOCS),
         encoding="utf-8")
@@ -832,7 +836,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     for url, root, title, description, content in (
         ("index.html", "", "首页",
          "改系统之前，先看清会牵连到哪些功能和数据。写给产品、测试和项目经理：什么时候用、要准备什么、怎么一步步用。",
-         MOVED_SCRIPT + home_html(ai_prompt())),
+         MOVED_SCRIPT + home_html()),
         ("developers/index.html", "../", "开发人员",
          "reqkb 从 Git 提交和源码里算出需求、代码、接口和数据表的关系：改代码之前，先看它为哪些需求改过、会波及哪里。",
          developers_html(prompt=ai_prompt(), catalog=catalog + methodology, demo=demo)),
@@ -845,7 +849,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         (out_dir / page).mkdir()
         (out_dir / page / "index.html").write_text(render_template(
             "base.html", title=name, description=html.escape(lead, quote=True), body_class="page-home page-guide",
-            root="../", content=guide_html(page), generated=generated, mermaid=""), encoding="utf-8")
+            root="../", content=guide_html(page, ai_prompt()), generated=generated, mermaid=""), encoding="utf-8")
     sitemap = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

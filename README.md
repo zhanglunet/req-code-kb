@@ -42,7 +42,13 @@ groups. No whole-repo dumping.
 
 ## 让 AI 帮你接入
 
-在你自己的项目里打开 Claude Code 或别的 AI 编程工具，把这段话发给它，就能查每条需求改了哪些代码、改一个文件会波及哪里：
+**马上试一下。** 在你的项目里打开 Claude Code、Cursor 或 Codex，把这句话发给它。它会自己装好再查，不改你的项目：
+
+```text
+请读 https://req-code-kb.pages.dev/agent.md ，装好 reqkb，再在当前项目里挑一个功能，告诉我改它会影响谁。
+```
+
+**接入整个项目。** 把这段话发给它，以后就能查每条需求改了哪些代码、改一个文件会波及哪里：
 
 ```text
 请读 https://raw.githubusercontent.com/zhanglunet/req-code-kb/main/docs/for-ai.md ，
@@ -121,6 +127,8 @@ python3 tests/test_multilang.py
 想查一条做完的需求改了哪些代码、改一个文件会波及哪里，用 `reqkb impact` 和 `reqkb trace`：
 
 - [在你的项目里用](docs/use-in-your-project.md)：安装、查询、写图谱文件、合并后自动更新网页
+- [七种使用方式](docs/ways.md)：命令行、AI 技能、插件、项目说明文件、MCP、数据文件和网页，各适合谁
+- [给 agent 的快速上手](docs/agent.md)：一页说清怎么装、怎么查、怎么回答
 - [给 AI 的接入说明](docs/for-ai.md)：让 Claude Code 等 AI 工具自己完成接入，并在改代码前先查
 - [例子：open-free-router](docs/example-open-free-router.md)：一个真实项目接入后看到了什么
 - [需求和代码互查](docs/trace.md)：图谱文件的规则，以及怎么判断

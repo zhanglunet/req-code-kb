@@ -176,6 +176,9 @@ class Site(unittest.TestCase):
         for url in ("", *(page[0] for page in home.GUIDE)):
             with self.subTest(url=url):
                 page = (self.out / url / "index.html").read_text(encoding="utf-8")
+                if not url:  # the one command people may want at once
+                    self.assertEqual(page.count(home.INSTALL), 1)
+                    page = page.replace(home.INSTALL, "")
                 self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace|ontology)|--\w+ ")
 
     def test_links_to_the_homepage_given_out_before(self):
@@ -187,6 +190,16 @@ class Site(unittest.TestCase):
             with self.subTest(section=id_):
                 target = self.out / moved.get(id_, "") / "index.html"
                 self.assertIn(f'id="{id_}"', target.read_text(encoding="utf-8"))
+
+    def test_the_text_for_agents(self):
+        """What it says to read is on the site, complete, with links that work from anywhere."""
+        page = html.unescape((self.out / "index.html").read_text(encoding="utf-8"))
+        self.assertIn(f"<code>{home.AGENT_ASK}</code>", page)
+        self.assertIn(home.AGENT_ASK, (ROOT / "README.md").read_text(encoding="utf-8"))
+        path = re.search(r"https://req-code-kb\.pages\.dev/(\S+) ", home.AGENT_ASK)[1]
+        guide = (self.out / path).read_text(encoding="utf-8")
+        self.assertIn("reqkb install", guide)
+        self.assertNotRegex(guide, r"\]\((?!https:)")
 
     def test_every_page_has_the_menu(self):
         for page in self.out.rglob("index.html"):
