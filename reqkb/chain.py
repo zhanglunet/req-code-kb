@@ -14,7 +14,7 @@ import json
 import os
 import re
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -39,13 +39,15 @@ GROUP = "group"  # of commands
 CANDIDATES = "candidates"  # one of several functions, all of them given
 BEFORE, MIDDLEWARE = "before", "middleware"  # of a request
 EVENT, RENDER, REQUEST = "event", "render", "request"  # in a front end
+FRAMEWORK = "framework"  # by way of code of a framework
 WAYS = {CALL: "", DEPENDS: "依赖注入", DECORATOR: "装饰器", REFERENCE: "只是引用，不一定执行",
         OVERRIDE: "可能是这个子类的实现", ASYNC: "放到后台异步执行",
         PREPARED: "准备好了后台任务，不一定投递", GROUP: "命令组，先执行",
         CANDIDATES: "可能是这几个里的一个", BEFORE: "先执行", MIDDLEWARE: "中间件，先执行",
-        EVENT: "操作时执行", RENDER: "页面里的组件", REQUEST: "发请求"}
+        EVENT: "操作时执行", RENDER: "页面里的组件", REQUEST: "发请求", FRAMEWORK: "由框架调用"}
 UNLIKELY = "按传入的参数走不到这里，不一定执行"
-SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST}
+SURE = {CALL, DEPENDS, DECORATOR, ASYNC, GROUP, BEFORE, MIDDLEWARE, EVENT, RENDER, REQUEST,
+        FRAMEWORK}
 _SQL_CALLS = {"execute", "executemany", "executescript", "execute_sql", "raw", "text", "fetch",
               "fetchrow", "fetchval", "fetch_all", "fetch_one", "fetch_val", "read_sql",
               "read_sql_query", "exec_driver_sql", "mogrify", "iterate", "query", "sql", "SQL"}
@@ -292,6 +294,115 @@ class _Reader:
             self.seen[table, how] = access = Access(line, how, table, by)
             step.accesses.append(access)
         self.seen[table, how].lines.add(line)
+
+    def fields(self, key: Key, step: Step) -> None:
+        """What a serializer of Django REST framework does for its fields."""
+        project, name = self.project, self.project.qualname(key).rpartition(".")[2]
+        if name not in ("to_representation", "to_internal_value") or len(key) < 3:
+            return
+        owners = [owner for owner in project.bases(key[2][:2])[0] if owner[0] not in project.outside]
+        value = Value("instance", *key[2][:2], made=key[2][2])
+
+        def lead(method: str, way: str = CALL) -> None:
+            for found in project.attribute(value, method):
+                if project.is_function(found) and found.path not in project.outside:
+                    self._lead(step, found.runs, 0, way)
+
+        def nested(call: ast.Call, path: str) -> None:
+            """Another serializer as a field: there may be no rows for it."""
+            for other in project.eval(call, path):
+                if other.kind == "instance" and other.path in project.files:
+                    for method in project.attribute(other, inner):
+                        if project.is_function(method):
+                            self._lead(step, method.runs, 0, REFERENCE)
+
+        fields, meta = self._declared(owners), self._meta(owners)
+        inner = "run_validation" if name == "to_internal_value" else name
+        if name == "to_internal_value":
+            for method in dict.fromkeys(m for owner in owners for m in project.class_of(owner).methods):
+                if method.startswith("validate_") \
+                        and (way := self._validated(fields, meta, method.removeprefix("validate_"))):
+                    lead(method, way)
+            for field_, (call, path) in fields.items():
+                if isinstance(call, ast.Call) and not _says(call, "read_only") and not self._left_out(meta, field_):
+                    nested(call, path)
+            return
+        for field_, (call, path) in fields.items():
+            if not isinstance(call, ast.Call) or _says(call, "write_only") or self._left_out(meta, field_):
+                continue
+            if tail(call.func) == "SerializerMethodField":
+                named = call.args[0] if call.args else next(
+                    (k.value for k in call.keywords if k.arg == "method_name"), None)
+                lead(named.value if isinstance(named, ast.Constant) else f"get_{field_}")
+                continue
+            nested(call, path)
+
+    def _declared(self, owners: list[Key]) -> dict[str, tuple[ast.expr, str]]:
+        """The names a serializer has, the nearest class first, and the
+        file of each. ``name = None`` takes away a field of a base."""
+        found: dict[str, tuple[ast.expr, str]] = {}
+        for owner in owners:
+            for name, given in self.project.class_of(owner).attributes.items():
+                if given[-1][0] is not None:
+                    found.setdefault(name, (given[-1][0], owner[0]))
+        return {name: (value, path) for name, (value, path) in found.items()
+                if not (isinstance(value, ast.Constant) and value.value is None)}
+
+    def _meta(self, owners: list[Key]) -> dict[str, tuple[ast.expr, str]]:
+        """What the ``Meta`` of a serializer says."""
+        for owner in owners:
+            if (at := self.project.class_of(owner).methods.get("Meta")) is not None:
+                return self._declared(self.project.bases((owner[0], at))[0])
+        return {}
+
+    def _left_out(self, meta: dict[str, tuple[ast.expr, str]], name: str) -> bool:
+        """Whether a serializer of a model does without a field."""
+        if "model" not in meta:
+            return False
+        names, whole = self._names(*meta["fields"]) if "fields" in meta else (set(), False)
+        return whole and name not in names or "exclude" in meta and name in self._names(*meta["exclude"])[0]
+
+    def _validated(self, fields: dict[str, tuple[ast.expr, str]], meta: dict[str, tuple[ast.expr, str]],
+                   name: str) -> str | None:
+        """How a serializer runs ``validate_<name>``: for a field that may
+        be written. None if there is no such field, or it is only read."""
+        project = self.project
+        if self._left_out(meta, name):
+            return None
+        if name in fields:
+            field_ = fields[name][0]
+            if not isinstance(field_, ast.Call):
+                return REFERENCE
+            only = tail(field_.func) in ("SerializerMethodField", "ReadOnlyField") or _says(field_, "read_only")
+            return None if only else CALL
+        if "model" not in meta:
+            return None  # only the fields written out
+        if "read_only_fields" in meta and name in self._names(*meta["read_only_fields"])[0]:
+            return None
+        if "extra_kwargs" in meta:
+            extra, _ = project.alias(*meta["extra_kwargs"])
+            for key, options in zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ():
+                if isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict) \
+                        and any(isinstance(k, ast.Constant) and k.value == "read_only"
+                                and isinstance(v, ast.Constant) and v.value is True
+                                for k, v in zip(options.keys, options.values)):
+                    return None
+        if "fields" in meta and name in self._names(*meta["fields"])[0] or any(name in project.class_of(base).attributes
+                                for model in project.eval(*meta["model"]) if project.is_class(model)
+                                for base in project.bases(model.key)[0]):
+            return CALL
+        return REFERENCE
+
+    def _names(self, node: ast.expr, path: str) -> tuple[set[str], bool]:
+        """The names in a list, and whether those are all of them."""
+        node, path = self.project.alias(node, path)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self._names(node.left, path), self._names(node.right, path)
+            return left[0] | right[0], left[1] and right[1]
+        if not isinstance(node, (ast.List, ast.Tuple)):
+            return set(), False
+        names = {part.value for part in node.elts if isinstance(part, ast.Constant)}
+        return names, all(isinstance(part, ast.Constant) for part in node.elts)
 
     def _injected(self, arg: ast.arg, file, step: Step) -> None:
         path = file.path
@@ -687,23 +798,33 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
     unclear = sorted({*unclear, *entries.unclear})
     reader = _Reader(project, entries)
     steps: dict[Key, Step] = {}
-    waiting = deque()
+
+    def follow(waiting: deque[Key]) -> None:
+        while waiting:
+            key = waiting.popleft()
+            if key in steps:
+                continue
+            steps[key] = step = reader.read(key)
+            if isinstance(project.node(key), ast.ClassDef):  # a view answering through its methods
+                for index in project.class_of(key).methods.values():
+                    if isinstance(project.node((key[0], index)), FUNCTIONS):
+                        reader._lead(step, (key[0], index), project.node((key[0], index)).lineno,
+                                     REFERENCE)
+            if key[0] in project.outside:
+                reader.fields(key, step)
+            waiting += step.calls
+
+    follow(deque(key for route in routes for key in (
+        *(key for key in (route.handler, route.first) if key),
+        *(key for key, _, _ in (*route.before, *route.around)))))
     for route in routes:
-        waiting += [route.handler] if route.handler else []
-        waiting += [key for key, _, _ in (*route.before, *route.around)]
-    while waiting:
-        key = waiting.popleft()
-        if key in steps:
-            continue
-        steps[key] = step = reader.read(key)
-        if isinstance(project.node(key), ast.ClassDef):  # a view answering through its methods
-            for index in project.class_of(key).methods.values():
-                if isinstance(project.node((key[0], index)), FUNCTIONS):
-                    reader._lead(step, (key[0], index), project.node((key[0], index)).lineno,
-                                 REFERENCE)
-        waiting += step.calls
-    steps = _merged(steps)
+        _hooked(project, route, steps)
+    follow(deque(key for route in routes for key, _, _ in (*route.around, *route.perhaps)))
+    if project.outside:
+        steps = _folded(project, routes, steps)
+    steps, same = _merged(steps)
     number = {key: i for i, key in enumerate(steps)}
+    number |= {key: number[other] for key, other in same.items()}
     tables: dict[str, Table] = {}
     for table in reader.models.values():
         if table.name not in tables or table.path and not tables[table.name].path:
@@ -718,13 +839,145 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> di
     }
 
 
-def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
-    """One step for a function that does the same whatever it runs for."""
+def _says(call: ast.Call, name: str) -> bool:
+    """Whether a call is given ``name=True``."""
+    return any(k.arg == name and isinstance(k.value, ast.Constant) and k.value.value is True for k in call.keywords)
+
+
+def _hooked(project: Project, route: Route, steps: dict[Key, Step]) -> None:
+    """What a framework runs around the handler of an endpoint: the
+    functions of the project it calls first, and those hooks whose method
+    of the framework is reached."""
+    if not route.first:
+        return
+    ran: dict[str, bool] = {}
+    before: dict[Key, bool] = {}
+    # Whether a step is certain, and whether the framework itself runs it.
+    work, seen = [(route.first, True, True)], set()
+    if route.handler:
+        work.append((route.handler, True, False))
+    while work:
+        key, sure, first = work.pop()
+        if (key, sure, first) in seen:
+            continue
+        seen.add((key, sure, first))
+        if key[0] in project.outside:
+            name = project.qualname(key).rpartition(".")[2]
+            ran[name] = ran.get(name, False) or sure
+        elif first:
+            before[key] = before.get(key, False) or sure
+            first = False
+        work += [(to, sure and way in SURE, first) for to, (_, way) in steps[key].calls.items()]
+    for key, sure in sorted(before.items(), key=lambda item: item[0][:2]):
+        (route.around if sure else route.perhaps).append((key, project.node(key).lineno, key[0]))
+    for trigger, place in route.hooks:
+        if trigger in ran:
+            # A get_permissions of the project may choose others.
+            sure = ran[trigger] and (trigger == "filter_queryset" or ran.get("get_permissions", False))
+            (route.around if sure else route.perhaps).append(place)
+
+
+def _folded(project: Project, routes: list[Route], steps: dict[Key, Step]) -> dict[Key, Step]:
+    """Without the steps of a framework: what they lead to is done by
+    whatever called them. An endpoint the framework answers alone is
+    answered by the class of the project."""
+    outside = project.outside
+
+    def inside(step: Step, start: Key, line: int, way: str,
+               doing: Callable[[Key], set[str]]) -> None:
+        """Takes over what ``start`` leads to, all of it at one line."""
+        work, seen = [(start, way in SURE)], set()
+        while work:
+            key, sure = work.pop()
+            if (key, sure) in seen or (key, True) in seen:
+                continue
+            seen.add((key, sure))
+            for a in steps[key].accesses:
+                how = a.how if sure else MENTION
+                old = next((b for b in step.accesses if (b.table, b.how) == (a.table, how)), None)
+                if old is None:
+                    step.accesses.append(old := Access(line, how, a.table, a.by))
+                old.lines.add(line)
+            name = project.qualname(key).rpartition(".")[2]
+            for to, (_, how) in steps[key].calls.items():
+                certain = sure and how in SURE
+                target = project.qualname(to).rpartition(".")[2]
+                does = doing(key[2][:2] if len(key) > 2 else key[:2]) if name == "save" else {target}
+                if target in ("create", "update") and target not in does:
+                    if does:
+                        continue
+                    certain = False  # it is one of the two
+                if to[0] in outside:
+                    work.append((to, certain))
+                    continue
+                old = step.calls.get(to)
+                if old is None or old[1] not in SURE and certain:
+                    step.calls[to] = line, FRAMEWORK if certain else REFERENCE
+                if certain:
+                    # The lines that no call of the framework runs.
+                    sites, known = step.sites.setdefault(to, {}), steps[key].sites.get(to, {}).values()
+                    skips = frozenset.intersection(*map(frozenset, known)) if known else frozenset()
+                    sites[line] = sites.get(line, skips) & skips
+
+    def purpose(key: Key) -> Callable[[Key], set[str]]:
+        """Whether a function has a serializer create or update, by what
+        it gives one of this class, or else by its own name; nothing if
+        neither tells."""
+        given: dict[Key | None, set[str]] = defaultdict(set)
+        with project.running_for(key[2] if key[0] not in outside and len(key) > 2 else ()):
+            for call in ast.walk(project.node(key)) if key[0] not in outside else ():
+                if not isinstance(call, ast.Call) or not any(k.arg == "data" for k in call.keywords):
+                    continue
+                row = call.args[0] if call.args else next(
+                    (k.value for k in call.keywords if k.arg == "instance"), ast.Constant(None))
+                does = "create" if isinstance(row, ast.Constant) and row.value is None else "update"
+                if tail(call.func) == "get_serializer":
+                    given[None].add(does)
+                    continue
+                for value in project.eval(call, key[0]):
+                    if value.kind == "instance" and value.path in project.files:
+                        given[value.key].add(does)
+        name = project.qualname(key).rpartition(".")[2].removeprefix("perform_").removeprefix("partial_")
+        name = {"post": "create", "put": "update", "patch": "update"}.get(name, name)
+        named = {name} & {"create", "update"}
+        return lambda serializer: given.get(serializer) or given.get(None) or named
+
+    def tidy(step: Step) -> Step:
+        named = {a.table for a in step.accesses if a.how != MENTION}
+        step.accesses = sorted((a for a in step.accesses if a.how != MENTION or a.table not in named),
+                               key=lambda a: a.line)
+        return step
+
+    found = {}
+    for key, step in steps.items():
+        if key[0] not in outside:
+            for to in [to for to in step.calls if to[0] in outside]:
+                line, way = step.calls.pop(to)
+                step.sites.pop(to, None)
+                inside(step, to, line, way, purpose(key))
+            step.calls.pop(key, None)
+            found[key] = tidy(step)
+    for route in routes:
+        if (key := route.handler) and key[0] in outside:
+            if len(key) < 3 or key[2][0] in outside:  # ListAPIView.as_view(queryset=...)
+                route.handler = None
+                continue
+            route.handler = *key[2][:2], (*key[:2], key[2][2])
+            if route.handler not in found:
+                step = Step()
+                inside(step, key, project.node(route.handler).lineno, CALL, purpose(key))
+                found[route.handler] = tidy(step)
+    return found
+
+
+def _merged(steps: dict[Key, Step]) -> tuple[dict[Key, Step], dict[Key, Key]]:
+    """One step for a function that does the same whatever it runs for;
+    then for each step the one that stands for it."""
     versions = defaultdict(list)
     for key in steps:
         versions[key[:2]].append(key)
     if all(len(keys) == 1 for keys in versions.values()):
-        return steps
+        return steps, {}
     # Alike until something tells them apart, and then those calling them.
     group = {key: (key[:2], 0) for key in steps}
     itself = {key: (tuple((a.how, a.table, a.by, frozenset(a.lines)) for a in step.accesses),
@@ -746,7 +999,7 @@ def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
         if done:
             break
     first: dict[tuple, Key] = {}
-    for key in sorted(steps, key=len):  # routes name the one for nothing in particular
+    for key in sorted(steps, key=len):
         first.setdefault(group[key], key)
     kept = {}
     for key, step in steps.items():
@@ -762,7 +1015,7 @@ def _merged(steps: dict[Key, Step]) -> dict[Key, Step]:
             for line, skips in lines.items():
                 into[line] = into.get(line, skips) & skips
         kept[key] = replace(step, calls=calls, sites=sites)
-    return kept
+    return kept, {key: first[group[key]] for key in steps}
 
 
 def _table(name: str, tables: dict[str, Table]) -> dict:
@@ -778,7 +1031,8 @@ def _route(route: Route, number: dict[Key, int]) -> dict:
             "path": route.path, "line": route.line,
             "handler": number.get(route.handler),
             "around": [{"to": number[key], "line": line, "path": path, "way": way}
-                       for places, way in ((route.before, GROUP), (route.around, DEPENDS))
+                       for places, way in ((route.before, GROUP), (route.around, DEPENDS),
+                                           (route.perhaps, REFERENCE))
                        for key, line, path in places],
             "unknown": [*route.unknown, *([] if route.handler else ["没有找到处理它的函数"])]}
 
@@ -840,8 +1094,9 @@ def led_to(call: dict, without: frozenset[int]) -> frozenset[int] | None:
     return frozenset.intersection(*map(frozenset, sites)) if sites else None
 
 
-def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
-    """Every step that some steps may run, themselves included."""
+def spread(data: dict, starts: Iterable[int], perhaps: Iterable[int] = ()) -> dict[int, Reached]:
+    """Every step that some steps may run, themselves included; also what
+    those that ``perhaps`` run lead to."""
     found = {start: Reached(None, True) for start in starts}
     # First along certain calls only. A step is looked at again when
     # another way to it runs more of its lines.
@@ -859,6 +1114,8 @@ def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
             else:
                 found[call["to"]] = old._replace(skipped=old.skipped & skips)
             waiting.append(call["to"])
+    for start in perhaps:
+        found.setdefault(start, Reached(None, False))
     waiting = deque(found)
     while waiting:
         at = waiting.popleft()
@@ -872,7 +1129,8 @@ def spread(data: dict, starts: Iterable[int]) -> dict[int, Reached]:
 def reach(data: dict, route: dict) -> dict[int, Reached]:
     """Every step an endpoint may run."""
     handler = [] if route["handler"] is None else [route["handler"]]
-    return spread(data, [*handler, *(a["to"] for a in route["around"])])
+    return spread(data, [*handler, *(a["to"] for a in route["around"] if a["way"] in SURE)],
+                  [a["to"] for a in route["around"] if a["way"] not in SURE])
 
 
 def tables_of(data: dict, route: dict) -> dict[str, dict]:

@@ -13,10 +13,11 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from .interfaces import DYNAMIC
 from .sqltables import HOLE
-from .values import Key, Project, SourceFile, tail
+from .values import Key, Project, SourceFile, Value, tail
 
 VERBS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
 ANY = "ANY"
@@ -30,6 +31,8 @@ _NAMESPACES = {f"{package}.{name}()" for package in _REST[:2]
                for name in ("Namespace", "namespace.Namespace", "Api().namespace")}
 _GROUPS |= _APIS | _NAMESPACES
 _PACKAGES = {"flask", "fastapi", "starlette", *_REST}
+# Settings of ``@action`` that are not names of the view.
+_ABOUT_ACTIONS = {"actions", "detail", "methods", "url_path", "url_name", "name", "description", "suffix"}
 _VIEWSET = {"list": ("get", False), "create": ("post", False), "retrieve": ("get", True),
             "update": ("put", True), "partial_update": ("patch", True),
             "destroy": ("delete", True)}
@@ -52,6 +55,10 @@ class Route:
     kind: str = "http"  # or one of those in entries.py
     trigger: str = ""  # when it runs, or its queue
     before: list[tuple[Key, int, str]] = field(default_factory=list)  # groups of a command
+    first: Key | None = None  # what a framework runs before the handler
+    # Those of ``around`` that run only if a method of a framework does.
+    hooks: list[tuple[str, tuple[Key, int, str]]] = field(default_factory=list)
+    perhaps: list[tuple[Key, int, str]] = field(default_factory=list)  # it is not certain to run them
 
 
 @dataclass
@@ -181,7 +188,7 @@ class _Finder:
     def _add(self, site: Site, kind: str, call: ast.Call, where: ast.expr | None,
              view: ast.expr | None, path: str) -> None:
         methods = self.methods(self.keyword(call, "methods"))
-        if made := self._as_view(view, path):
+        if made := self._view_class(view, path):
             for method, key in self._class_methods(made, methods):
                 self._declare(site, kind, [method], where, key, path, call)
             return
@@ -301,29 +308,44 @@ class _Finder:
 
     # --- classes as views -------------------------------------------------
 
-    def _as_view(self, node: ast.expr | None, path: str) -> Key | None:
-        """The class of ``View.as_view()``, wrapped in decorators or not."""
+    def _as_view(self, node: ast.expr | None, path: str) -> tuple[ast.Call, str] | None:
+        """The call ``View.as_view()``, wrapped in decorators or not,
+        and the file it is in."""
         for _ in range(_MAX_DEPTH):
             if isinstance(node, ast.Name):
                 node, path = self.project.alias(node, path)
             if not isinstance(node, ast.Call):
                 return None
             if isinstance(node.func, ast.Attribute) and node.func.attr == "as_view":
-                found = [v.key for v in self.project.eval(node.func.value, path)
-                         if self.project.is_class(v)]
-                return found[0] if len(found) == 1 else None
+                return node, path
             node = node.args[0] if node.args else None
         return None
 
+    def _view_class(self, node: ast.expr | None, path: str) -> Key | None:
+        """The class of ``View.as_view()``."""
+        if not (found := self._as_view(node, path)):
+            return None
+        classes = [v.key for v in self.project.eval(found[0].func.value, found[1]) if self.project.is_class(v)]
+        return classes[0] if len(classes) == 1 else None
+
+    def _actions(self, call: ast.Call) -> dict[str, str]:
+        """The methods named in ``Posts.as_view({"get": "list"})``."""
+        given = self.argument(call, 0, "actions")
+        return {k.value: v.value for k, v in zip(given.keys, given.values)
+                if isinstance(k, ast.Constant) and isinstance(v, ast.Constant)} \
+            if isinstance(given, ast.Dict) else {}
+
     def _class_methods(self, key: Key, only: Iterable[str] | None = None,
-                       ) -> list[tuple[str, Key]]:
-        found = [(verb.upper(), method) for verb in VERBS
-                 if (method := self.project.method(key, verb))]
+                       actions: dict[str, str] | None = None,
+                       settings: tuple[ast.Call | None, str] = (None, "")) -> list[tuple[str, Key]]:
+        found = [(verb.upper(), self._bound(key, method, *settings)) for verb in VERBS
+                 if (method := self.project.method(key, (actions or {}).get(verb, "" if actions else verb)))]
         if only:
             found = [(verb, method) for verb, method in found if verb in only]
         # Without any of its own the class inherits them, or answers
         # all in one function.
-        return found or [(ANY, self.project.method(key, "dispatch_request") or key)]
+        whole = self.project.method(key, "dispatch_request")
+        return found or [(ANY, self._bound(key, whole) if whole else key)]
 
     # --- Django ------------------------------------------------------------
 
@@ -369,6 +391,8 @@ class _Finder:
         elif isinstance(node, ast.BinOp):
             yield from self._items(node.left, path, depth + 1)
             yield from self._items(node.right, path, depth + 1)
+        elif isinstance(node, ast.Call) and tail(node.func) == "i18n_patterns":
+            yield node
         elif isinstance(node, ast.Call) and node.args:  # format_suffix_patterns(...)
             yield from self._items(node.args[0], path, depth + 1)
         elif isinstance(node, ast.Attribute) and node.attr == "urls":
@@ -400,6 +424,14 @@ class _Finder:
             if isinstance(item, ast.Attribute) and item.attr == "urls":
                 self._viewsets(item, path, prefix)
                 continue
+            if isinstance(item, ast.Call) and tail(item.func) == "i18n_patterns":
+                # The language comes first, unless it is the usual one's turn.
+                always = self.keyword(item, "prefix_default_language")
+                bare = isinstance(always, ast.Constant) and always.value is False
+                inside = [part for given in item.args for part in (
+                    self._items(given, path) if isinstance(given, ast.Starred) else [given])]
+                self._walk(listed, path, prefix if bare else f"{prefix}{DYNAMIC}/", depth + 1, inside)
+                continue
             if not (isinstance(item, ast.Call) and tail(item.func) in ("path", "re_path", "url")
                     and len(item.args) + len(item.keywords) > 1):
                 continue
@@ -421,9 +453,10 @@ class _Finder:
                 continue
             if isinstance(view, ast.Attribute) and view.attr == "urls":
                 continue  # admin.site.urls: made by the framework
-            if made := self._as_view(view, path):
-                for method, key in self._class_methods(made):
-                    self._django(method, whole, key, path, item)
+            if made := self._view_class(view, path):
+                call, where = self._as_view(view, path)
+                for method, key in self._class_methods(made, None, self._actions(call), (call, where)):
+                    self._django(method, whole, key, path, item, *self._checked(made, call, where))
                 continue
             keys = [k for k in self.functions(view, path)]
             while isinstance(view, ast.Call) and not keys and view.args:
@@ -435,8 +468,11 @@ class _Finder:
             else:
                 self._django(ANY, whole, None, path, item)
 
-    def _django(self, method: str, url: str, key: Key | None, path: str, node: ast.AST) -> None:
-        self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, node.lineno))
+    def _django(self, method: str, url: str, key: Key | None, path: str, node: ast.AST,
+                first: Key | None = None,
+                hooks: Iterable[tuple[str, tuple[Key, int, str]]] = ()) -> None:
+        self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, node.lineno,
+                                 first=first, hooks=list(hooks)))
 
     def _allowed(self, key: Key) -> list[str]:
         """The methods the decorators of a view let through."""
@@ -454,41 +490,172 @@ class _Finder:
                 return ["GET", "HEAD"]
         return [ANY]
 
-    def _viewsets(self, node: ast.Attribute, path: str, prefix: str) -> None:
-        """``router.urls`` of Django REST framework."""
-        router, where = self.project.alias(node.value, path)
-        name = ast.unparse(node.value).rpartition(".")[2]
-        if not isinstance(router, ast.Call) or not tail(router.func).endswith("Router"):
-            return
-        for call in self.project.files[where].calls:
-            if not (isinstance(call.func, ast.Attribute) and call.func.attr == "register"
-                    and tail(call.func.value) == name and len(call.args) > 1):
-                continue
-            base = prefix + (self.text(call.args[0], where) or "").strip("^$/") + "/"
-            for value in self.project.eval(call.args[1], where):
-                if not self.project.is_class(value):
-                    continue
-                shown = False
-                for action, (verb, one) in _VIEWSET.items():
-                    if key := self.project.method(value.key, action):
-                        shown = True
-                        self._django(verb.upper(), base + ("<pk>/" if one else ""), key, where, call)
-                for owner in self.project.bases(value.key)[0]:
-                    for index in self.project.class_of(owner).methods.values():
-                        self._action((owner[0], index), base, where, call)
-                outside = self.project.bases(value.key)[1]
-                if not shown or any(base.endswith("ModelViewSet") for base in outside):
-                    self._django(ANY, base, value.key, where, call)
+    # Django REST framework
 
-    def _action(self, key: Key, base: str, path: str, call: ast.Call) -> None:
-        for decorator in getattr(self.project.node(key), "decorator_list", ()):
-            if isinstance(decorator, ast.Call) and tail(decorator.func) == "action":
-                detail = self.keyword(decorator, "detail")
-                one = isinstance(detail, ast.Constant) and detail.value is True
-                url = self.text(self.keyword(decorator, "url_path"), key[0]) \
-                    or self.project.node(key).name
-                for method in self.methods(self.keyword(decorator, "methods")) or ["GET"]:
-                    self._django(method, f"{base}{'<pk>/' if one else ''}{url}/", key, path, call)
+    @cached_property
+    def _registered(self) -> dict[Site, list[tuple[ast.Call, str]]]:
+        """What is registered on each router, wherever that is done."""
+        found = defaultdict(list)
+        for path, file in self.project.files.items():
+            for call in file.calls:
+                if not isinstance(call.func, ast.Attribute):
+                    continue
+                on = call.func.value
+                if call.func.attr == "extend" and isinstance(on, ast.Attribute) and on.attr == "registry":
+                    on = on.value  # router.registry.extend(other.registry)
+                elif call.func.attr != "register" or len(call.args) + len(call.keywords) < 2:
+                    continue
+                if site := self._router(on, path):
+                    found[site].append((call, path))
+        return found
+
+    def _router(self, node: ast.expr, path: str) -> Site | None:
+        made, where = self.project.alias(node, path)
+        if isinstance(made, ast.Call) and (tail(made.func).endswith("Router") or any(
+                base.startswith("rest_framework.routers.") for v in self.project.eval(made.func, where)
+                if self.project.is_class(v) for base in self.project.bases(v.key)[1])):
+            return where, self.project.files[where].call_index[made]
+        return None
+
+    def _viewsets(self, node: ast.Attribute, path: str, prefix: str) -> None:
+        """``router.urls``"""
+        if site := self._router(node.value, path):
+            self._registry(site, prefix, self.project.files[site[0]].calls[site[1]], {site})
+
+    def _nested(self, router: ast.Call, path: str, depth: int = 0) -> list[str]:
+        """What stands before the addresses of a router of
+        drf-nested-routers, one part for each router above it."""
+        if not tail(router.func).startswith("Nested") or depth > _MAX_DEPTH:
+            return []
+        parts = []
+        above = self.argument(router, 0, "parent_router")
+        if above := above and self._router(above, path):
+            parts = self._nested(self.project.files[above[0]].calls[above[1]], above[0], depth + 1)
+        prefix = self.text(self.argument(router, 1, "parent_prefix"), path) or ""
+        lookup = self.text(self.keyword(router, "lookup"), path) or f"nested_{len(parts) + 1}"
+        return [*parts, f"{_plain_path(prefix).strip('/')}/<{lookup}_pk>/"]
+
+    def _registry(self, site: Site, prefix: str, router: ast.Call, seen: set[Site]) -> None:
+        end = self.keyword(router, "trailing_slash")
+        end = "" if isinstance(end, ast.Constant) and end.value is False else "/"
+        prefix += "".join(self._nested(router, site[0]))
+        for call, where in self._registered.get(site, ()):
+            if call.func.attr == "extend":
+                other = call.args[0] if call.args else None
+                if isinstance(other, ast.Attribute) and (inner := self._router(other.value, where)) \
+                        and inner not in seen:
+                    self._registry(inner, prefix, router, seen | {inner})
+                continue
+            own = _plain_path(self.text(self.argument(call, 0, "prefix"), where) or "").strip("/")
+            base = prefix + own + ("/" if own else "")
+            classes = [v.key for v in self.project.eval(self.argument(call, 1, "viewset"), where)
+                       if self.project.is_class(v)]
+            for key in classes:
+                self._viewset(key, base, end, where, call)
+            if not classes:
+                self._django(ANY, base[:-1] + end if own else base, None, where, call)
+
+    def _viewset(self, key: Key, base: str, end: str, path: str, call: ast.Call) -> None:
+        owners, outside = self.project.bases(key)
+        taken = {name: value for owner in reversed(owners)
+                 for name, value in self.project.class_of(owner).attributes.items()}
+        given = [value for value, _ in taken.get("http_method_names", ()) if value is not None]
+        verbs = self.methods(given[0]) if len(given) == 1 else None
+        lookup = [value for value, _ in (taken.get("lookup_url_kwarg") or taken.get("lookup_field") or ())]
+        one = f"<{(self.text(lookup[0], owners[0][0]) if lookup else None) or 'pk'}>"
+        whole = base.removesuffix("/")
+        shown = False
+
+        def add(verb: str, url: str, method: Key, settings: ast.Call | None = None) -> None:
+            nonlocal shown
+            shown = True
+            if verbs is None or verb in verbs or DYNAMIC in verbs:
+                self._django(verb, url, self._bound(key, method, settings, method[0]), path, call,
+                             *self._checked(key, settings, method[0]))
+
+        for action, (verb, single) in _VIEWSET.items():
+            if method := self.project.method(key, action):
+                add(verb.upper(), f"{base}{one}{end}" if single else whole + end if whole else base, method)
+        for owner in owners:
+            for name, index in self.project.class_of(owner).methods.items():
+                method = owner[0], index
+                if self.project.method(key, name) != method:
+                    continue  # another class put its own there
+                for decorator in getattr(self.project.node(method), "decorator_list", ()):
+                    for url, verb, settings in self._action(decorator, method, one):
+                        add(verb, base + url + end, method, settings)
+        if not shown or any(name.endswith("ViewSet") for name in outside):
+            self._django(ANY, whole + end if whole else base, key, path, call)
+
+    def _action(self, node: ast.expr, method: Key, one: str) -> Iterator[tuple[str, str, ast.Call | None]]:
+        """``@action(detail=True)``, and ``@publish.mapping.delete``
+        for another method of the same address."""
+        made, settings, verbs = method, node, None
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute) \
+                and node.value.attr == "mapping" and isinstance(node.value.value, ast.Name):
+            qualname, verbs = self.project.qualname(method), [node.attr.upper()]
+            at = self.project.files[method[0]].top.get(
+                f"{qualname.rpartition('.')[0]}.{node.value.value.id}")
+            if at is None:
+                return
+            made = method[0], at
+            settings = next((d for d in self.project.node(made).decorator_list
+                             if isinstance(d, ast.Call) and tail(d.func) == "action"), None)
+        if not isinstance(settings, ast.Call) or tail(settings.func) != "action":
+            return
+        detail = self.argument(settings, 1, "detail")
+        single = isinstance(detail, ast.Constant) and detail.value is True
+        url = _plain_path(self.text(self.keyword(settings, "url_path"), made[0]) or "") \
+            or self.project.node(made).name
+        for verb in verbs or self.methods(self.argument(settings, 0, "methods")) or ["GET"]:
+            yield f"{one}/{url}" if single else url, verb, settings
+
+    def _bound(self, key: Key, method: Key, settings: ast.Call | None = None, where: str = "") -> Key:
+        """A method as it runs for a class that may only inherit it, with
+        what ``as_view()`` or ``@action`` puts in place of names of the class."""
+        made = ()
+        if settings and self._of_rest(key) and any(k.arg not in _ABOUT_ACTIONS for k in settings.keywords):
+            made = where, self.project.files[where].call_index[settings], ()
+        return self.project.bind(Value("instance", *key[:2], made=made), method)
+
+    def _of_rest(self, key: Key) -> bool:
+        """Whether a class is a view of Django REST framework."""
+        outside = self.project.outside
+        return bool(outside) and any(owner[0] in outside for owner in self.project.bases(key)[0])
+
+    def _checked(self, key: Key, settings: ast.Call | None = None, where: str = "",
+                 ) -> tuple[Key | None, list[tuple[str, tuple[Key, int, str]]]]:
+        """What Django REST framework runs before the method; then the
+        permissions and filters of the view, each with the method of the
+        framework that asks it."""
+        project, hooks = self.project, []
+        if not self._of_rest(key) or not (first := project.method(key, "initial")):
+            return None, hooks
+        owners = project.bases(key)[0]
+        for name, asked in (("permission_classes", {"has_permission": "check_permissions",
+                                                    "has_object_permission": "check_object_permissions"}),
+                            ("filter_backends", {"filter_queryset": "filter_queryset"})):
+            place, given = "", self.keyword(settings, name) if settings else None
+            if given is not None:
+                place = where
+            for owner in owners if given is None else ():
+                if values := project.class_of(owner).attributes.get(name):
+                    place, given = owner[0], values[0][0]
+                    break
+            if given is None:
+                continue
+            given, place = project.alias(given, place)
+            for part in ast.walk(given):  # [IsOwner | IsAdmin]
+                if not isinstance(part, (ast.Name, ast.Attribute)):
+                    continue
+                for value in project.eval(part, place):
+                    if not project.is_class(value):
+                        continue
+                    for method, trigger in asked.items():
+                        if (at := project.method(value.key, method)) and at[0] not in project.outside:
+                            item = self._bound(value.key, at), part.lineno, place
+                            hooks.append((trigger, item))
+        return self._bound(key, first, settings, where), list(dict.fromkeys(hooks))
 
 
 def _plain_path(pattern: str) -> str:
@@ -529,7 +696,7 @@ def find_routes(project: Project, is_test: Callable[[str], bool],
     that cannot be followed. Those in tests are left out."""
     finder = _Finder(project)
     for path, file in project.files.items():
-        if not is_test(path):
+        if not is_test(path) and path not in project.outside:
             finder.web(file)
     finder.django()
     unique = {(r.method, r.url, r.handler, r.path, r.line): r for r in finder.finish()}

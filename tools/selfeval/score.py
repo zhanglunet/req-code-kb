@@ -38,29 +38,39 @@ def run(*command, cwd=None, env=None, timeout=None, memory=None) -> subprocess.C
                           capture_output=True, preexec_fn=limit if memory else None)
 
 
-def checkout(project: dict, cache: Path) -> Path:
-    """The project at its commit, with its history (export needs it)."""
+def checkout(project: dict, cache: Path) -> tuple[Path, str]:
+    """The project at its commit, as the only commit there is: who wrote
+    which line is not scored, and takes minutes to find out. Gives the
+    folder and the name of that commit."""
     where = cache / project["name"]
-    if not (where / ".git").exists():
-        done = run("git", "clone", "-q", "--no-checkout", project["url"], where)
+
+    def git(*command) -> str:
+        done = run("git", *command, cwd=where, env={**os.environ, **{
+            f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+            for what, value in (("NAME", "selfeval"), ("EMAIL", "selfeval@localhost"), ("DATE", "2026-01-01T00:00Z"))}})
         if done.returncode:
             raise RuntimeError(done.stderr.strip())
-    if run("git", "cat-file", "-e", project["commit"], cwd=where).returncode:
-        run("git", "fetch", "-q", "origin", project["commit"], cwd=where)
-    done = run("git", "checkout", "-q", "--detach", "-f", project["commit"], cwd=where)
-    if done.returncode:
-        raise RuntimeError(done.stderr.strip())
-    return where
+        return done.stdout.strip()
+
+    if not (where / ".git").exists():
+        where.mkdir(parents=True, exist_ok=True)
+        git("init", "-q")
+    if run("git", "cat-file", "-e", project["commit"] + "^{tree}", cwd=where).returncode:
+        git("fetch", "-q", "--depth", "1", project["url"], project["commit"])
+    alone = git("commit-tree", project["commit"] + "^{tree}", "-m", project["commit"])
+    git("checkout", "-q", "--detach", "-f", alone)
+    (where / ".git" / "shallow").unlink(missing_ok=True)
+    return where, alone
 
 
-def export(project: dict, where: Path, out: Path) -> str:
+def export(project: dict, where: Path, commit: str, out: Path) -> str:
     """Why there is no export, or nothing."""
     # A new index each time: the one in the project may be of other code.
     env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONHASHSEED": "0"}
     languages = [x for name in project.get("languages", ()) for x in ("--language", name)]
     with tempfile.TemporaryDirectory() as fresh:
         try:
-            done = run(sys.executable, "-m", "reqkb", "export", "--repo", where, "--commit", project["commit"],
+            done = run(sys.executable, "-m", "reqkb", "export", "--repo", where, "--commit", commit,
                        "--system", project["name"], "--release", "selfeval", "--db", Path(fresh) / "atoms.sqlite",
                        "--out", out, *languages, cwd=fresh, env=env, timeout=project.get("seconds", 600), memory=8192)
         except subprocess.TimeoutExpired:
@@ -407,9 +417,9 @@ def main() -> int:
             truth = json.load(f)
         if truth["commit"] != project["commit"]:
             raise RuntimeError(f"{project['name']}: truth/ is of another commit")
-        where, out = checkout(project, args.cache), args.cache / f"{project['name']}.jsonl"
+        (where, commit), out = checkout(project, args.cache), args.cache / f"{project['name']}.jsonl"
         started = time.time()
-        if why := export(project, where, out):
+        if why := export(project, where, commit, out):
             return project["name"], {"error": why}, {}
         seconds = round(time.time() - started)
         score, examples = compare(truth, Said(out, where))

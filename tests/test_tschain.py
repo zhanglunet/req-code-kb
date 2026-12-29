@@ -576,6 +576,17 @@ export function start(db: any) {
             "  return new Response('');\n} };\n"})
         self.assertEqual(found, {"ANY /x": {"one": "r?", "two": "r?"}})
 
+    def test_objects_that_stand_for_each_other(self):
+        found = self.chains({"src/w.ts":
+            "const one = { a: (env: any) => env.DB.prepare('SELECT * FROM one').all() };\n"
+            "const two = { b: (env: any) => env.DB.prepare('SELECT * FROM two').all() };\n"
+            "function first(it: typeof one, env: any) { return it.b(env); }\n"
+            "function second(it: typeof two, env: any) { return it.none(env); }\n"
+            "export default { async fetch(req: Request, env: any) {\n"
+            "  if (new URL(req.url).pathname === '/x') { second(one, env); return first(two, env); }\n"
+            "  return new Response('');\n} };\n"})
+        self.assertEqual(found, {"ANY /x": {"two": "r"}})
+
     def test_with_python_and_the_commands(self):
         self.repo.commit("REQ-1 both", {
             "app.py": "from flask import Flask\nimport sqlite3\napp = Flask(__name__)\n\n\n@app.get('/py')\ndef py():\n"
