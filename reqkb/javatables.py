@@ -425,9 +425,7 @@ class JavaTables:
                 path, given["nativeQuery"])[2:] == ["true"] or not self.entities
             if kind == "Query" and text.lstrip().startswith("{"):  # of MongoDB
                 continue
-            if text.startswith("<script>"):
-                text = _tidy(re.sub(r"</?\w[^>]*>", " ", text))
-            text = _tidy(text) if native else text
+            text = plain(text) if native or text.startswith("<script>") else text
             sql.append((lines[kind], text))
             found = tables_in(text) if native else self.of_query(text)
             uses += found
@@ -560,6 +558,12 @@ def _row(above: JType) -> JType | None:
             return above.args[1]  # of MyBatis-Plus
         return above.args[0]
     return above.args[-1] if above.last in _SERVICES else None
+
+
+def plain(text: str) -> str:
+    """The SQL of a statement in code, without the tags of a <script>."""
+    text = text.strip()
+    return _tidy(re.sub(r"</?\w[^>]*>", " ", text) if text.startswith("<script>") else text)
 
 
 def _tidy(sql: str) -> str:

@@ -185,6 +185,32 @@ class Chains(unittest.TestCase):
         self.assertEqual(found, {"GET /a": {"texts": "w"}, "GET /b": {"objects": "w"}, "GET /c": {"below": "w"},
                                  "GET /d": {"texts": "w"}})
 
+    def test_boxing_comes_after_widening(self):
+        load = "  void {}({} x) {{ jdbc.update(\"delete from {}\"); }}\n"
+        found = self.chains({
+            "Store": "class Store {\n  JdbcTemplate jdbc;\n" + load.format("load", "Integer", "boxes")
+                + load.format("load", "long", "longs") + load.format("one", "Long", "one_box")
+                + load.format("one", "Object", "one_any") + load.format("two", "Integer", "two_box") + "}\n",
+            "AController": WEB + "@RestController class AController {\n  Store store;\n"
+                "  @GetMapping(\"/a\") void a() { store.load(1); }\n"
+                "  @GetMapping(\"/b\") void b(Integer n) { store.load(n); }\n"
+                "  @GetMapping(\"/c\") void c() { store.one(1); }\n  @GetMapping(\"/d\") void d() { store.two(1); }\n}\n"})
+        self.assertEqual({url: list(t) for url, t in found.items()}, {
+            "GET /a": ["longs"], "GET /b": ["boxes"], "GET /c": ["one_any"], "GET /d": ["two_box"]})
+
+    def test_sql_that_is_provided(self):
+        found = self.chains({
+            "Texts": "class Texts {\n  static final String T = \"orders\";\n"
+                "  public String all() { return \"select * from \" + T; }\n"
+                "  public static String drop() {\n    StringBuilder s = new StringBuilder(\"<script>delete from old\");\n"
+                "    s.append(\"<where> x = 1</where></script>\");\n    return s.toString(); }\n}\n",
+            "AMapper": BATIS + "@Mapper interface AMapper {\n"
+                "  @SelectProvider(type = Texts.class, method = \"all\") List<String> all();\n"
+                "  @DeleteProvider(Texts.class) void drop();\n}\n",
+            "AController": WEB + "@RestController class AController {\n  AMapper mapper;\n"
+                "  @GetMapping(\"/a\") void a() { mapper.all(); }\n  @DeleteMapping(\"/a\") void b() { mapper.drop(); }\n}\n"})
+        self.assertEqual(found, {"GET /a": {"orders": "r"}, "DELETE /a": {"old": "w"}})
+
     def test_sql_that_is_replaced(self):
         found = self.chains({"AController": WEB + "@RestController class AController {\n  JdbcTemplate jdbc;\n"
             "  @GetMapping(\"/a\") Object a(boolean x) {\n    String sql = \"select * from old\";\n"

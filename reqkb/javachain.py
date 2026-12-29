@@ -20,9 +20,9 @@ from .interfaces import DYNAMIC
 from .javaproject import BELOW, ONE_OF, JavaProject, JType, Target, is_test_file
 from .javaread import JavaModule
 from .javaroutes import JavaRoute, JavaRoutes
-from .javatables import JavaTables, Statement
+from .javatables import JavaTables, Statement, plain
 from .routes import ANY
-from .sqltables import HOLE, tables_in
+from .sqltables import HOLE, looks_like_sql, tables_in
 
 _COMMON = set("""get set put add remove contains containsKey size isEmpty stream forEach map filter collect toString
 equals hashCode compareTo iterator next hasNext close write read append length substring split trim replace matches
@@ -202,6 +202,11 @@ class _Reader:
             if one and one.args and one.args[0] and one.args[0].ours:
                 for target in project.look_up(one.args[0], named, None):
                     self._lead(step, self.place(target), line, FRAMEWORK)
+                    made = project.of(target)
+                    for number in made["results"]:
+                        for text in project.texts(target.path, number, target.on, 0, made["adds"]):
+                            if (text := plain(text)) and looks_like_sql(text):
+                                self._sql(step, line, text, tables_in(text))
 
     def _lead(self, step: _Step, to: Place, line: int, way: str) -> None:
         old = step.calls.get(to)

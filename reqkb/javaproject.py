@@ -333,10 +333,13 @@ class JavaProject:
         if given.dims != wanted.dims:
             return None
         one, other = (_BOXED.get(t.last, t.last) if not t.ours else t.name for t in (given, wanted))
+        # Java boxes only if nothing fits without it, and then never widens.
+        boxed = 8 if (given.last in _BOXED) != (wanted.last in _BOXED) and one in _WIDER else 0
         if one == other:
-            return 0
+            return boxed
         if one in _WIDER and other in _WIDER:
-            return _WIDER[other] - _WIDER[one] if _WIDER[other] > _WIDER[one] else None
+            return _WIDER[other] - _WIDER[one] + boxed \
+                if _WIDER[other] > _WIDER[one] and wanted.last not in _BOXED else None
         if given.last in _PLAIN and wanted.last in _PLAIN or given.last in _PLAIN and wanted.ours:
             return None
         if given.ours:
