@@ -25,10 +25,10 @@
    "real": 871,
    "said doubtful": 5,
    "said seen": 786,
-   "said untested": 1292,
+   "said untested": 1298,
    "sure": 798
   },
-  "seconds": 25
+  "seconds": 27
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -119,7 +119,7 @@
    "said untested": 151,
    "sure": 469
   },
-  "seconds": 17
+  "seconds": 19
  },
  "CTFd": {
   "routes": {
@@ -206,7 +206,7 @@
    "said untested": 942,
    "sure": 281
   },
-  "seconds": 22
+  "seconds": 23
  },
  "wger": {
   "routes": {
@@ -239,7 +239,7 @@
    "said untested": 853,
    "sure": 816
   },
-  "seconds": 32
+  "seconds": 35
  },
  "codex-lb": {
   "routes": {
@@ -349,7 +349,7 @@
    "said untested": 272,
    "sure": 4848
   },
-  "seconds": 56
+  "seconds": 61
  },
  "karakeep": {
   "calls": {

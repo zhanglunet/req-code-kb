@@ -567,6 +567,12 @@ class DjangoAlone(unittest.TestCase):
                 ({"a.html": "{% with s=shop %}{{ s.items.first }}{% endwith %}{{ s.tags.all }}"}, {"shop_item"}),
                 ({"a.html": "{% include 'b.html' %}", "b.html": items}, {"shop_item"}),
                 ({"a.html": "{% include 'b.html' with one=shop %}", "b.html": "{{ one.items.count }}"}, {"shop_item"}),
+                ({"a.html": "{% include 'b.html' only %}", "b.html": items}, set()),
+                ({"a.html": "{% include 'b.html' with shop=shop only %}", "b.html": items}, {"shop_item"}),
+                ({"a.html": "{% with s=shop %}{% include 'b.html' %}{% endwith %}", "b.html": "{{ s.items.all }}"},
+                 {"shop_item"}),
+                ({"a.html": "{% for i in shop.items.all %}{% include 'b.html' %}{% endfor %}",
+                  "b.html": "{{ i.note_set.all }}"}, {"shop_item", "shop_note"}),
                 ({"a.html": "{% extends 'b.html' %}{% block x %}" + items + "{% endblock %}",
                   "b.html": "{% block x %}{{ shop.tags.all }}{% endblock %}"}, {"shop_item"}),
                 ({"a.html": "{% extends 'b.html' %}{% block x %}{{ block.super }}{% endblock %}",
@@ -578,6 +584,19 @@ class DjangoAlone(unittest.TestCase):
                 ({"c.html": items}, set())):
             with self.subTest(templates):
                 self.assertEqual(self.shown(view, templates), tables)
+
+    def test_ways_to_render(self):
+        for start, call in (("from django.template.loader import render_to_string", "render_to_string('a.html', C)"),
+                            ("from django.template.loader import get_template", "get_template('a.html').render(C)"),
+                            ("from django.template.response import TemplateResponse",
+                             "TemplateResponse(request, 'a.html', C)"),
+                            ("from django.template.response import SimpleTemplateResponse",
+                             "SimpleTemplateResponse('a.html', C)"),
+                            ("", "render(request, template_name='a.html', context=C)")):
+            with self.subTest(call):
+                self.assertEqual(self.shown(
+                    f"{start}\ndef view(request): return {call.replace('C', '{' + repr('shop') + ': Shop()}')}\n",
+                    {"a.html": "{{ shop.items.all }}"}), {"shop_item"})
 
     def test_what_a_template_calls(self):
         view = "def view(request):\n    context = {}\n    context['shop'] = Shop()\n    return render(request, 'a.html', context)\n"

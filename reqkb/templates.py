@@ -208,7 +208,10 @@ class _Reader:
         if name == "extends" and words:
             self.base, self.base_line = self._call(TEMPLATE, self._value(words[0])), self.line
         elif name == "include" and words:
-            self._add(self._call(INCLUDED, self._value(words[0]), self._me(), **self._named(words[1:])))
+            alone = "only" in words[1:]  # sees none of the names here
+            seen = {} if alone else {n: ast.Name(n, ast.Load()) for names in self.names for n in sorted(names)}
+            self._add(self._call(INCLUDED, self._value(words[0]), self._me(), *([ast.Constant("only")] if alone else []),
+                                 **seen | self._named(words[1:])))
         elif name == "for" and "in" in words:
             at = words.index("in")
             names = re.findall(r"\w+", " ".join(words[:at]))
@@ -267,6 +270,7 @@ _TYPES = {"type_params": []} if "type_params" in ast.ClassDef._fields else {}
 
 _MAX_INSIDE = 6  # templates included by templates included by ...
 _RENDERING = {"render", "render_to_string", "TemplateResponse", "SimpleTemplateResponse"}
+_NO_REQUEST = {"render_to_string", "SimpleTemplateResponse"}  # those that are given the template first
 # Filters that give what they are given, or a part of it.
 _KEEPING = {"default", "default_if_none", "dictsort", "dictsortreversed", "slice", "random", "safe"}
 _VIEWS = "django/views/generic/base.py"
@@ -367,7 +371,7 @@ class Pages:
             if (loaded := self._loaded(call, path)) is not None:
                 names = self._texts(loaded.args[0], path) if loaded.args else []
             elif self._is_django(call, path):
-                at = 0 if name == "render_to_string" else 1
+                at = 0 if name in _NO_REQUEST else 1
                 given = call.args[at:at + 1] or [k.value for k in call.keywords if k.arg in ("template_name", "template")]
                 names = [text for part in given for text in self._texts(part, path)]
         return [self._made(path, call, self._by_name[text]) for text in dict.fromkeys(names) if text in self._by_name]
@@ -428,11 +432,13 @@ class Pages:
                 return self._view_gives(project.instance(*me), name)
             if path not in self:
                 given = [k.value for k in call.keywords if k.arg == "context"]
-                at = 0 if self._loaded(call, path) else 1 if tail(call.func) == "render_to_string" else 2
+                at = 0 if self._loaded(call, path) else 1 if tail(call.func) in _NO_REQUEST else 2
                 return {v for part in given or call.args[at:at + 1] for v in self._entry(part, path, name)}
             if tail(call.func) == INCLUDED:
                 if given := [k.value for k in call.keywords if k.arg == name]:
                     return project.eval(given[0], path)
+                if len(call.args) > 2:  # only
+                    return ()
                 return project.attribute(project.instance(*me), name)
             return {v for tag in self.tags.get(call.args[0].value, ()) for v in self._tag_gives(tag, call, path, name)}
 
