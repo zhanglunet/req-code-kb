@@ -19,8 +19,8 @@ command -v reqkb && reqkb --version
 没有这个命令时，说明要装 `reqkb`，**征得用户同意后**再安装（需要 Python 3.10 以上）。项目里有 TypeScript 或 JavaScript 就用第二条：
 
 ```bash
-pipx install git+https://github.com/zhanglunet/req-code-kb
-pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
+pipx install reqkb
+pipx install "reqkb[languages]"
 ```
 
 装完仍找不到命令时，运行 `pipx ensurepath` 后重开终端，或者直接用 `~/.local/bin/reqkb`。

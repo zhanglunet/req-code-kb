@@ -11,7 +11,6 @@ from figures import figures_html
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO_URL = "https://github.com/zhanglunet/req-code-kb"
-GIT = "git+" + REPO_URL
 DEMO_ENTRY = "POST /follow/<username>"
 
 HERO_FIGURE = (
@@ -78,7 +77,7 @@ def _hero() -> str:
         '这些事通常靠翻提交、全文搜索和问人。reqkb 从 Git 提交和源码里直接算出来，'
         '<b>一条命令列清楚，每一步都写明文件和行号</b>。</p>'
         '<p class="formula">需求 → 提交 → 函数 → 接口 → 数据表</p>'
-        f'<pre class="install-line"><code>pipx install {GIT}</code></pre>'
+        '<pre class="install-line"><code>pipx install reqkb</code></pre>'
         '<div class="hero-actions"><a class="btn btn-primary" href="demo/index.html">在线演示</a>'
         '<a class="btn btn-secondary" href="#install">其他安装方式</a>'
         '<a class="btn btn-secondary" href="docs/index.html">使用文档</a></div>'
@@ -218,22 +217,24 @@ def _install() -> str:
     # One entry for each way to install: id, tab, what it is for, commands.
     ways = (
         ("python", "只有 Python", "需要 Python 3.10 以上，没有其他依赖。",
-         f"pipx install {GIT}\n\n# 在项目目录里试一下\nreqkb impact <文件路径>"),
+         "pipx install reqkb\n\n# 在项目目录里试一下\nreqkb impact <文件路径>"),
         ("typescript", "有 TypeScript 或 JavaScript", "连同解析器一起装，再启用要分析的语言。",
-         f'pipx install "reqkb[languages] @ {GIT}"\n\n'
+         'pipx install "reqkb[languages]"\n\n'
          "# 每次加参数，或在 reqkb.json 里写 \"languages\"\n"
          "reqkb chain --language typescript --language javascript"),
         ("mcp", "MCP", "给智能体查已上线的版本，需要 Python 3.11 以上。",
-         f'pipx install "reqkb[languages,mcp] @ {GIT}"\n\n'
+         'pipx install "reqkb[languages,mcp]"\n\n'
          "# 导出一个上线版本，再接进 Claude Code\n"
          "mkdir -p releases\n"
          "reqkb export --system shop --release 2027.01.1 --commit <上线的提交> \\\n"
          "  --out releases/shop-2027.01.1.jsonl\n"
          'claude mcp add reqkb -- reqkb mcp --store "$PWD/releases"'),
-        ("skills", "AI 技能", "教 AI 编程工具什么时候该查、怎么查，也能让它给项目接入图谱。命令还是要先装好。",
-         "# Claude Code、Cursor、Codex 等，需要 Node.js 22.20 以上\n"
-         "npx skills add zhanglunet/req-code-kb\n\n"
-         "# 或者装成 Claude Code 插件，依次输入，两种选一种\n"
+        ("skills", "AI 技能", "教 AI 编程工具什么时候该查、怎么查，也能让它给项目接入图谱。",
+         "# 技能和 reqkb 命令一起装，需要 Node.js 18 以上\n"
+         "npx reqkb install                     # Claude Code\n"
+         "npx reqkb install --target cursor     # Cursor\n"
+         "npx reqkb install --target codex      # Codex\n\n"
+         "# 或者装成 Claude Code 插件，依次输入，命令要另外装\n"
          "/plugin marketplace add zhanglunet/req-code-kb\n"
          "/plugin install reqkb@req-code-kb\n\n"
          "# 装好后可以这样问\n"
@@ -243,7 +244,7 @@ def _install() -> str:
          "jobs:\n  page:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v7\n"
          "        with:\n          fetch-depth: 0   # 要有完整历史\n"
          "      - uses: zhanglunet/req-code-kb@main"),
-        ("update", "更新", "正常升级就能拿到新版，版本号末尾是提交号。",
+        ("update", "更新", "正常升级就能拿到新版。",
          "pipx upgrade reqkb\nreqkb --version"),
     )
     tabs = "".join(
@@ -253,7 +254,7 @@ def _install() -> str:
         f'<div class="pane" role="tabpanel" id="way-{id_}" aria-labelledby="tab-{id_}">'
         f"<h3>{name}</h3><p>{about}</p><pre><code>{html.escape(text)}</code></pre></div>"
         for id_, name, about, text in ways)
-    return ('<section>' + _head("install", "安装", "没有 pipx 时，在虚拟环境里用 <code>pip install</code>，后面的地址一样。")
+    return ('<section>' + _head("install", "安装", "没有 pipx 时，在虚拟环境里用 <code>pip install</code>，后面的名字一样。")
             + f'<div class="tabs"><div class="tab-list" role="tablist" aria-label="安装方式" hidden>{tabs}</div>{panes}</div>'
             '<p class="sub after">从安装到自动更新网页，一共四步：<a href="docs/use-in-your-project.html">在你的项目里用</a>。</p>'
             "</section>")

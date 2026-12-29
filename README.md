@@ -45,20 +45,15 @@ groups. No whole-repo dumping.
 
 ## 装成 AI 技能
 
-在项目目录里运行一次，以后直接对 Claude Code、Cursor 或 Codex 说“改这个接口会影响谁”，它会自己去查：
+运行一次，技能和 `reqkb` 命令就都装好了。以后直接对 Claude Code 说“改这个接口会影响谁”，它会自己去查：
 
 ```bash
-npx skills add zhanglunet/req-code-kb
+npx reqkb install
 ```
 
-Claude Code 也可以装成插件：
+装给 Cursor 或 Codex，在后面加 `--target cursor` 或 `--target codex`。
 
-```text
-/plugin marketplace add zhanglunet/req-code-kb
-/plugin install reqkb@req-code-kb
-```
-
-有三个技能：改代码前查影响、从接口或表查调用链、给项目接入。见[给 AI 工具装技能](docs/skills.md)。
+有三个技能：改代码前查影响、从接口或表查调用链、给项目接入。只装技能、装成插件、更新和卸载，见[给 AI 工具装技能](docs/skills.md)。
 
 ## 快速开始
 
@@ -66,7 +61,7 @@ Claude Code 也可以装成插件：
 想在别的项目里用，先装成命令，见[在你的项目里用](docs/use-in-your-project.md)：
 
 ```bash
-pipx install git+https://github.com/zhanglunet/req-code-kb
+pipx install reqkb
 ```
 
 ```bash

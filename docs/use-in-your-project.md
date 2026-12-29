@@ -31,19 +31,22 @@
 需要 Python 3.10 以上，没有其他依赖：
 
 ```bash
-pipx install git+https://github.com/zhanglunet/req-code-kb
+pipx install reqkb
 ```
 
 项目里有 TypeScript 或 JavaScript 时，连同它们的解析器一起装，再在 `reqkb.json` 里写上 `"languages"`，见下面的字段说明：
 
 ```bash
-pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
+pipx install "reqkb[languages]"
 ```
 
-没有 `pipx` 时，可以在虚拟环境里用 `pip install`，地址一样。
+没有 `pipx` 时，可以在虚拟环境里用 `pip install`，后面的名字一样。
+已经在用 `uv` 的，把 `pipx install` 换成 `uv tool install`。
 
 以后想更新，运行 `pipx upgrade reqkb`；用 `pip` 装的，在安装命令里加 `--upgrade` 再运行一次。
-`reqkb --version` 的末尾是提交号，例如 `0.2.80+g1a2b3c4` 就是提交 `1a2b3c4`。
+
+想用还没发布的最新代码，从 GitHub 安装：`pipx install git+https://github.com/zhanglunet/req-code-kb`。
+这样装的，`reqkb --version` 末尾带提交号，例如 `0.2.80+g1a2b3c4` 就是提交 `1a2b3c4`；以后升级也从 GitHub 取。
 显示 `0.1.0` 的是旧版，照上面更新一次。
 
 ## 2. 改代码之前先查
@@ -85,7 +88,7 @@ reqkb impact PRD-31                # 需求：要解决什么，改了哪些代�
 改一个文件之前，先运行 `reqkb impact <文件路径>`，看它为哪些需求改过，不要破坏这些需求。
 结果列出了用到它的代码和测试时，逐个检查，改完跑这些测试。
 结果说“没有分析”时，用文本搜索文件名和函数名，确认谁在用它。
-没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
+没有这个命令时，先运行 `pipx install reqkb`。
 没列出来不等于没人用，而且漏掉时不一定有提示。删代码、改接口或改表之前，另外用文本搜索确认。
 ```
 

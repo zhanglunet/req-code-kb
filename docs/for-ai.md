@@ -50,14 +50,14 @@ reqkb impact PRD-31 --json                     # 需求
 ### 第 1 步：安装，确认历史完整
 
 ```bash
-command -v reqkb || pipx install git+https://github.com/zhanglunet/req-code-kb
+command -v reqkb || pipx install reqkb
 git rev-parse --is-shallow-repository
 ```
 
 项目里有 `.ts`、`.tsx`、`.vue`、`.js` 或 `.jsx` 时，改用下面这条安装，并在 `reqkb.json` 里写 `"languages": ["typescript", "javascript"]`（只写项目里有的）：
 
 ```bash
-pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
+pipx install "reqkb[languages]"
 ```
 
 已经装过的，先运行 `pipx upgrade reqkb` 更新。需要 Python 3.10 以上。没有 `pipx` 就建一个虚拟环境，在里面用 `pip install`，不要改系统自带的 Python。
@@ -192,7 +192,7 @@ jobs:
 改一个文件之前，先运行 `reqkb impact <文件路径> --json`，看它为哪些需求改过，不要破坏这些需求。
 结果里 `analysed` 是 `true` 时，再看 `used_by`：逐个检查用到它的代码，改完跑列出的测试。
 `analysed` 是 `false` 时，它不知道谁在用这个文件，要用文本搜索文件名和函数名来确认。
-没有这个命令时，先运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`。
+没有这个命令时，先运行 `pipx install reqkb`。
 没列出来不等于没有，而且漏掉时不一定有提示。删代码、改接口或改表之前，另外用文本搜索接口地址、表名和函数名确认。
 提交标题要写需求编号，例如 `[PRD-31] 导出报表`。
 ```
