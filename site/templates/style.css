@@ -307,6 +307,13 @@ blockquote p { margin: 0; }
 
 .brand-name b { color: var(--accent); }
 
+.fullname { margin: 0 0 14px; color: var(--muted); font-size: 16px; }
+.fullname b { color: var(--accent); font-size: 20px; margin-right: 10px; }
+.fullname span { display: block; font-size: 14px; }
+.brand-en { font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.brand-name, .site-nav a { white-space: nowrap; }
+@media (max-width: 960px) { .header-inner .brand-tag { display: none; } }
+
 .brand-mark {
   color: var(--accent);
   flex-shrink: 0;

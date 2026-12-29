@@ -545,7 +545,7 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
         generated=generated, mermaid=""), encoding="utf-8")
     # What AI tools look for at the root of a site (llmstxt.org).
     (out_dir / "llms.txt").write_text(
-        "# req-code-kb\n\n> 查一条需求改了哪些代码、改一个文件会波及哪里的命令行工具 reqkb。"
+        "# 码需知 reqkb（需求代码知识库，Requirement Code Knowledge Base）\n\n> 查一条需求改了哪些代码、改一个文件会波及哪里的命令行工具 reqkb。"
         "要给项目接入，先读“给 AI 的接入说明”。\n\n## 文档\n\n"
         + "".join(f"- [{extract_title((DOCS_DIR / f'{name}.md').read_text(encoding='utf-8'))}]"
                   f"({RAW_URL}/docs/{name}.md): {summary}\n" for name, summary in DOCS),

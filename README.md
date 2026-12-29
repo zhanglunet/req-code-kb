@@ -1,4 +1,6 @@
-# req-code-kb
+# 码需知 · req-code-kb
+
+**码需知**，全称**需求代码知识库**，英文名 **reqkb**（Requirement Code Knowledge Base），也是命令名。
 
 Requirement-driven code knowledge base: build a **minimal complete
 context** KB per requirement, from code, requirement docs and chat

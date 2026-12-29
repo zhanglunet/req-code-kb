@@ -72,7 +72,8 @@ def _hero() -> str:
     return (
         '<section class="hero"><div>'
         '<p class="kicker">给开发人员 · 不写代码的人请看<a href="index.html">首页</a></p>'
-        '<h1>req<span>kb</span><br>需求代码知识库</h1>'
+        '<h1>码需知 <span>reqkb</span><br>需求代码知识库</h1>'
+        '<p class="fullname"><span lang="en">Requirement Code Knowledge Base</span></p>'
         '<p class="lead">改一行代码之前，要先知道它为哪些需求写的、现在被谁用到、会动到哪些接口和表。'
         '这些事通常靠翻提交、全文搜索和问人。reqkb 从 Git 提交和源码里直接算出来，'
         '<b>一条命令列清楚，每一步都写明文件和行号</b>。</p>'
