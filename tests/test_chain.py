@@ -726,6 +726,16 @@ class DjangoAlone(unittest.TestCase):
                 ran = self.ran("def view(request): Shop().delete()\n", models=models)  # and its items
                 self.assertEqual(ran["ANY", expected], ["write"])
 
+    def test_a_history_of_users(self):
+        models = ("from simple_history.models import HistoricalRecords\n"
+                  "from django.contrib.auth.models import AbstractUser\n") + self.MODELS + (
+                  "class Person(AbstractUser):\n    history = HistoricalRecords()\n")
+        for name in ("create_user", "create_superuser"):
+            with self.subTest(name):
+                ran = self.ran(f"from shop.models import Person\ndef view(request): Person.objects.{name}('x')\n",
+                               settings="AUTH_USER_MODEL = 'shop.Person'\n", models=models)
+                self.assertEqual(ran["ANY", "shop_historicalperson"], ["write"])
+
     def test_a_feed(self):
         self.assertEqual(self.ran(
             "from django.contrib.syndication.views import Feed\nclass Latest(Feed):\n    title = 'x'\n"
@@ -763,7 +773,7 @@ class DjangoAlone(unittest.TestCase):
             "'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.BasicAuthentication']}\n",
             back="from shop.models import Log\nclass Keys:\n"
                  "    def authenticate(self, request): return Log.objects.get()\n"),
-            {("GET", "auth_user"): ["read"], ("GET", "shop_log"): ["read"]})
+            {("GET", "shop_log"): ["read"]})
 
     def test_the_user_of_an_api(self):
         """Found by the API itself: Django need not sign anyone in."""
@@ -784,6 +794,32 @@ class DjangoAlone(unittest.TestCase):
                        back="from shop.models import Log\nclass Keys:\n"
                             "    def authenticate(self, request): return Log.objects.get()\n")
         self.assertEqual(ran, {("ANY", "auth_user"): ["read", "write"], ("ANY", "shop_log"): ["read"]})
+
+    def test_who_reads_the_users(self):
+        """Not a backend of the project that asks someone else."""
+        for start, base, read in (("", "", False), ("import BaseBackend", "(BaseBackend)", False),
+                                  ("import ModelBackend", "(ModelBackend)", True)):
+            with self.subTest(base):
+                ran = self.ran(
+                    "from django.contrib.auth import authenticate\ndef view(request): authenticate(request)\n",
+                    settings="AUTHENTICATION_BACKENDS = ['shop.back.Keys']\n",
+                    back=(start and f"from django.contrib.auth.backends {start}\n") + "from shop.models import Log\n"
+                    f"class Keys{base}:\n    def authenticate(self, request): Log.objects.get()\n")
+                self.assertEqual(("ANY", "auth_user") in ran, read)
+                self.assertIn(("ANY", "shop_log"), ran)
+
+    def test_relations_a_serializer_only_reads(self):
+        for meta, written in (("", True), ("read_only_fields = ['tags']", False),
+                              ("extra_kwargs = {'tags': {'read_only': True}}", False)):
+            with self.subTest(meta):
+                ran = self.ran(
+                    "from rest_framework import serializers\nfrom rest_framework.views import APIView\n"
+                    "class S(serializers.ModelSerializer):\n    class Meta:\n        model = Shop\n"
+                    f"        fields = ['tags']\n        {meta}\n"
+                    "class View(APIView):\n    def post(self, request):\n        s = S(data=request.data)\n"
+                    "        s.is_valid()\n        s.save()\n        return s.data\n", "views.View.as_view()")
+                self.assertEqual("write" in ran["POST", "shop_shop_tags"], written)
+                self.assertIn("read", ran["POST", "shop_shop_tags"])
 
 
 class Django(unittest.TestCase):

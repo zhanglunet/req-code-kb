@@ -316,7 +316,8 @@ def get_user_model():
 
 def authenticate(request=None, **credentials):
     $BACKENDS
-    return _User.objects.get()
+    $USUAL_BACKEND
+    return _User()
 
 def login(request, user, backend=None):
     _User.objects.get().save()
@@ -799,6 +800,7 @@ class Settings:
         self.middleware: dict[str, tuple[str, int]] = {}  # name -> where it says so
         self.context: list[str] = []
         self.backends: list[str] = []
+        self.texts = texts
         self.rest: dict[str, list[str]] = {}
         self.user = "django.contrib.auth.models.User"
         self.seen = False  # any settings at all
@@ -846,6 +848,20 @@ class Settings:
         """Whether a request has a user."""
         return any(name.endswith(("AuthenticationMiddleware", "RemoteUserMiddleware")) for name in self.middleware)
 
+    @property
+    def asks_users(self) -> bool:
+        """Whether signing in reads the users by itself: not if every
+        backend is one the project writes from nothing."""
+        def own(name: str) -> bool:
+            module, _, class_ = name.rpartition(".")
+            place = module.replace(".", "/")
+            start = re.compile(rf"^class {re.escape(class_)}\s*"
+                               r"(\(\s*((\w+\.)*BaseBackend|object)?\s*,?\s*\))?\s*:", re.M)
+            return any(start.search(text)
+                       for path, text in self.texts.items()
+                       if f"/{path}".endswith((f"/{place}.py", f"/{place}/__init__.py")))
+        return not self.backends or not all(own(name) for name in self.backends)
+
 
 def _strings(node: ast.AST) -> list[ast.Constant]:
     """The dotted names in a list, in the order they are written."""
@@ -882,6 +898,7 @@ def _filled(files: dict[str, str], settings: Settings) -> dict[str, str]:
     imports, names = _imports([b for b in settings.backends if not b.startswith("django.")], "_Backend")
     words["BACKENDS_IMPORT"] = imports
     words["BACKENDS"] = "\n    ".join([*(f"{name}().authenticate(request)" for name in names), "pass"])
+    words["USUAL_BACKEND"] = "_User.objects.get()" if settings.asks_users else "pass"
     words["FEED"] = "\n        ".join(f"self.{call}" for call in _FEED)
     lines = []
     for kind, usual in _REST_DEFAULTS.items():

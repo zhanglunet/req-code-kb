@@ -384,6 +384,8 @@ class _Reader:
                     or not view and one.field in own and (name not in writes or not isinstance(
                         call := own[one.field][0], ast.Call) or _says(call, "read_only")):
                 continue
+            if not form and name not in tells and one.field not in own and self._only_read(meta, one.field):
+                continue
             many = one.kind == "ManyToManyField"
             if name in asks or name in tells and many:
                 self._use(step, 0, READ, self.models[one.to].name)
@@ -456,21 +458,25 @@ class _Reader:
             return None if only else CALL
         if "model" not in meta:
             return None  # only the fields written out
-        if "read_only_fields" in meta and name in self._names(*meta["read_only_fields"])[0]:
+        if self._only_read(meta, name):
             return None
-        if "extra_kwargs" in meta:
-            extra, _ = project.alias(*meta["extra_kwargs"])
-            for key, options in zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ():
-                if isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict) \
-                        and any(isinstance(k, ast.Constant) and k.value == "read_only"
-                                and isinstance(v, ast.Constant) and v.value is True
-                                for k, v in zip(options.keys, options.values)):
-                    return None
         if "fields" in meta and name in self._names(*meta["fields"])[0] or any(name in project.class_of(base).attributes
                                 for model in project.eval(*meta["model"]) if project.is_class(model)
                                 for base in project.bases(model.key)[0]):
             return CALL
         return REFERENCE
+
+    def _only_read(self, meta: dict[str, tuple[ast.expr, str]], name: str) -> bool:
+        """Whether the Meta of a serializer says so of a field that is
+        not written out."""
+        if "read_only_fields" in meta and name in self._names(*meta["read_only_fields"])[0]:
+            return True
+        extra = self.project.alias(*meta["extra_kwargs"])[0] if "extra_kwargs" in meta else None
+        return any(isinstance(key, ast.Constant) and key.value == name and isinstance(options, ast.Dict)
+                   and any(isinstance(k, ast.Constant) and k.value == "read_only"
+                           and isinstance(v, ast.Constant) and v.value is True
+                           for k, v in zip(options.keys, options.values))
+                   for key, options in (zip(extra.keys, extra.values) if isinstance(extra, ast.Dict) else ()))
 
     def _names(self, node: ast.expr, path: str) -> tuple[set[str], bool]:
         """The names in a list, and whether those are all of them."""
@@ -541,7 +547,7 @@ class _Reader:
     def _written(self, step: Step, line: int, value: Value, model: Key, name: str) -> None:
         """What Django does along with writing rows of a model."""
         name = name.removeprefix("a")
-        if name in ("save", "delete", "create", "get_or_create", "update_or_create"):
+        if name in ("save", "delete", "create", "get_or_create", "update_or_create", "create_user", "create_superuser"):
             self._recorded(step, line, model)
         if name in ("create", "get_or_create", "update_or_create", "create_user", "create_superuser"):
             if model[0] in self.project.files and (own := self.project.method(model, "save")):
