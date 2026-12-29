@@ -27,7 +27,16 @@ npx skills add zhanglunet/req-code-kb
 /plugin install reqkb@req-code-kb
 ```
 
-两种方式选一种就行，都装会出现两份一样的技能。
+**Codex 插件**，在终端里运行：
+
+```bash
+codex plugin marketplace add zhanglunet/req-code-kb
+codex plugin add reqkb@req-code-kb
+```
+
+**Cursor 插件**：团队管理员在 Cursor 后台的 Plugins & MCPs 里新建团队市场，填本仓库地址，成员就能在 Cursor 里装。要有团队版；个人用上面的 `npx skills`。
+
+每个工具选一种方式就行，都装会出现两份一样的技能。
 
 **手动安装**：把 [`plugins/reqkb/skills`](../plugins/reqkb/skills) 里的三个文件夹复制到项目的 `.claude/skills/`（Claude Code）或 `.agents/skills/`（Cursor 和 Codex）。
 
