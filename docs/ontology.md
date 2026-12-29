@@ -132,6 +132,17 @@ reqkb ontology --out ontology-draft --table orders --table customers    # 只要
 - `--json` 里 `kind` 为 `object`。`table` 和查一张表的结果相同，没对上时是空值，`problem` 是原因；`code` 是直接读写它的函数。
 - 和 `reqkb.json` 一样，读的是项目文件夹里现在的内容，没提交的改动也算。代码仍然只看提交过的。
 
+## 让 AI 工具通过 MCP 查
+
+导出时加上 `--ontology`，[MCP](mcp.md#按业务名称查) 就能按业务名称查已上线的版本，不需要源码：
+
+```bash
+reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> --ontology
+```
+
+- 用的是那个提交里的 `ontology/`，没提交的改动不算。放在别处时写 `--ontology <目录>`，这时读那个目录现在的内容。
+- 业务名称会写进文件，拿到的人都能看到，所以默认不写。项目有这个目录又没加时，会提醒一句。
+
 ## 在网页里看
 
 `reqkb trace` 生成的网页首页有一张“业务对象”图，分四层：需求、业务对象、数据表、页面和接口。
@@ -161,7 +172,7 @@ reqkb impact 订单 --ontology ../private/shop/ontology
 - 只通过表来连。存在接口、文件或别的系统里的对象，对不上代码。
 - 查的时候只到表，不到字段：`fields` 不看。对象之间的关系只画在网页的图上，查的时候不看，不会从“决定”连到它派出的“任务”。
 - 能查到哪些表，和[调用链](chain.md)相同。
-- [发布包](facts.md)和 [MCP](mcp.md) 里还没有业务对象。
+- [发布包](facts.md)和 [MCP](mcp.md) 默认不带业务对象，导出时要加 `--ontology`。
 
 ## 实测
 

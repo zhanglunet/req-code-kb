@@ -167,6 +167,8 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交>
 reqkb mcp --store <存放发布包的目录>
 ```
 
+导出时加上 `--ontology`，就能用“订单”这类[业务名称](docs/ontology.md)问，不用先知道表名。业务名称默认不写进发布包。
+
 ## 准不准
 
 用 14 个开源项目自动打分，标准答案来自这些项目自己的测试和编译器。怎么跑、目前多少分，见[自我评测](docs/self-eval.md)，每轮的变化见[评测页](https://req-code-kb.pages.dev/evaluation/)。

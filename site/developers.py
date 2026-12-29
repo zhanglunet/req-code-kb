@@ -199,7 +199,7 @@ def _ontology() -> str:
             ("人，在网页", "<code>reqkb trace</code> 生成的两个网页，表名旁边写着业务名称"),
             ("AI 助手", "装好技能后直接问“改动态会影响谁？”"),
             ("脚本和程序", "<code>reqkb impact 动态 --json</code>，<code>kind</code> 是 <code>object</code>"),
-            ("MCP", "还不支持，只能按表名查"),
+            ("AI 工具，用 MCP", "导出时加 <code>--ontology</code>，再问“改动态会影响谁？”。默认不写进发布包"),
         ])
         + '<p class="sub after">在公开项目 microblog 上查“动态”的真实输出，有删节：</p>'
         + f'<pre><code><span class="c">$ reqkb impact 动态</span>\n{html.escape(ONTOLOGY_OUTPUT)}</code></pre>'

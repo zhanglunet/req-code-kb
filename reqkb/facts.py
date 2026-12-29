@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 
-from . import __version__
+from . import __version__, ontology
 from .atoms import IMPLEMENTATION, TEST, SnapshotError, _atom_id
 from .chain import MENTION, SURE, reach
 from .entries import HTTP
@@ -67,6 +67,8 @@ class _Facts:
         self._uses()
         if data["chains"]:
             self._chains(data["chains"])
+        if data.get("ontology"):
+            self._objects(data["ontology"])
         # Said once: a call of the chains tells more than a use, and what is
         # done with a table more than that it is named.
         for kind, start, end in list(self.relations):
@@ -231,6 +233,19 @@ class _Facts:
             self._not_known("file", "读不了这个文件", [path])
         for language in chains["not_enabled"]:
             self._not_known("language", f"没有启用 {language}，它的文件没有分析")
+
+    def _objects(self, known: dict) -> None:
+        """What people call the tables, where that is to be told."""
+        for one in known["objects"]:
+            id_ = ontology.spelled(one)
+            self._thing(id_, "object", [], UNCONFIRMED, name=one["name"], label=one["label"],
+                        aliases=one["aliases"], namespace=known["namespace"])
+            if one["table"]:
+                self._relate("stored_in", id_, f"table:{one['table']}", basis=UNCONFIRMED)
+            else:
+                self._not_known("object", one["problem"], start=id_)
+        for problem in known["problems"]:
+            self._not_known("object", problem)
 
     def _entries(self, routes: list[dict]) -> list[str]:
         """An id for each: its address, and where that is not the only

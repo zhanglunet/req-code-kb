@@ -469,7 +469,7 @@ def _load_map(path: str, repo: str, commit: str, *, released: bool = False) -> d
     return outline
 
 
-def _load_ontology(folder: str, repo: str, commit: str) -> dict | None:
+def _load_ontology(folder: str, repo: str, commit: str, *, released: bool = False) -> dict | None:
     """The business objects in ``folder``, or else in the project, found
     there as its map is."""
     if folder and not os.path.isdir(folder):
@@ -477,7 +477,7 @@ def _load_ontology(folder: str, repo: str, commit: str) -> dict | None:
     where = folder or os.path.join(repo, ontology.FOLDER)
 
     def read(name: str) -> bytes | None:
-        if folder or os.path.isdir(where):
+        if folder or (os.path.isdir(where) and not released):
             try:
                 with open(os.path.join(where, name), "rb") as fh:
                     return fh.read()
@@ -485,13 +485,34 @@ def _load_ontology(folder: str, repo: str, commit: str) -> dict | None:
                 return None
             except OSError as exc:
                 raise SnapshotError(f"读不了 {where}/{name}：{exc}") from exc
-        if os.path.exists(os.path.join(repo, ".git")):
+        if os.path.exists(os.path.join(repo, ".git")) and not released:
             return None
-        shown = subprocess.run(["git", "-C", repo, "show", f"{commit}:{ontology.FOLDER}/{name}"],
-                               capture_output=True, check=False)
-        return None if shown.returncode else shown.stdout
+        return _committed(repo, commit, f"{ontology.FOLDER}/{name}")
 
     return ontology.load(read, folder or ontology.FOLDER, asked=bool(folder))
+
+
+def _released_objects(folder: str | None, repo: str, commit: str) -> dict | None:
+    """Those a release is to tell of. Their names can be private, so they
+    are left out unless asked for."""
+    if folder is None:
+        try:
+            manifest = json.loads(_committed(repo, commit, f"{ontology.FOLDER}/{ontology.MANIFEST}") or b"null")
+        except ValueError:
+            manifest = None
+        if ontology.is_manifest(manifest):
+            print(f"提醒：这个提交里有业务对象目录 {ontology.FOLDER}/，没有写进发布包。"
+                  "要让拿到发布包的人能按业务名称查，加上 --ontology 再导出。", file=sys.stderr)
+        return None
+    found = _load_ontology(folder, repo, commit, released=True)
+    if found is None:
+        raise SnapshotError(f"这个提交里没有业务对象目录 {ontology.FOLDER}/。放在别处时用 --ontology <目录> 指明。")
+    return found
+
+
+def _committed(repo: str, commit: str, path: str) -> bytes | None:
+    shown = subprocess.run(["git", "-C", repo, "show", f"{commit}:{path}"], capture_output=True, check=False)
+    return None if shown.returncode else shown.stdout
 
 
 def _with_objects(data: dict, objects: dict | None, tables: dict) -> dict:
@@ -515,9 +536,8 @@ def _trace(args, *, cached: bool = False, released: bool = False) -> dict:
         if released and is_shallow(repo_path):
             raise SnapshotError("这是浅克隆，缺少旧提交，需求会对不全。先运行 git fetch --unshallow 再导出。")
         outline = _load_map(args.map, repo_path, args.commit, released=released)
-        # Not kept with the trace: they are no part of the commit. A release
-        # is told without them.
-        objects = None if released else _load_ontology(args.ontology, repo_path, args.commit)
+        # Not kept with the trace: they are no part of the commit.
+        objects = (_released_objects if released else _load_ontology)(args.ontology, repo_path, args.commit)
         pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
         args.language = _languages(args, outline)
         if outline is not None and not outline.keys() - {"id", "languages"}:
@@ -630,7 +650,8 @@ def cmd_impact(args) -> int:
 
 
 def cmd_export(args) -> int:
-    rows = facts.facts(_trace(args, cached=True, released=True), args.system, args.release)
+    data = _trace(args, cached=True, released=True)
+    rows = facts.facts(data, args.system, args.release)
     folder = os.path.dirname(os.path.abspath(args.out))
     try:
         # Whoever waits for the file never sees half of it.
@@ -646,6 +667,8 @@ def cmd_export(args) -> int:
           + "，".join(f"{counts.get(kind, 0)} {words}" for kind, words in (
               ("entry", "个起点"), ("code", "个函数和类"), ("table", "张表"), ("requirement", "条需求"),
               ("unknown", "处没有查清"))))
+    for line in ontology.summary(data.get("ontology")):
+        print(line)
     print(f"已写入：{args.out}（共 {len(rows)} 行，格式见 docs/facts.md）")
     return 0
 
@@ -1049,6 +1072,9 @@ def main(argv=None) -> int:
     p_export.add_argument("--id", default="",
                           help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
     p_export.add_argument("--repo-url", default="", help="写进文件的仓库地址，默认从 origin 得到")
+    p_export.add_argument("--ontology", nargs="?", const="", metavar="DIR",
+                          help="把业务名称也写进去，拿到文件的人都能看到。不写目录时用这个提交里的 "
+                               f"{ontology.FOLDER}/（docs/ontology.md）")
     p_export.set_defaults(func=cmd_export, map="", kb="")
 
     p_mcp = sub.add_parser("mcp", help="read-only MCP server over exported releases")
