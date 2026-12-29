@@ -617,6 +617,11 @@ class DjangoAlone(unittest.TestCase):
         self.assertEqual(made["GET", "shop_tag"], ["read"])
         self.assertNotIn(("POST", "auth_user"), made)  # not one of the fields
         self.assertNotIn(("GET", "shop_shop_tags"), made)
+        checked = self.ran(start + "class View(CreateView):\n    model = Shop\n    fields = []\n",
+                           "views.View.as_view()", models=self.MODELS.replace(
+                               "class Item(", "    def clean(self): Log.objects.create()\nclass Item("))
+        self.assertEqual(checked["POST", "shop_log"], ["write"])
+        self.assertNotIn(("GET", "shop_log"), checked)
 
     def test_forms(self):
         views = ("from django import forms\nfrom django.views.generic import UpdateView\n"
@@ -691,6 +696,7 @@ class DjangoAlone(unittest.TestCase):
             "from simple_history.models import HistoricalRecords\n"
             "class Log(models.Model):\n    history = HistoricalRecords()\n"))
         for body, written in (("Log().save()", True), ("Log.objects.create()", True),
+                              ("Log().asave()", True), ("Log.objects.acreate()", True),
                               ("Log.objects.bulk_create([])", False), ("Log.objects.bulk_update([], [])", False)):
             with self.subTest(body):
                 ran = self.ran(f"def view(request): {body}\n", models=models)

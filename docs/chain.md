@@ -229,7 +229,7 @@ Python：
 - 模板里触发的查询，例如模板里的 `perms.shop.add_item` 会读权限表；数据库自己的触发器、视图和级联删除。
 - `getattr`、字符串拼出来的函数名，以及没有类型标注的参数。项目里有同名方法时会标为“查不到去向”。
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。
-- 没有写子类、直接在路由里用的视图，例如 `ListAPIView.as_view(queryset=...)`：接口会列出，不查它的表。
+- 没有写子类、直接在路由里用的视图，例如 `ListAPIView.as_view(queryset=...)` 和 `LoginView.as_view()`：接口会列出，不查框架替它读写的表。
 - `filterset_class` 查的表，以及 Django 自带的管理后台。
 - 用自己写的函数统一注册的路由。命令行和网页会列出这些声明的位置。
 

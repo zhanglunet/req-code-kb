@@ -357,7 +357,7 @@ class _Reader:
         """The relations of a model among the fields of its form or
         serializer: rows to choose from, and tables that only join."""
         form = key[0].startswith("django/")
-        asks, writes, tells = (("_clean_fields", "_options"), ("_save_m2m", "_save_made"), ()) if form else (
+        asks, writes, tells = (("_clean_fields", "_options", "_check_made"), ("_save_m2m", "_save_made"), ()) if form else (
             ("to_internal_value",), ("create", "update"), ("to_representation",))
         if name not in (*asks, *writes, *tells):
             return
@@ -372,6 +372,9 @@ class _Reader:
                 "get_form_class" in project.class_of(owner).methods for owner in owners)):
             return
         models = {v.key for v in project.eval(*given) if project.is_class(v) or v.kind == "rows"}
+        for model in sorted(models) if name == "_check_made" else ():
+            if clean := project.method(model, "clean"):
+                self._lead(step, project.bind(Value("instance", *model), clean), 0, CALL)
         for model in sorted(models & self.models.keys()) if name == "_save_made" else ():
             if not project.method(model, "save"):
                 self._use(step, 0, WRITE, self.models[model].name)
@@ -536,9 +539,9 @@ class _Reader:
 
     def _written(self, step: Step, line: int, value: Value, model: Key, name: str) -> None:
         """What Django does along with writing rows of a model."""
+        name = name.removeprefix("a")
         if name in ("save", "delete", "create", "get_or_create", "update_or_create"):
             self._recorded(step, line, model)
-        name = name.removeprefix("a")
         if name in ("create", "get_or_create", "update_or_create", "create_user", "create_superuser"):
             if model[0] in self.project.files and (own := self.project.method(model, "save")):
                 self._lead(step, self.project.bind(Value("instance", *value.key), own), line, FRAMEWORK)

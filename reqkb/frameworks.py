@@ -704,6 +704,9 @@ class ModelFormMixin(FormMixin, SingleObjectMixin):
     def _options(self):
         pass
 
+    def _check_made(self):
+        pass
+
     def _save_made(self):
         pass
 
@@ -713,9 +716,13 @@ class ProcessFormView(View):
 
     def post(self, request):
         form = self.get_form()
+        self._check_made()
         if form.is_valid():
             return self.form_valid(form)
         return self.form_invalid(form)
+
+    def _check_made(self):
+        pass
 
 class BaseFormView(FormMixin, ProcessFormView):
     pass
