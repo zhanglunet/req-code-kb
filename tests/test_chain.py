@@ -477,6 +477,9 @@ class Repositories(unittest.TestCase):
                 ("joined", "tagged", "", "db.session.get(Post, 1)", both),
                 ("joined", "tagged", "", "Post.query.filter_by(id=1).count()", {"post": ["read"]}),
                 ("joined", "tagged", "", "Post.query.with_entities(Post.id).all()", {"post": ["read"]}),
+                ("joined", "tagged", "", "Post.query.scalar()", both),
+                ("joined", "tagged", "", "db.session.execute(db.select(Post).with_only_columns(Post.id))",
+                 {"post": ["read"]}),
                 ("selectin", "tagged", "", whole, {"post": ["read"], "note": ["mention"], "tag": ["mention"]}),
                 ("select", "tagged", "", whole, {"post": ["read"]}),
                 ("select", "'tagged'", ", lazy='joined'", whole, {"post": ["read"], "tagged": ["read"], "tag": ["read"]}),
@@ -532,6 +535,9 @@ class Repositories(unittest.TestCase):
                 "@app.route('/')\ndef home():\n    return %s\n")
         for asked, tables in (("Timed.query.all()", {"timed": ["read"], "task": ["read"]}),
                               ("db.session.add(Timed())", {"timed": ["write"], "task": ["write"]}),
+                              ("Timed.query.update({Timed.id: 1})", {"timed": ["write"], "task": ["mention"]}),
+                              ("db.session.execute(db.update(Timed).values(id=1))",
+                               {"timed": ["write"], "task": ["mention"]}),
                               ("Whole.query.all()", {"whole": ["read"]}),
                               ("Task.query.all()", {"task": ["read"]})):
             with self.subTest(asked):
@@ -762,12 +768,23 @@ class DjangoAlone(unittest.TestCase):
             "    def wipe(self): return Log.objects.get()\n    wipe.alters_data = True\n"
             "    def ask(self): return Log.objects.get()\n    ask.do_not_call_in_templates = True\n"
             "    def old(self): return Log.objects.get()\n"
-            "    def delete(self, *args, **kwargs): return Log.objects.get()\n")
-        view = "def view(request): return render(request, 'a.html', {'named': Named()})\n"
-        for name, tables in (("one", {"shop_tag"}), ("wipe", set()), ("ask", set()), ("old", set()), ("delete", set())):
+            "    def delete(self, *args, **kwargs): return Log.objects.get()\n"
+            "    def create(self): return Tag.objects.get()\n"
+            "class Plain:\n    def load(self): return Log.objects.get()\n    load.do_not_call_in_templates = True\n"
+            "class Other(Plain):\n    def load(self): return Tag.objects.get()\n")
+        view = "def view(request): return render(request, 'a.html', {'named': Named(), 'other': Other()})\n"
+        self.assertEqual(self.shown(view, {"a.html": "{{ other.load }}"}, models=models), {"shop_tag"})
+        for name, tables in (("one", {"shop_tag"}), ("create", {"shop_tag"}), ("wipe", set()), ("ask", set()), ("old", set()), ("delete", set())):
             with self.subTest(name):
                 self.assertEqual(self.shown(view, {"a.html": "{{ named." + name + " }}{{ named." + name + ".x }}"},
                                             models=models), tables)
+
+    def test_a_model_between_two_by_its_name(self):
+        models = self.MODELS.replace("models.ManyToManyField(Tag)", "models.ManyToManyField(Tag, through='Link')") + (
+            "class Link(models.Model):\n    shop = models.ForeignKey(Shop, models.CASCADE)\n"
+            "    tag = models.ForeignKey(Tag, models.CASCADE)\n")
+        self.assertEqual(self.ran("def view(request): return list(Shop().tags.all())\n", models=models),
+                         {("ANY", "shop_link"): ["read"], ("ANY", "shop_tag"): ["read"]})
 
     def test_a_loader_of_the_project(self):
         self.assertEqual(self.shown(

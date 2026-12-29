@@ -18,7 +18,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from .values import Project, Value
+    from .values import Key, Project, Value
 
 RENDER = "render"
 BLOCKS = "blocks"  # in place of it with {% extends %}: only for a base that is not there
@@ -298,9 +298,9 @@ _MAX_INSIDE = 6  # templates included by templates included by ...
 _RENDERING = {"render", "render_to_string", "TemplateResponse", "SimpleTemplateResponse"}
 _NO_REQUEST = {"render_to_string", "SimpleTemplateResponse"}  # those that are given the template first
 # What Django marks as changing data: a template does not call it.
-_CHANGING = {"save", "asave", "save_base", "delete", "adelete", "create", "acreate", "update", "aupdate",
-             "bulk_create", "abulk_create", "bulk_update", "abulk_update", "get_or_create", "aget_or_create",
-             "update_or_create", "aupdate_or_create"}
+_OF_ROW = {"save", "asave", "save_base", "delete", "adelete"}
+_OF_ROWS = {"delete", "adelete", "create", "acreate", "update", "aupdate", "bulk_create", "abulk_create", "bulk_update",
+            "abulk_update", "get_or_create", "aget_or_create", "update_or_create", "aupdate_or_create"}
 # Filters that give what they are given, or a part of it.
 _KEEPING = {"default", "default_if_none", "dictsort", "dictsortreversed", "slice", "random", "safe"}
 _VIEWS = "django/views/generic/base.py"
@@ -432,13 +432,19 @@ class Pages:
         if owner[1] < 0:
             return True
         inherited, others = project.bases(owner)
-        if node.name in _CHANGING and (any(base.startswith("django.db.models.") for base in others)
-                                       or any(key[0].startswith("django/db/models/") for key in inherited)):
-            return False  # what overrides those of Django is marked as they are
-        return not any(isinstance(part, ast.Assign) and isinstance(part.value, ast.Constant) and part.value.value is True
-                       and any(isinstance(to, ast.Attribute) and to.attr in ("alters_data", "do_not_call_in_templates")
-                               and tail(to.value) == node.name for to in part.targets)
-                       for key in inherited for part in project.node(key).body)
+        names = [base for base in others if base.startswith("django.db.models.")] + [
+            project.qualname(key) for key in inherited if key[0].startswith("django/db/models/")]
+        # Django gives its mark to what overrides a method of such a class.
+        if names and node.name in (_OF_ROW if any(name.endswith("Model") for name in names) else _OF_ROWS):
+            return False
+
+        def marked(key: Key, kinds: tuple[str, ...]) -> bool:
+            return any(isinstance(part, ast.Assign) and isinstance(part.value, ast.Constant) and part.value.value is True
+                       and any(isinstance(to, ast.Attribute) and to.attr in kinds and tail(to.value) == node.name
+                               for to in part.targets) for part in project.node(key).body)
+
+        return not marked(owner, ("alters_data", "do_not_call_in_templates")) and not (
+            names and any(marked(key, ("alters_data",)) for key in inherited))
 
     def _texts(self, node: ast.expr, path: str) -> list[str]:
         """The names of templates a node stands for: of a list, those
