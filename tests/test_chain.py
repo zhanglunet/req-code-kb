@@ -570,6 +570,17 @@ class DjangoAlone(unittest.TestCase):
             "shop_person", "shop_person_groups", "shop_person_user_permissions",
             "auth_permission", "auth_group", "auth_group_permissions"})
 
+    def test_who_says_what_a_user_may_do(self):
+        def ran(base: str) -> set[str]:
+            return {name for _, name in self.ran(
+                "def view(request): return request.user.has_perm('x')\n",
+                settings="AUTHENTICATION_BACKENDS = ['shop.back.Rules']\n",
+                back="from django.contrib.auth.backends import ModelBackend\nfrom shop.models import Log\n"
+                     f"class Rules{base}:\n    def has_perm(self, user, perm): return Log.objects.exists()\n")}
+
+        self.assertEqual(ran(""), {"auth_user", "shop_log"})
+        self.assertLessEqual({"shop_log", "auth_permission", "auth_user_groups"}, ran("(ModelBackend)"))
+
     def test_middleware(self):
         settings = "MIDDLEWARE += ['shop.middleware.Counts', 'shop.middleware.plain']\n"
         middleware = ("from shop.models import Log, Tag, Shop\nclass Counts:\n"
@@ -639,6 +650,8 @@ class DjangoAlone(unittest.TestCase):
         self.assertIn("write", ran["POST", "shop_shop"])
         self.assertEqual(ran["GET", "shop_item"], ["read"])
         self.assertEqual(self.ran(views, "views.Other.as_view()")["POST", "shop_shop"], ["read"])
+        written = views.replace("    item =", "    tags = forms.ModelMultipleChoiceField(queryset=Tag.objects)\n    item =")
+        self.assertIn("write", self.ran(written)["ANY", "shop_shop_tags"])
         ran = self.ran(views)
         self.assertEqual(ran["ANY", "shop_log"], ["read"])
         self.assertIn("write", ran["ANY", "shop_shop"])

@@ -381,7 +381,8 @@ class _Reader:
             self._written(step, 0, Value("instance", *model), model, "create")
         for one in project.relations:
             if one.model not in models or one.to not in self.models or self._left_out(meta, one.field) \
-                    or not view and one.field in own:
+                    or not view and one.field in own and (name not in writes or not isinstance(
+                        call := own[one.field][0], ast.Call) or _says(call, "read_only")):
                 continue
             many = one.kind == "ManyToManyField"
             if name in asks or name in tells and many:
@@ -749,8 +750,7 @@ class _Reader:
             return  # .options(...), .load_only(...)
         bases = self.project.eval(base, path)
         if name in _PERMITTING and self.users & {v.key for v in bases if v.kind == "instance"}:
-            for table in self._permissions():
-                self._use(step, line, READ, table)
+            self._permitted(step, line, "has_perm" if name == "has_perms" else name)
         for value in bases:
             model = self.model(value)
             if value.kind == "rows" and model and not any(
@@ -785,8 +785,24 @@ class _Reader:
                 for table in self.tables(part, path):
                     self._use(step, line, how, table)
 
+    def _permitted(self, step: Step, line: int, name: str) -> None:
+        """What is asked whether a user may do something: the backends
+        in the settings, and the tables of the one Django has."""
+        project = self.project
+        usual = not (project.settings and project.settings.backends)
+        for backend in project.settings.backends if project.settings else ():
+            classes = [v.key for v in project.lookup(backend, "") if project.is_class(v)]
+            usual |= not classes
+            for key in classes:
+                usual |= any(base.startswith("django.contrib.auth.backends.")
+                             and not base.endswith(".BaseBackend") for base in project.bases(key)[1])
+                if method := project.method(key, name):
+                    self._lead(step, project.bind(Value("instance", *key), method), line, FRAMEWORK)
+        for table in self._permissions() if usual else ():
+            self._use(step, line, READ, table)
+
     def _permissions(self) -> list[str]:
-        """The tables Django asks whether a user may do something."""
+        """The tables Django keeps what a user may do in."""
         return ["auth_permission", "auth_group", "auth_group_permissions", *(
             f"{self.models[key].name}_{name}" for key in self.users if key in self.models for name in USER_RELATIONS)]
 
