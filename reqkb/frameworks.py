@@ -554,6 +554,7 @@ class BaseModelForm(BaseForm):
         self._save_m2m()
 
     def save(self, commit=True):
+        self.errors
         if commit:
             self.Meta.model().save()
             self._save_m2m()
@@ -736,7 +737,9 @@ class FormView(TemplateResponseMixin, BaseFormView):
     pass
 
 class BaseCreateView(ModelFormMixin, ProcessFormView):
-    pass
+    # Its address names no row, as a rule, and Django raises an error.
+    def get_object(self, queryset=None):
+        return self.model()
 
 class CreateView(SingleObjectTemplateResponseMixin, BaseCreateView):
     pass

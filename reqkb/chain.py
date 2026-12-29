@@ -27,6 +27,7 @@ from .interfaces import DYNAMIC
 from .requests import ENDPOINT, connect
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
+from .templates import BLOCKS, app_of, is_template
 from .values import FRAMEWORK_MODELS, FUNCTIONS, USER_RELATIONS, Key, Project, Relation, Value, tail
 from .treesitter import SCRIPTS
 from .words import is_test_path
@@ -147,12 +148,6 @@ def _body(project: Project, key: Key) -> tuple[tuple[str, str, int, int], ...]:
     return tuple(found)
 
 
-def _app(path: str) -> str:
-    """The app of Django that a file with models belongs to."""
-    parts = path.removesuffix(".py").split("/")
-    return parts[parts.index("models") - 1] if "models" in parts[1:] else parts[-2:][0]
-
-
 def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
     path, node = key[0], project.node(key)
     own = project.class_of(key)
@@ -173,7 +168,7 @@ def _table_of(project: Project, key: Key) -> tuple[str, bool] | None:
         if given := settings.get("db_table"):
             texts = project.texts(given[0][0], path)
             return (texts[0].replace(HOLE, DYNAMIC) if texts else DYNAMIC), False
-        return f"{_app(path)}_{node.name.lower()}", True
+        return f"{app_of(path)}_{node.name.lower()}", True
     if any(base.startswith("flask_sqlalchemy.") and base.endswith(".Model") for base in outside):
         if any(k.arg == "abstract" for k in node.keywords) or "__abstract__" in own.attributes:
             return None
@@ -581,7 +576,7 @@ class _Reader:
                 if isinstance(given, ast.Call) and tail(given.func) == "HistoricalRecords":
                     named = next((k.value for k in given.keywords if k.arg == "table_name"), None)
                     texts = self.project.texts(named, owner[0]) if named is not None else [
-                        f"{_app(model[0])}_historical{self.models[model].model.rpartition('.')[2].lower()}"]
+                        f"{app_of(model[0])}_historical{self.models[model].model.rpartition('.')[2].lower()}"]
                     for text in texts or [DYNAMIC]:
                         self._use(step, line, WRITE, text.replace(HOLE, DYNAMIC))
                     return  # the nearest one
@@ -657,6 +652,14 @@ class _Reader:
     def _call(self, node: ast.Call, path: str, step: Step) -> None:
         project = self.project
         name, line = tail(node.func), node.func.end_lineno
+        for page in project.pages.rendered(node, path):
+            for method in (RENDER, BLOCKS):  # as what it extends says, if that is there
+                if key := project.method(page.key, method):
+                    self._lead(step, project.bind(page, key), line, CALL)
+                    break
+        if path in project.pages:
+            for value in project.pages.runs(node, path):
+                self._lead(step, value.runs, line, CALL)
         for key, way in self.entries.posted.get(node, ()):
             self._lead(step, key, line, way)
         values = project.eval(node.func, path)
@@ -806,20 +809,25 @@ class _Reader:
                 for table in self.tables(part, path):
                     self._use(step, line, how, table)
 
-    def _permitted(self, step: Step, line: int, name: str) -> None:
-        """What is asked whether a user may do something: the backends
-        in the settings, and the tables of the one Django has."""
+    def _asked(self, step: Step, line: int, name: str) -> bool:
+        """What the backends in the settings run to answer something;
+        whether the one that Django has answers too."""
         project = self.project
         usual = not (project.settings and project.settings.backends)
         for backend in project.settings.backends if project.settings else ():
             classes = [v.key for v in project.lookup(backend, "") if project.is_class(v)]
             usual |= not classes
             for key in classes:
-                usual |= any(base.startswith("django.contrib.auth.backends.")
+                method = project.method(key, name)
+                usual |= not method if name == "get_user" else any(base.startswith("django.contrib.auth.backends.")
                              and not base.endswith(".BaseBackend") for base in project.bases(key)[1])
-                if method := project.method(key, name):
+                if method:
                     self._lead(step, project.bind(Value("instance", *key), method), line, FRAMEWORK)
-        for table in self._permissions() if usual else ():
+        return usual
+
+    def _permitted(self, step: Step, line: int, name: str) -> None:
+        """What is asked whether a user may do something."""
+        for table in self._permissions() if self._asked(step, line, name) else ():
             self._use(step, line, READ, table)
 
     def _permissions(self) -> list[str]:
@@ -901,10 +909,15 @@ class _Reader:
         if isinstance(node, ast.Attribute):
             if node.attr == "user" and tail(node.value) == "request" and project.settings \
                     and project.settings.signs_in:
-                for value in project.eval(node, path):  # looked up when it is first used
+                # Looked up when it is first used.
+                for value in project.eval(node, path) if self._asked(step, node.end_lineno, "get_user") else ():
                     if value.key in self.users and value.key in self.models:
                         self._use(step, node.end_lineno, READ, self.models[value.key].name)
             for value in project.eval(node.value, path):
+                if path in project.pages and not called and not node.attr.startswith("block "):
+                    for found in project.attribute(value, node.attr):  # called without brackets
+                        if project.is_function(found) and not project.is_property(found.key):
+                            self._lead(step, found.runs, node.end_lineno, CALL)
                 if node.attr in SENDING | PREPARING and (
                         task := task_of(project, self.entries.tasks, value)):
                     self._lead(step, task, node.end_lineno, ASYNC if node.attr in SENDING
@@ -979,7 +992,9 @@ def _texts(snapshot: Snapshot) -> tuple[dict[str, str], dict[str, str]]:
 def build_chains(snapshot: Snapshot) -> dict:
     """Everything the page and the queries need, ready for JSON."""
     texts, copies = _texts(snapshot)
-    data = chains_of(texts, copies)
+    data = chains_of(texts, copies, {
+        row["path"]: "\n".join(snapshot.lines(row["path"])) for row in snapshot.files("unsupported")
+        if is_template(row["path"]) and row["reason"] == "file-type"})
     if {*SCRIPTS} & {*snapshot.info["languages"]}:
         connect(data, *_add_scripts(data, snapshot), snapshot.lines)
     return data | {
@@ -1025,8 +1040,10 @@ def _add_scripts(data: dict, snapshot: Snapshot) -> tuple[dict[int, list[dict]],
     return {at + start: requests for at, requests in found["sent"].items()}, found["asked"]
 
 
-def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None) -> dict:
-    project = Project(texts, copies)
+def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None,
+              templates: dict[str, str] | None = None) -> dict:
+    project = Project(texts, copies, templates)
+    texts = texts | (templates or {})
     routes, unclear = find_routes(project, is_test_path)
     entries = find_entries(project, is_test_path)
     routes += entries.routes
