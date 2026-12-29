@@ -41,6 +41,23 @@ groups. No whole-repo dumping.
 
 想自己动手，见[在你的项目里用](docs/use-in-your-project.md)。
 
+## 装成 AI 技能
+
+在项目目录里运行一次，以后直接对 Claude Code、Cursor 或 Codex 说“改这个接口会影响谁”，它会自己去查：
+
+```bash
+npx skills add zhanglunet/req-code-kb
+```
+
+Claude Code 也可以装成插件：
+
+```text
+/plugin marketplace add zhanglunet/req-code-kb
+/plugin install reqkb@req-code-kb
+```
+
+有三个技能：改代码前查影响、从接口或表查调用链、给项目接入。见[给 AI 工具装技能](docs/skills.md)。
+
 ## 快速开始
 
 默认流程只用 Python 标准库（Python 3.10+）。在本仓库目录里可以直接用 `python -m reqkb`；

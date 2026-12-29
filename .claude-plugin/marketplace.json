@@ -1,0 +1,12 @@
+{
+  "name": "req-code-kb",
+  "description": "reqkb：需求和代码互查",
+  "owner": {"name": "zhanglunet"},
+  "plugins": [
+    {
+      "name": "reqkb",
+      "source": "./plugins/reqkb",
+      "description": "改代码前查影响，从接口或表查调用链，给项目接入需求和代码图谱"
+    }
+  ]
+}

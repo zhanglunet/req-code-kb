@@ -77,7 +77,7 @@ reqkb impact PRD-31                # 需求：要解决什么，改了哪些代�
 
 想马上看网页，运行 `reqkb trace --out map.html`，用浏览器打开 `map.html`。别把它提交进仓库。
 
-想让 AI 改代码前自己查，在项目的 `CLAUDE.md` 或 `AGENTS.md` 里加一段：
+想让 AI 改代码前自己查，可以[装技能](skills.md)，也可以在项目的 `CLAUDE.md` 或 `AGENTS.md` 里加一段：
 
 ```markdown
 改一个文件之前，先运行 `reqkb impact <文件路径>`，看它为哪些需求改过，不要破坏这些需求。
