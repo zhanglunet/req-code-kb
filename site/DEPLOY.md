@@ -1,4 +1,4 @@
-# 部署方案：req-code-kb 知识库网站 → Cloudflare Pages
+# 部署方案：码需知（req-code-kb）网站 → Cloudflare Pages
 
 > 当前站点由 Cloudflare Pages 自动部署，地址为 https://req-code-kb.pages.dev。
 > 下文保留首次部署时的 A/B 方案。

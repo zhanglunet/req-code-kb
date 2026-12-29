@@ -1,4 +1,4 @@
-# req-code-kb 知识库网站
+# 码需知（req-code-kb）网站
 
 把 req-code-kb 沉淀的知识库（`kb/index.json` + `kb/requirements/*.md`）
 生成一个静态站，部署到 Cloudflare Pages。
