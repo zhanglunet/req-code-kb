@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import NamedTuple
 
+from . import ontology
 from .atoms import Snapshot, SnapshotError
 from .branches import skipped
 from .entries import ASYNC, HTTP, KINDS, PAGE, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
@@ -1590,6 +1591,7 @@ def summary(data: dict) -> str:
         from .impact import how_to_enable  # needs this module
 
         lines.append(how_to_enable(data["not_enabled"]))
+    lines += ontology.summary(data.get("ontology"))
     return "\n".join(lines) + "\n"
 
 
@@ -1598,8 +1600,10 @@ def request_text(request: dict) -> str:
 
 
 def look_up(data: dict, query: str) -> dict:
-    """The endpoints, tables or functions a question names."""
+    """The endpoints, tables, business objects or functions a question names."""
     query = query.strip()
+    if objects := ontology.named(data.get("ontology"), query, own=True):
+        return _stored(objects)
     method, _, rest = query.partition(" ")
     url = rest.strip() if rest and method.isupper() else query
     asked = method if rest and method.isupper() else None
@@ -1634,7 +1638,15 @@ def look_up(data: dict, query: str) -> dict:
         s["name"], s["name"].rpartition(".")[2]) and s["path"].endswith(path)]
     if steps:
         return {"kind": "steps", "steps": steps}
+    if objects := ontology.named(data.get("ontology"), query):
+        return _stored(objects)
     return {"kind": "none"}
+
+
+def _stored(objects: list[dict]) -> dict:
+    """The tables of business objects, or why there are none."""
+    tables = sorted({o["table"] for o in objects if o["table"]})
+    return {"kind": "table", "tables": tables} if tables else {"kind": "none", "objects": objects}
 
 
 def _matches(pattern: str, url: str) -> int | None:
@@ -1695,7 +1707,7 @@ def render(data: dict, answer: dict, most: int = 20) -> str:
                 table = data["tables"][one]
                 place = f"（模型 {table['model']}，{table['path']}:{table['line']}）" \
                     if table["path"] else ""
-                out.append(f"表 {one}{place}")
+                out.append(f"表 {ontology.with_names(data.get('ontology'), one)}{place}")
                 users = [(r, _how(t[one])) for r in data["routes"] if one in (t := tables_of(data, r))]
             else:
                 step = data["steps"][one]
@@ -1710,6 +1722,8 @@ def render(data: dict, answer: dict, most: int = 20) -> str:
             out.append(f"用到它的{noun(data)}：{len(users)} 个")
             out += [f"  {r['method']} {r['url']}" + (f"  [{how}]" if how else "") for r, how in users]
             out.append("")
+    elif answer.get("objects"):
+        out += [f"业务对象 {ontology.title(o)} 没有对上表：{o['problem']}。" for o in answer["objects"]]
     else:
         out.append("没有找到这个接口、任务、命令、表或函数。只收录从它们会走到的函数。需求编号用 reqkb impact 查。")
     return "\n".join(out).rstrip() + "\n"
@@ -1793,7 +1807,7 @@ def _tree(data: dict, route: dict) -> Iterator[str]:
     for item in route["around"]:
         yield from walk(item["to"], f"（{item['path']}:{item['line']} 声明）", item["way"], item.get("event", ""), 1)
     tables = tables_of(data, route)
-    yield "  涉及的表：" + ("，".join(f"{name}（{_how(t)}）" for name, t in sorted(tables.items()))
+    yield "  涉及的表：" + ("，".join(f"{ontology.with_names(data.get('ontology'), name)}（{_how(t)}）" for name, t in sorted(tables.items()))
                        or "没有查到")
     yield from ("  " + line for line in _requirements(
         data, route, f"改过这个{KINDS[route['kind']]}",

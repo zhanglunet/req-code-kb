@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from functools import partial
 from urllib.parse import quote
 
-from . import __version__, byname, capabilities, chain, facts, impact, pending
+from . import __version__, byname, capabilities, chain, facts, impact, ontology, pending
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -466,6 +466,36 @@ def _load_map(path: str, repo: str, commit: str, *, released: bool = False) -> d
     return outline
 
 
+def _load_ontology(folder: str, repo: str, commit: str) -> dict | None:
+    """The business objects in ``folder``, or else in the project, found
+    there as its map is."""
+    if folder and not os.path.isdir(folder):
+        raise SnapshotError(f"没有业务对象目录 {folder}。")
+    where = folder or os.path.join(repo, ontology.FOLDER)
+
+    def read(name: str) -> bytes | None:
+        if folder or os.path.isdir(where):
+            try:
+                with open(os.path.join(where, name), "rb") as fh:
+                    return fh.read()
+            except FileNotFoundError:
+                return None
+            except OSError as exc:
+                raise SnapshotError(f"读不了 {where}/{name}：{exc}") from exc
+        if os.path.exists(os.path.join(repo, ".git")):
+            return None
+        shown = subprocess.run(["git", "-C", repo, "show", f"{commit}:{ontology.FOLDER}/{name}"],
+                               capture_output=True, check=False)
+        return None if shown.returncode else shown.stdout
+
+    return ontology.load(read, folder or ontology.FOLDER, asked=bool(folder))
+
+
+def _with_objects(data: dict, objects: dict | None, tables: dict) -> dict:
+    """The data as it was, for a project without business objects."""
+    return data if objects is None else data | {"ontology": ontology.link(objects, tables)}
+
+
 def _languages(args, outline: dict | None) -> list[str]:
     """Those asked for here or in the project's own file."""
     return sorted({*args.language, *(outline or {}).get("languages", ())})
@@ -482,6 +512,9 @@ def _trace(args, *, cached: bool = False, released: bool = False) -> dict:
         if released and is_shallow(repo_path):
             raise SnapshotError("这是浅克隆，缺少旧提交，需求会对不全。先运行 git fetch --unshallow 再导出。")
         outline = _load_map(args.map, repo_path, args.commit, released=released)
+        # Not kept with the trace: they are no part of the commit. A release
+        # is told without them.
+        objects = None if released else _load_ontology(args.ontology, repo_path, args.commit)
         pattern = args.id or (outline or {}).get("id") or DEFAULT_PATTERN
         args.language = _languages(args, outline)
         if outline is not None and not outline.keys() - {"id", "languages"}:
@@ -496,6 +529,9 @@ def _trace(args, *, cached: bool = False, released: bool = False) -> dict:
         # Not kept when a parser's version is unknown: it could have changed.
         cached = cached and bool(commit) and not args.kb and read_by.keys() >= set(args.language)
 
+        def finished(data: dict) -> dict:
+            return _with_objects(data, objects, (data["chains"] or {"tables": {}})["tables"])
+
         def kept_before() -> dict | None:
             try:
                 with open(saved, encoding="utf-8") as fh:
@@ -505,11 +541,11 @@ def _trace(args, *, cached: bool = False, released: bool = False) -> dict:
                 return None
 
         if cached and (data := kept_before()):
-            return data
+            return finished(data)
         with one_at_a_time(db):
             # Whoever was before may have answered the same.
             if cached and (data := kept_before()):
-                return data
+                return finished(data)
             data = None
             for _ in range(5):
                 build_snapshot(repo_path, db, commit=commit or args.commit, languages=args.language,
@@ -536,7 +572,7 @@ def _trace(args, *, cached: bool = False, released: bool = False) -> dict:
                     json.dump({"from": made_from, "trace": data | {"chains": kept}}, fh,
                               ensure_ascii=False)
                 os.replace(part, saved)
-        return data
+        return finished(data)
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)
@@ -548,7 +584,8 @@ def cmd_trace(args) -> int:
     if args.chain and data["chains"]:
         beside = _link(args.out, args.chain)
         with open(args.chain, "w", encoding="utf-8") as fh:
-            fh.write(chain.render_html(data["chains"] | {"trace_page": _link(args.chain, args.out)}))
+            objects = {"ontology": data["ontology"]} if "ontology" in data else {}
+            fh.write(chain.render_html(data["chains"] | objects | {"trace_page": _link(args.chain, args.out)}))
     with open(args.out, "w", encoding="utf-8") as fh:
         fh.write(render_html(data | {"chain_page": beside}))
     named = sum(1 for commit in data["commits"] if commit["req"])
@@ -558,6 +595,8 @@ def cmd_trace(args) -> int:
         print(f"图谱文件里有 {len(problems)} 处对不上现在的仓库，没有画出来：")
         for problem in problems:
             print(f"  {problem}")
+    for line in ontology.summary(data.get("ontology")):
+        print(line)
     if unread := sum(file["unread"] for file in data["files"].values()):
         print(f"有 {unread} 个代码文件没有分析，不知道被谁用到（只分析能解析的 Python、JavaScript 和 TypeScript 文件）。")
         if names := impact.not_enabled((p for p, f in data["files"].items() if f["unread"]),
@@ -633,6 +672,7 @@ def cmd_chain(args) -> int:
                            languages=_languages(args, outline))
             with Snapshot(db) as snapshot:
                 data = chain.build_chains(snapshot)
+        data = _with_objects(data, _load_ontology(args.ontology, repo_path, args.commit), data["tables"])
         # The oldest commit of a shallow clone would pass for the author of all before it.
         if shallow := is_shallow(repo_path):
             print("提醒：这是浅克隆，缺少旧提交，没有标出相关需求。可以先运行 git fetch --unshallow。",
@@ -869,14 +909,15 @@ def main(argv=None) -> int:
     p_trace.set_defaults(func=cmd_trace)
 
     p_impact = sub.add_parser("impact", help="requirements and users of a file or function")
-    p_impact.add_argument("q", help="文件路径、函数名（可写成 路径:函数名）、需求编号或数据表名（可写成 table:表名）")
+    p_impact.add_argument("q", help="文件路径、函数名（可写成 路径:函数名）、需求编号、数据表名（可写成 table:表名）"
+                               "或业务对象名（可写成 object:对象名）")
     p_impact.add_argument("--json", action="store_true", help="输出 JSON，内容不截断")
     p_impact.set_defaults(func=cmd_impact)
 
     p_chain = sub.add_parser(
         "chain", help="from an endpoint, a task or a command to its functions, SQL and tables")
     p_chain.add_argument("q", nargs="?", default="",
-                         help="接口（/posts 或 \"POST /posts\"）、任务名、命令名、表名或函数名；"
+                         help="接口（/posts 或 \"POST /posts\"）、任务名、命令名、表名、业务对象名或函数名；"
                               "不写就全部列出")
     p_chain.add_argument("--repo", default=".", help="本地路径或 URL，默认当前目录")
     p_chain.add_argument("--commit", default="HEAD")
@@ -921,6 +962,10 @@ def main(argv=None) -> int:
         command.add_argument("--map", default="",
                              help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
         command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
+
+    for command in (p_trace, p_impact, p_chain):
+        command.add_argument("--ontology", default="",
+                             help=f"业务对象目录，默认用仓库根目录的 {ontology.FOLDER}/（docs/ontology.md）")
 
     for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_export):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],

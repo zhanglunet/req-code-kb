@@ -32,6 +32,7 @@ reqkb impact src/app/export.py          # 文件
 reqkb impact src/app/export.py:save     # 函数或类，重名时一定要带路径
 reqkb impact PRD-31                     # 需求
 reqkb impact table:post                 # 数据表
+reqkb impact 订单                       # 业务对象，项目里有 ontology/manifest.json 时才行
 ```
 
 - 第一次要分析整个仓库，可能要几十秒。同一个提交再查就很快。

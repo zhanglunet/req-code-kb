@@ -6,7 +6,8 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Set
 
-from .affected import Affected, in_words
+from . import ontology
+from .affected import Affected, in_order, in_words
 from .atoms import SnapshotError
 from .chain import SURE
 from .entries import HTTP
@@ -37,6 +38,9 @@ def look_up(data: dict, query: str, by_name: ByName | None = None) -> dict:
     alike = [r["name"] for k, r in view.requirements.items() if key and _key(k) == _key(query)]
     if query in data["files"]:
         return view.file(query)
+    if objects := ontology.named(view.ontology, query, own=True):
+        return view.object(objects[0]) if len(objects) == 1 else {
+            "kind": "unclear", "query": query, "candidates": [ontology.spelled(o) for o in objects]}
     tables = view.table_names(query.removeprefix("table:"))
     if query.startswith("table:"):
         return view.table(tables[0]) if len(tables) == 1 else {
@@ -51,12 +55,18 @@ def look_up(data: dict, query: str, by_name: ByName | None = None) -> dict:
     called = [(p, n) for p, n in known if n == name] \
         or [(p, n) for p, n in known if n.endswith("." + name)]
     tables = exact if ends or called else tables
+    objects = ontology.named(view.ontology, query)
+    if len(objects) == 1 and not alike and not ends and not called \
+            and set(tables) <= {objects[0]["table"]}:
+        return view.object(objects[0])
     if len(ends) + len(called) + len(tables) == 1:
-        return view.table(tables[0]) if tables else \
+        found = view.table(tables[0]) if tables else \
             view.file(ends[0]) if ends else view.definition(*called[0])
+        return found | ({"also": [ontology.spelled(o) for o in objects]} if objects else {})
     return {"kind": "unclear", "query": query,
             "candidates": [*alike, *ends, *(f"{p}:{n}" for p, n in called),
-                           *(f"table:{t}" for t in tables)]}
+                           *(f"table:{t}" for t in tables),
+                           *(ontology.spelled(o) for o in objects)]}
 
 
 def _key(query: str, exact: Collection[str] = ()) -> str | None:
@@ -71,6 +81,7 @@ class _View:
         self.data, self.files, self.by_name = data, data["files"], by_name
         self.requirements = {r["key"]: r for r in data["requirements"]}
         self.outline = data["outline"] or {}
+        self.ontology = data.get("ontology")
         self.web = Affected(data["chains"]) if data["chains"] else None
         self.changed: dict[str, list[dict]] = {}
         for commit in data["commits"]:
@@ -166,7 +177,31 @@ class _View:
         found = self.web.table(name)
         return self._answer("table", **found | {"requirements": [
             self.brief(r["key"]) | {"changed": r["changed"], "sure": r["sure"]}
-            for r in found["requirements"]]})
+            for r in found["requirements"]]} | self._objects(name))
+
+    def _objects(self, table: str) -> dict:
+        """What the table means, in a project that says so."""
+        return {} if self.ontology is None else {
+            "objects": [_object(o) for o in ontology.of_table(self.ontology, table)]}
+
+    def object(self, found: dict) -> dict:
+        """A business object: its table, and the code using that."""
+        name = found["table"]
+        steps = self.data["chains"]["steps"] if name else []
+        code: dict[tuple[str, str, int], dict] = {}
+        for step in steps:
+            if step.get("kind") == ENDPOINT:
+                continue
+            uses = [access for access in step["tables"] if access["table"] == name]
+            if uses:
+                entry = code.setdefault((step["path"], step["name"], step["line"]), {
+                    "path": step["path"], "name": step["name"], "line": step["line"], "how": set(),
+                    "requirements": [self.requirements[k]["name"] for k in step.get("reqs", ())]})
+                entry["how"] |= {access["how"] for access in uses}
+        return self._answer(
+            "object", **_object(found), stored=found["stored"], problem=found["problem"],
+            table=self.table(name) if name else None,
+            code=[entry | {"how": in_order(entry["how"])} for _, entry in sorted(code.items())])
 
     def _endpoints(self, path: str, name: str = "") -> list[dict] | None:
         """What a change there may reach; None for a project without any."""
@@ -234,7 +269,11 @@ class _View:
                             not_analysed=self.unread(sorted(own)),
                             endpoints=web and [{k: v for k, v in entry.items() if k != "route"}
                                                for entry in web["routes"]],
-                            tables=web and web["tables"])
+                            tables=web and [t | self._objects(t["name"]) for t in web["tables"]])
+
+
+def _object(found: dict) -> dict:
+    return {k: found[k] for k in ("type", "name", "label", "aliases")}
 
 
 def not_enabled(paths: Iterable[str], languages: Collection[str]) -> list[str]:
@@ -306,12 +345,30 @@ def _of_requirement(answer: dict) -> list[str]:
 
 
 def _tables(found: list[dict]) -> list[str]:
-    return _capped([f"  {t['name']}" + (f"（{words}）" if (words := "，".join(filter(None, [
+    return _capped([f"  {t['name']}{_means(t)}" + (f"（{words}）" if (words := "，".join(filter(None, [
         "改过模型" if t["model"] else "", in_words(t)]))) else "") for t in found])
 
 
+def _means(table: dict) -> str:
+    names = "、".join(o["label"] or o["name"] for o in table.get("objects", ()))
+    return f"「{names}」" if names else ""
+
+
+def _of_object(answer: dict) -> list[str]:
+    out = [f"业务对象 {ontology.title(answer)}"
+           + (f"，也叫 {'、'.join(answer['aliases'])}" if answer["aliases"] else "")]
+    if not answer["table"]:
+        return [*out, f"没有对上表：{answer['problem']}。",
+                "所以不知道哪些代码用到它，不等于没有影响。请用文本搜索确认。"]
+    table, *rest = _table(answer["table"])
+    return [*out, "存在" + table, f"直接读写它的代码：{len(answer['code'])} 处",
+            *_capped([f"  {c['path']}:{c['line']}  {c['name']}（{in_words(c | {'sure': True})}）"
+                      + (f"  [{'、'.join(c['requirements'][:4])}]" if c["requirements"] else "")
+                      for c in answer["code"]]), *rest]
+
+
 def _table(answer: dict) -> list[str]:
-    out = [f"表 {answer['name']}" + (f"（模型 {answer['model']}，{answer['path']}:{answer['line']}）"
+    out = [f"表 {answer['name']}{_means(answer)}" + (f"（模型 {answer['model']}，{answer['path']}:{answer['line']}）"
                                     if answer["path"] else ""),
            f"读写它的{_noun(answer['routes'])}：{len(answer['routes'])} 个",
            *_capped([f"  {r['method']} {r['url']}  [{in_words(r)}]" for r in answer["routes"]])]
@@ -338,7 +395,9 @@ def render(answer: dict) -> str:
         found = answer["candidates"]
         return "\n".join([f"有 {len(found)} 个都符合“{answer['query']}”，请写全：",
                           *_capped([f"  {c}" for c in found])] if found
-                         else [f"没有找到“{answer['query']}”。可以查文件路径、函数名、需求编号或数据表名。"]) + "\n"
+                         else [f"没有找到“{answer['query']}”。可以查文件路径、函数名、需求编号、数据表名或业务对象名。"]) + "\n"
+    if kind == "object":
+        return "\n".join([*_of_object(answer), *([WEB_LIMIT] if answer["table"] else []), _seen(answer)]) + "\n"
     if kind == "table":
         return "\n".join([*_table(answer), WEB_LIMIT, _seen(answer)]) + "\n"
     state = [STATES[answer["state"]]] if answer["state"] else []
@@ -394,4 +453,5 @@ def _hint(answer: dict) -> list[str]:
 
 
 def _seen(answer: dict) -> str:
-    return f"看的是提交 {answer['commit'][:7]}，还没提交的改动不算。"
+    also = f"同名的业务对象用 {'、'.join(answer['also'])} 查。\n" if answer.get("also") else ""
+    return also + f"看的是提交 {answer['commit'][:7]}，还没提交的改动不算。"
