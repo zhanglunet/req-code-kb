@@ -88,7 +88,7 @@ class JavaProject:
                 key = f"{path}:{made['name']}"
                 self.types[key], self.paths[key] = made, path
                 self.full[f"{module.package}.{made['name']}".lstrip(".")].append(key)
-                for method in made["methods"]:
+                for method in (*made["methods"], *([] if made["start"] is None else [made["start"]])):
                     self.home[path, method] = key
         self.imported: dict[str, dict[str, str]] = {}
         self.statics: dict[str, dict[str, str]] = {}
@@ -137,6 +137,8 @@ class JavaProject:
         """As the atom index names it."""
         name = self.method(path, number)["name"]
         owner = self.types[self.home[path, number]]["name"]
+        if name == "<fields>":
+            return f"{owner} 的字段初始值"
         return f"{owner}.{owner.rpartition('.')[2] if name == '<init>' else name}"
 
     # --- types --------------------------------------------------------------------
@@ -659,6 +661,13 @@ class JavaProject:
             return JType(key) if ":" in key or dotted.rpartition(".")[2][:1].isupper() else None
         return None
 
+    def referred(self, path: str, number: int, on: JType, depth: int = 0) -> JType | None:
+        """What is in front of "::", an object or a class, also Page<User>."""
+        inner = self.eval(path, number, on, depth)
+        if self.node(path, number)[0] == "cls":
+            return inner.args[0] if inner and inner.args else None
+        return inner or self.class_named(path, number, on)
+
     def dotted(self, path: str, number: int) -> str:
         kind, *rest = self.node(path, number)
         if kind == "n":
@@ -737,10 +746,7 @@ class JavaProject:
             return self.runs(made._replace(exact=True), "<init>", self.args(path, rest[1], on, depth)) \
                 if made and made.ours else []
         if kind == "ref":
-            inner = self.eval(path, rest[0], on, depth)
-            if self.node(path, rest[0])[0] == "cls":
-                inner = inner.args[0] if inner and inner.args else None
-            inner = inner or self.class_named(path, rest[0], on)
+            inner = self.referred(path, rest[0], on, depth)
             return self.runs(inner, rest[1], None) if inner and inner.ours and not inner.dims else []
         obj, name, numbers = rest[0], rest[1], rest[2]
         args = self.args(path, numbers, on, depth)
@@ -774,13 +780,28 @@ class JavaProject:
         return [(t._replace(on=on), how) for t, how in self.runs(above[0], "<init>", args)] if above else []
 
     def implied(self, target: Target) -> list[tuple[Target, str]]:
-        """The constructor above that Java calls if one does not say which."""
+        """What a constructor does without saying so: it gives the fields
+        their first values, and calls the constructor above."""
         made = self.of(target)
-        if made["name"] != "<init>" or any(
-                node[0] == "c" and node[2] in ("<this>", "<super>") for node in (
-                    self.node(target.path, n) for n in made["uses"])):
+        said = {node[2] for node in (self.node(target.path, n) for n in made["uses"]) if node[0] == "c"}
+        if made["name"] != "<init>" or "<this>" in said:
             return []
-        return self._super(target.owner, target.on, [])
+        above = next((p.name for p in self.parents(target.owner) if p.ours), "")
+        return [*([] if "<super>" in said else self._super(target.owner, target.on, [])),
+                *self.defaults(above, target.on), *self._start(target.owner, target.on)]
+
+    def _start(self, key: str, on: JType) -> list[tuple[Target, str]]:
+        number = self.types[key]["start"]
+        return [] if number is None else [(Target(self.paths[key], number, key, on), SURE)]
+
+    def defaults(self, key: str, on: JType) -> list[tuple[Target, str]]:
+        """The first values of fields, for classes that write no constructor."""
+        found, seen = [], set()
+        while key and key not in seen and self.types[key]["kind"] == "class" and "<init>" not in self.methods[key]:
+            seen.add(key)
+            found += self._start(key, on)
+            key = next((p.name for p in self.parents(key) if p.ours and self.types[p.name]["kind"] == "class"), "")
+        return found
 
     def _inferred(self, path: str, number: int, target: Target, on: JType, depth: int) -> dict[str, JType | None]:
         """The type parameters of a method itself, from what it is given."""
@@ -824,7 +845,7 @@ class JavaProject:
         if kind == "ref":
             for target, _ in self.targets(path, number, on, depth):
                 return self.returned(target) if rest[1] != "<init>" else target.on
-            inner = self.eval(path, rest[0], on, depth) or self.class_named(path, rest[0], on)
+            inner = self.referred(path, rest[0], on, depth)
             if rest[1] == "<init>":
                 return inner
             return self.accessed(inner, rest[1])

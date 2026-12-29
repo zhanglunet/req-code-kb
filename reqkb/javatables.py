@@ -66,6 +66,7 @@ class Statement:
     kind: str
     sql: str = ""
     includes: list[str] = field(default_factory=list)
+    results: list[str] = field(default_factory=list)  # names of a resultMap
     selects: list[tuple[int, str]] = field(default_factory=list)  # others it asks for more
 
 
@@ -96,14 +97,14 @@ def read_settings(text: str, path: str) -> dict[str, str]:
     return found
 
 
-def read_mapper(text: str, path: str) -> tuple[str, list[Statement]]:
-    """The namespace of a mapper's XML and its statements."""
+def read_mapper(text: str, path: str) -> tuple[str, list[Statement], dict[str, list[tuple[int, str]]]]:
+    """The namespace of a mapper's XML, its statements, and by the name of a
+    resultMap the statements it asks for with their lines, or with 0 other ones."""
     head = _MAPPER_RE.search(text)
     if not head:
-        return "", []
+        return "", [], {}
     found: list[Statement] = []
     maps: dict[str, list[tuple[int, str]]] = defaultdict(list)
-    uses: list[tuple[Statement, str]] = []
     now: Statement | None = None
     result = ""
     at, line, seen = head.end(), text.count("\n", 0, head.end()) + 1, head.end()
@@ -136,8 +137,7 @@ def read_mapper(text: str, path: str) -> tuple[str, list[Statement]]:
         if tag in _STATEMENTS | {"sql"} and now is None:
             now = Statement(path, line, line, given.get("id", ""), tag)
             found.append(now)
-            if given.get("resultMap"):
-                uses.append((now, given["resultMap"]))
+            now.results = [n.strip() for n in given.get("resultMap", "").split(",") if n.strip()]
             if m[5]:
                 now = None
         elif tag == "resultMap":
@@ -165,18 +165,7 @@ def read_mapper(text: str, path: str) -> tuple[str, list[Statement]]:
                 add(f" {given.get('open', '')} ")
             else:
                 add(" ")
-    for statement, name in uses:
-        waiting, known = [name], set()
-        for one in waiting:
-            if one in known:
-                continue
-            known.add(one)
-            for number, to in maps.get(one.rpartition(".")[2], ()):
-                if number:
-                    statement.selects.append((number, to))
-                else:
-                    waiting.append(to)
-    return head[1], found
+    return head[1], found, maps
 
 
 def _suffix(tag: str) -> str:
@@ -189,9 +178,12 @@ class JavaTables:
         self.settings = {p: read_settings(t, p) for p, t in settings.items() if SETTINGS_RE.search(p)}
         self.statements: dict[str, dict[str, Statement]] = defaultdict(dict)
         self.fragments: dict[str, str] = {}
+        maps: dict[str, tuple[str, list[tuple[int, str]]]] = {}
         for path, text in sorted(settings.items()):
             if path.endswith(".xml") and not is_test_file(path):
-                space, listed = read_mapper(text, path)
+                space, listed, given = read_mapper(text, path)
+                for name, asked in given.items():
+                    maps.setdefault(f"{space}.{name}", (path, asked))
                 for one in listed:
                     if one.kind == "sql":
                         self.fragments[f"{space}.{one.name}"] = one.sql
@@ -200,6 +192,7 @@ class JavaTables:
         for space, listed in self.statements.items():
             for one in listed.values():
                 one.sql = _tidy(self._whole(one.sql, space))
+                self._select(one, space, maps)
         self.known: dict[str, Table] = {}
         self.by_class: dict[str, str] = {}
         self.entities: dict[str, str] = {}  # by the name queries use
@@ -216,6 +209,23 @@ class JavaTables:
         project.element_of = self.gives
 
     # --- tables of classes ---------------------------------------------------------
+
+    @staticmethod
+    def _select(one: Statement, space: str, maps: dict[str, tuple[str, list[tuple[int, str]]]]) -> None:
+        """The statements that the resultMap of one asks for, also of other files."""
+        waiting, known = [(space, name) for name in one.results], set()
+        for around, name in waiting:
+            full = name if name in maps else f"{around}.{name}"
+            if full in known or full not in maps:
+                continue
+            known.add(full)
+            path, listed = maps[full]
+            around = full.rpartition(".")[0]
+            for line, to in listed:
+                if line:  # a line of another file says nothing here
+                    one.selects.append((line if path == one.path else 0, to if "." in to else f"{around}.{to}"))
+                else:
+                    waiting.append((around, to))
 
     def _whole(self, sql: str, space: str, depth: int = 0) -> str:
         def fragment(m: re.Match) -> str:

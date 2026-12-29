@@ -116,7 +116,11 @@ class _Reader:
                 "at": _line(node.child_by_field_name("name") or node),
                 "end": node.end_point.row + 1, "mods": mods, "annotations": annotations,
                 "params": self._type_params(node), "extends": [], "implements": [], "fields": [],
-                "methods": [], "def": self.defined.get(node.id), "nodes": [len(self.module.nodes), 0]}
+                "methods": [], "def": self.defined.get(node.id), "nodes": [len(self.module.nodes), 0],
+                # What runs for each new object before its constructor, as a method, and what runs once.
+                "start": None, "static": []}
+        first = {"name": "<fields>", "line": 0, "at": 0, "end": 0, "mods": [], "annotations": [], "types": [],
+                 "params": [], "returns": None, "body": True, "uses": [], "adds": {}, "results": [], "def": None}
         self.module.types.append(made)
         for child in _named(node):
             if child.type == "superclass":
@@ -147,9 +151,14 @@ class _Reader:
                     self._begin(None)
                     value = part.child_by_field_name("value")
                     number = self._expr(value) if value is not None else None
+                    self._starts(made, first, child, "static" in kept[0] or made["kind"] in ("interface", "annotation"))
                     made["fields"].append(self._field(
                         _text(part.child_by_field_name("name")),
                         self._type_of(child.child_by_field_name("type")), kept, number, part))
+            elif child.type in ("block", "static_initializer"):
+                self._begin(None)
+                self._walk(child)
+                self._starts(made, first, child, child.type != "block")
             elif child.type == "annotation_type_element_declaration":
                 made["fields"].append(self._field(
                     _text(child.child_by_field_name("name")), self._type_of(child.child_by_field_name("type")),
@@ -158,6 +167,20 @@ class _Reader:
                 made["fields"].append(self._field(_text(child.child_by_field_name("name")), [name, [], 0],
                                                   (["static"], []), None, child))
         made["nodes"][1] = len(self.module.nodes)
+        if first["uses"]:
+            made["start"] = len(self.module.methods)
+            self.module.methods.append(first)
+
+    def _starts(self, made: dict, first: dict, node, once: bool) -> None:
+        """Keeps what the value of a field, or a block outside methods, does."""
+        uses = self.method["uses"]
+        if once:
+            made["static"] += uses
+        elif uses:
+            first["uses"] += uses
+            first["adds"].update(self.method["adds"])
+            first["line"] = first["at"] = first["line"] or _line(node)
+            first["end"] = node.end_point.row + 1
 
     @staticmethod
     def _field(name: str, type_: list, modifiers: tuple[list, list], value: int | None, node) -> dict:
