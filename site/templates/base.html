@@ -14,19 +14,19 @@
   } catch (e) {}
 })();
 </script>
+<link rel="icon" href="{{root}}assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{root}}assets/icon-180.png">
+<meta property="og:title" content="{{title}} · 码需知 reqkb">
+<meta property="og:description" content="{{description}}">
+<meta property="og:image" content="https://req-code-kb.pages.dev/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="{{root}}assets/style.css">
 </head>
 <body class="{{body_class}}">
 <header class="site-header">
   <div class="wrap header-inner">
     <a class="brand" href="{{root}}index.html" aria-label="码需知，需求代码知识库，首页">
-      <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor" opacity="0.12"/>
-        <circle cx="8" cy="8.5" r="2.2" fill="currentColor"/>
-        <circle cx="16" cy="8.5" r="2.2" fill="currentColor" opacity="0.55"/>
-        <circle cx="12" cy="15.5" r="2.2" fill="currentColor" opacity="0.8"/>
-        <path d="M9.8 9.6L11.1 13.7M14.2 9.6L12.9 13.7M10.2 8.5H13.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-      </svg>
+      {{logo}}
       <span class="brand-name">码<b>需知</b> <span class="brand-en" lang="en">reqkb</span></span>
       <span class="brand-tag">需求代码知识库</span>
     </a>

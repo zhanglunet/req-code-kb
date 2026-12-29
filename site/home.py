@@ -36,31 +36,9 @@ OBJECTS = (
     ("task", 1, "后台任务的进度", "删掉，这是技术记录"),
 )
 
-SECTIONS = (("map", "一张图看懂"), ("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("names", "用业务名称查"), ("when", "什么时候用"), ("prepare", "要准备什么"),
+SECTIONS = (("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("names", "用业务名称查"), ("when", "什么时候用"), ("prepare", "要准备什么"),
             ("steps", "每一步谁来做"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
             ("faq", "常见问题"))
-
-HERO_FIGURE = (
-    '<figure class="hero-fig"><svg viewBox="0 0 420 318" role="img" '
-    'aria-label="你想改的功能，连着当初的需求、用到它的页面、自动任务和保存的数据">'
-    '<g class="hf-req"><rect x="14" y="14" width="176" height="62" rx="12"/>'
-    '<text x="102" y="40" class="hf-h">当初的需求</text>'
-    '<text x="102" y="60" class="hf-s">为什么要这样做</text></g>'
-    '<g class="hf-entry"><rect x="230" y="14" width="176" height="62" rx="12"/>'
-    '<text x="318" y="40" class="hf-h">页面和按钮</text>'
-    '<text x="318" y="60" class="hf-s">用户会看到的变化</text></g>'
-    '<g class="hf-code"><rect x="105" y="126" width="210" height="66" rx="12"/>'
-    '<text x="210" y="153" class="hf-h">你想改的功能</text>'
-    '<text x="210" y="174" class="hf-s">例如“关注要对方同意”</text></g>'
-    '<g class="hf-table"><rect x="14" y="242" width="176" height="62" rx="12"/>'
-    '<text x="102" y="268" class="hf-h">保存的数据</text>'
-    '<text x="102" y="288" class="hf-s">哪些记录会跟着变</text></g>'
-    '<g class="hf-test"><rect x="230" y="242" width="176" height="62" rx="12"/>'
-    '<text x="318" y="268" class="hf-h">自动任务和其他系统</text>'
-    '<text x="318" y="288" class="hf-s">最容易被忘掉的</text></g>'
-    '<path d="M102 76L160 126M318 76L260 126M160 192L102 242M260 192L318 242" class="hf-l-plain"/>'
-    '</svg></figure>')
-
 
 def _head(id_: str, title: str, lead: str = "") -> str:
     return f'<h2 id="{id_}">{title}</h2>' + (f'<p class="sub">{lead}</p>' if lead else "")
@@ -79,27 +57,20 @@ def _table(head: tuple, rows: list[tuple]) -> str:
 
 
 def _hero() -> str:
+    """The 3D map is the picture of the brand, so it opens the page."""
     nav = "".join(f'<a href="#{id_}">{name}</a>' for id_, name in SECTIONS)
     return (
-        '<section class="hero"><div><p class="kicker">写给产品、测试、项目经理和业务负责人</p>'
-        "<h1>改系统之前，<br>先看清会<span>牵连到谁</span></h1>"
-        '<p class="fullname"><b>码需知</b>需求代码知识库<span lang="en">reqkb · Requirement Code Knowledge Base</span></p>'
-        '<p class="lead">软件里的功能是连在一起的。改一个按钮，可能影响一个报表、一条自动通知，或者另一个团队在用的数据。'
-        "码需知从系统的代码和修改记录里，<b>列出一个功能当初为什么做、现在连着哪些页面、任务和数据</b>，"
-        "让你在动手之前就能讨论清楚。</p>"
+        '<section class="hero hero-map" id="map"><div class="hero-title"><p class="kicker">写给产品、测试、项目经理和业务负责人</p>'
+        "<h1>改系统之前，<br>先看清会<span>牵连到谁</span></h1></div>"
+        '<div class="hero-text"><p class="fullname"><b>码需知</b>需求代码知识库<span lang="en">reqkb · Requirement Code Knowledge Base</span></p>'
+        '<p class="lead">软件里的功能是连在一起的。码需知从系统的代码和修改记录里，'
+        "<b>列出一个功能当初为什么做、现在连着哪些页面、任务和数据</b>，让你在动手之前就能讨论清楚。</p>"
         '<div class="hero-actions"><a class="btn btn-primary" href="#use">怎么用</a>'
         f'<a class="btn btn-secondary" href="{EXAMPLE_PAGE}">打开真实的结果网页</a>'
-        '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div>'
-        f'</div>{HERO_FIGURE}</section><nav class="page-nav" aria-label="本页目录">{nav}</nav>')
-
-
-def _map() -> str:
-    return (
-        "<section>" + _head("map", "一张图看懂：从业务说的话，到系统里的代码",
-                            "最上面是当初的需求，往下是业务上的叫法、存放的数据，最下面是用到它的页面。"
-                            "例子是一个公开的微博网站。")
-        + object_map_html()
-        + '<p class="sub after">连线是码需知从代码和修改记录里查出来的，中文名称是人写的。没连线只能说“没有查到”。</p></section>')
+        '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div></div>'
+        f'{object_map_html()}'
+        '<p class="sub hero-note">例子是一个公开的微博网站。连线是码需知从代码和修改记录里查出来的，中文名称是人写的。没连线只能说“没有查到”。</p>'
+        f'</section><nav class="page-nav" aria-label="本页目录">{nav}</nav>')
 
 
 def _use(prompt: str) -> str:
@@ -334,4 +305,4 @@ def _next() -> str:
 
 
 def home_html(prompt: str) -> str:
-    return "".join((_hero(), _map(), _use(prompt), _what(), _example(), _names(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))
+    return "".join((_hero(), _use(prompt), _what(), _example(), _names(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))

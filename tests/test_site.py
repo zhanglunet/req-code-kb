@@ -161,6 +161,16 @@ class Site(unittest.TestCase):
         self.assertIn('id="object-map"', page)
         self.assertTrue((self.out / "assets" / "object-map.js").exists())
 
+    def test_the_logo(self):
+        for url in ("index.html", "developers/index.html", "graph/index.html", "demo/index.html"):
+            with self.subTest(url=url):
+                page = (self.out / url).read_text(encoding="utf-8")
+                self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" class="brand-mark"', page)
+                icon = re.search(r'rel="icon" href="([^"]+)"', page)[1]
+                self.assertTrue((self.out / url).parent.joinpath(icon).resolve().exists())
+        for name in ("icon-180.png", "social.png"):
+            self.assertTrue((self.out / "assets" / name).exists())
+
     def test_no_commands_on_the_home_page(self):
         page = (self.out / "index.html").read_text(encoding="utf-8")
         self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace|ontology)|--\w+ ")
