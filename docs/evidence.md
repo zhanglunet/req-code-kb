@@ -61,7 +61,7 @@ python -m reqkb evidence --q CliRunner.invoke --budget 4000 --depth 1
 
 ## 限制
 
-- 使用关系只有 Python、TypeScript 和 JavaScript。Bash 的调用都列在“待确认”。
+- 使用关系只有 Python、Java、TypeScript 和 JavaScript。Bash 的调用都列在“待确认”。
 - 参数、`super()` 和存在 `self` 上的对象不推断类型，经它们的调用也列在“待确认”。
 - `self.方法()` 指向所在的类或其基类；运行时可能是子类里的同名方法。
 - Python 写在模块顶层的调用不算“用到它的代码”，`if __name__ == "__main__"` 和 `__main__.py` 除外。

@@ -19,8 +19,9 @@ STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好
           "apart": "代码在程序包外面，不知道怎么运行", "unread": "代码没有分析，不知道有没有接进程序",
           "nil": "不含程序代码"}
 LIMIT = "只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。"
-UNREAD = "只分析能解析的 Python、JavaScript 和 TypeScript 文件，别的文件请用文本搜索确认谁在用。"
-WEB_LIMIT = "接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。"
+UNREAD = "只分析能解析的 Python、Java、JavaScript 和 TypeScript 文件，别的文件请用文本搜索确认谁在用。"
+WEB_LIMIT = "接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算，" \
+            "Spring 的拦截器、过滤器和切面也不算。"
 BY_NAME = "“可能”的只是名字相同，看不出是不是它，请打开这些行确认。"
 _MOST = 20  # shown per list
 # (path, name, lines settled) -> other lines by file that may use it
@@ -205,8 +206,24 @@ class _View:
 
     def _endpoints(self, path: str, name: str = "") -> list[dict] | None:
         """What a change there may reach; None for a project without any."""
-        return self.web and [{k: v for k, v in entry.items() if k not in ("route", "changed")}
-                             for entry in self.web.place(path, name)]
+        if self.web is None:
+            return None
+        found = self.web.place(path, name)
+        if path.endswith(".java"):
+            # What only holds data is no step of its own, so ask for the
+            # methods that name it. A class may name it for one of many.
+            users = {(user["path"], user["name"]) for d in self.files[path]["defs"]
+                     if not name or d["name"] == name or d["name"].startswith(f"{name}.")
+                     for user in self.certain(path, d)
+                     if not user["test"] and user["name"].rpartition(".")[2][:1].islower()}
+            routes: dict[int, dict] = {}
+            for entry in (*found, *(e for user in sorted(users) for e in self.web.place(*user))):
+                old = routes.setdefault(entry["route"], entry)
+                if old is not entry:
+                    old["sure"] |= entry["sure"]
+                    old["via"] = sorted({*old["via"], *entry["via"]})
+            found = [entry for _, entry in sorted(routes.items())]
+        return [{k: v for k, v in entry.items() if k not in ("route", "changed")} for entry in found]
 
     def _answer(self, kind: str, **more) -> dict:
         return {"kind": kind, "repo": self.data["repo"], "commit": self.data["commit"],
@@ -278,7 +295,7 @@ def _object(found: dict) -> dict:
 
 def not_enabled(paths: Iterable[str], languages: Collection[str]) -> list[str]:
     """Languages that would tell who uses these files."""
-    return [name for name in SCRIPTS if name not in languages
+    return [name for name in (*SCRIPTS, "java") if name not in languages
             and any(path.endswith(EXTENSIONS[name]) for path in paths)]
 
 

@@ -229,17 +229,19 @@ def _scenarios() -> str:
 def _languages() -> str:
     return (
         '<section>' + _head("languages", "认得哪些语言和框架",
-                            "Python 装好就能用。TypeScript 和 JavaScript 要装带解析器的版本，再在项目里启用。")
-        + _table(("", "Python", "TypeScript 和 JavaScript"), [
-            ("接口", "Flask、FastAPI、Django、Django REST framework 的常见写法",
+                            "Python 装好就能用。Java、TypeScript 和 JavaScript 要装带解析器的版本，再在项目里启用。")
+        + _table(("", "Python", "Java", "TypeScript 和 JavaScript"), [
+            ("接口", "Flask、FastAPI、Django、Django REST framework 的常见写法", "Spring MVC 和 WebFlux",
              "Hono、Express、Koa、Fastify、itty-router、NestJS、Next.js，以及自己判断路径的写法"),
             ("数据表", "SQLAlchemy、SQLModel、Django ORM，代码里直接写的 SQL",
+             "MyBatis（XML 和注解）、MyBatis-Plus、JPA、JdbcTemplate",
              "Prisma、Drizzle、TypeORM、MikroORM、Mongoose、Knex、Kysely、Supabase，代码里直接写的 SQL"),
             ("定时和后台任务", "Celery、APScheduler、schedule、RQ、Dramatiq",
+             "@Scheduled、Quartz、XXL-JOB，Kafka、RabbitMQ、RocketMQ 等的监听方法",
              "Cloudflare Workers、NestJS、node-cron、node-schedule、croner、BullMQ"),
-            ("页面", "没有", "React Router、Vue Router、Next.js、普通 HTML"),
+            ("页面", "没有", "没有", "React Router、Vue Router、Next.js、普通 HTML"),
         ])
-        + '<p class="sub after">Java、Go 等其他语言，只能查一个文件为哪些需求改过。'
+        + '<p class="sub after">Go、PHP 等其他语言，只能查一个文件为哪些需求改过。'
         '完整清单见<a href="docs/chain.html">调用链</a>。</p></section>')
 
 
@@ -291,7 +293,7 @@ def _install() -> str:
     ways = (
         ("python", "只有 Python", "需要 Python 3.10 以上，没有其他依赖。",
          "pipx install reqkb\n\n# 在项目目录里试一下\nreqkb impact <文件路径>"),
-        ("typescript", "有 TypeScript 或 JavaScript", "连同解析器一起装，再启用要分析的语言。",
+        ("typescript", "有 Java、TypeScript 或 JavaScript", "连同解析器一起装，再启用要分析的语言，Java 写 java。",
          'pipx install "reqkb[languages]"\n\n'
          "# 每次加参数，或在 reqkb.json 里写 \"languages\"\n"
          "reqkb chain --language typescript --language javascript"),

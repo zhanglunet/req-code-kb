@@ -100,7 +100,7 @@ def _inside() -> str:
             + "</div>")
     return _figure("03 · 里面怎么工作", "从提交记录和代码里算出图谱",
                    "需求改了哪些代码，看的是真实提交，不是预测。整个过程不调用大模型。", body,
-                   '“谁在用谁”支持 Python、TypeScript 和 JavaScript，按名字动态调用的看不出来。'
+                   '“谁在用谁”支持 Python、Java、TypeScript 和 JavaScript，按名字动态调用的看不出来。'
                    '<a href="docs/trace.html">看判断规则</a>')
 
 

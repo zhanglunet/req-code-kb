@@ -83,7 +83,7 @@ _SESSION_RE = re.compile(r"(?:^|[._])(?:session|sess|db|conn|connection|s)(?:\(\
 _COMMON = {name for kind in (dict, list, set, str, bytes, re.Match, io.TextIOWrapper)
            for name in dir(kind)}
 _SHOWN_SQL = 1500
-KNOWN = ("目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，React、Vue 和 Next.js 的页面，"
+KNOWN = ("目前认 Python、Java（Spring）、TypeScript 和 JavaScript 常见框架的接口，自己判断路径的写法，React、Vue 和 Next.js 的页面，"
          "以及常见库的定时任务、后台任务、消息消费和命令（docs/chain.md）。")
 
 
@@ -1107,8 +1107,12 @@ def build_chains(snapshot: Snapshot) -> dict:
     data = chains_of(texts, copies, {
         row["path"]: "\n".join(snapshot.lines(row["path"])) for row in snapshot.files("unsupported")
         if is_template(row["path"]) and row["reason"] == "file-type"})
-    if {*SCRIPTS} & {*snapshot.info["languages"]}:
-        connect(data, *_add_scripts(data, snapshot), snapshot.lines)
+    enabled = {*snapshot.info["languages"]}
+    sent = _add_scripts(data, snapshot) if {*SCRIPTS} & enabled else None
+    if "java" in enabled:
+        _add_java(data, snapshot)
+    if sent is not None:
+        connect(data, *sent, snapshot.lines)
     return data | {
         "incomplete": incomplete(data), "not_enabled": _not_enabled(data, snapshot),
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
@@ -1120,7 +1124,7 @@ def _not_enabled(data: dict, snapshot: Snapshot) -> list[str]:
     in most Python projects, for their pages."""
     names = {row["language"] for row in snapshot.files("unsupported")
              if row["reason"] == "language-disabled" and not is_test_path(row["path"])}
-    return [name for name in SCRIPTS if name in names and (name == "typescript" or not data["routes"])]
+    return [name for name in (*SCRIPTS, "java") if name in names and (name != "javascript" or not data["routes"])]
 
 
 def _add_scripts(data: dict, snapshot: Snapshot) -> tuple[dict[int, list[dict]], dict[str, set[str]]]:
@@ -1134,6 +1138,41 @@ def _add_scripts(data: dict, snapshot: Snapshot) -> tuple[dict[int, list[dict]],
     copies = {row["path"]: row["detail"] for row in rows if row["reason"] == "duplicate"}
     found = script_chains(modules, settings, copies,
                           {path: snapshot.lines(path) for path in modules})
+    start = _add(data, found)
+    data["unread"] += sorted(row["path"] for row in rows if row["path"] not in modules
+                             and row["reason"] != "duplicate" and row["status"] == "error")
+    return {at + start: requests for at, requests in found["sent"].items()}, found["asked"]
+
+
+def _add_java(data: dict, snapshot: Snapshot) -> None:
+    """The chains of Java, after those of other languages."""
+    from .javachain import java_chains  # needs the names above
+
+    modules, settings = snapshot.java()
+    found = java_chains(modules, settings, _LinesOf(snapshot))
+    _add(data, found)
+    data["unsupported"] += found["unsupported"]
+    data["frameworks"] = sorted({*data["frameworks"], *found["frameworks"]})
+    data["unread"] += sorted(row["path"] for row in snapshot.files("error")
+                             if row["language"] == "java" and row["path"] not in modules)
+
+
+class _LinesOf(dict):
+    """The lines of files, each read when it is asked for."""
+
+    def __init__(self, snapshot: Snapshot) -> None:
+        super().__init__()
+        self._snapshot = snapshot
+
+    def get(self, path: str, default: object = None) -> list[str]:
+        if path not in self:
+            self[path] = self._snapshot.lines(path)
+        return self[path]
+
+
+def _add(data: dict, found: dict) -> int:
+    """Puts the chains of a language after what is there; gives the number
+    of its first step."""
     start = len(data["steps"])
     for route in found["routes"]:
         route["handler"] = None if route["handler"] is None else route["handler"] + start
@@ -1147,9 +1186,7 @@ def _add_scripts(data: dict, snapshot: Snapshot) -> tuple[dict[int, list[dict]],
             data["tables"][name] = _table(name, {name: table})
     data["tables"] = dict(sorted(data["tables"].items()))
     data["unclear"] += [list(place) for place in found["unclear"]]
-    data["unread"] += sorted(row["path"] for row in rows if row["path"] not in modules
-                             and row["reason"] != "duplicate" and row["status"] == "error")
-    return {at + start: requests for at, requests in found["sent"].items()}, found["asked"]
+    return start
 
 
 def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None,

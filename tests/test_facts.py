@@ -126,7 +126,7 @@ class Facts(Released):
 
     def test_what_is_not_known_is_said(self):
         unknown = {(r["reason"], *r["at"]) for r in self.rows if r["type"] == "unknown"}
-        self.assertEqual(unknown, {("file", "lib/Main.java"), ("map",)})
+        self.assertEqual(unknown, {("file", "lib/Main.java"), ("map",), ("language",)})
 
     def test_neither_tests_nor_source_code(self):
         self.assertFalse([name for name in self.things if "tests/" in name])

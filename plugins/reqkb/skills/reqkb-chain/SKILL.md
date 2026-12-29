@@ -8,7 +8,7 @@ description: 从接口、页面、定时任务、命令或数据表查调用链�
 `reqkb chain` 从一个起点往下查它经过的函数、执行的 SQL 和读写的表，也能从一张表反查起点。每一步都有文件和行号。
 它只读源码，不运行程序，不连数据库，也不调用大模型。
 
-支持 Python 的 Flask、FastAPI 和 Django，以及 TypeScript 和 JavaScript 的常见框架，包括 React、Vue 和 Next.js 的页面。
+支持 Python 的 Flask、FastAPI 和 Django，Java 的 Spring（表认 MyBatis 和 JPA），以及 TypeScript 和 JavaScript 的常见框架，包括 React、Vue 和 Next.js 的页面。
 
 ## 1. 确认能用
 
@@ -16,7 +16,7 @@ description: 从接口、页面、定时任务、命令或数据表查调用链�
 command -v reqkb && reqkb --version
 ```
 
-没有这个命令时，说明要装 `reqkb`，**征得用户同意后**再安装（需要 Python 3.10 以上）。项目里有 TypeScript 或 JavaScript 就用第二条：
+没有这个命令时，说明要装 `reqkb`，**征得用户同意后**再安装（需要 Python 3.10 以上）。项目里有 Java、TypeScript 或 JavaScript 就用第二条：
 
 ```bash
 pipx install reqkb
@@ -39,7 +39,7 @@ reqkb chain                          # 列出全部起点和它们的表
 ```
 
 - 不知道准确的地址或表名时，先列出一类，再从里面找。退出码 2 表示没有找到。
-- 项目里有 TypeScript 或 JavaScript，而 `reqkb.json` 里没写 `languages` 时，加 `--language typescript --language javascript`。
+- 项目里有 TypeScript 或 JavaScript，而 `reqkb.json` 里没写 `languages` 时，加 `--language typescript --language javascript`；有 Java 时加 `--language java`。
 - 查的是最近一次提交，没提交的改动不在里面。
 - 用户想自己点着看，加 `--out <临时目录>/chain.html` 生成网页。它包含源码，不要提交进仓库，也不要发布出去。
 - 默认的文字输出就够回答大多数问题。要用程序筛选时才加 `--json`，存到临时文件再读，它可能有几百 KB。

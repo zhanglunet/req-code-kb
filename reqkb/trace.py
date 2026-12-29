@@ -49,10 +49,17 @@ _SOURCES = frozenset("""
     .hrl .hs .java .jl .js .jsx .kt .kts .lua .m .mjs .ml .mm .mts .php .pl .pm .ps1 .py .pyx .r
     .rb .rs .scala .sh .sol .sql .svelte .swift .ts .tsx .vb .vue .zig .zsh""".split())
 _SCRIPTS = tuple(ending for name in SCRIPTS for ending in EXTENSIONS[name])
+_JAVA = EXTENSIONS["java"]
 # Tools load these by their name.
 _SETTINGS_RE = re.compile(r"(?:^|/)[\w.-]+\.(?:config|setup)\.[mc]?[jt]sx?$")
 _HEAD_RE = re.compile(r"\s*(?:#![^\n]*\n\s*)?(?:<script[^>]*>\s*)?(?:['\"]use \w+['\"];?\s*)?"
                       r"(/\*.*?\*/|(?://[^\n]*(?:\n[ \t]*|$))+)([ \t]*\n)?(\s*)([\w@]*)", re.S)
+# What stands before the class of a Java file, annotations in between.
+_JAVADOC_RE = re.compile(r"/\*\*((?:(?!\*/).)*)\*/\s*(?:@[\w.]+(?:\((?:[^()]|\([^()]*\))*\))?\s*)*"
+                         r"(?:(?:public|final|abstract|sealed)\s+)*(?:class|interface|enum|record|@interface)\s", re.S)
+# Classes that Spring makes and runs without anything of the project naming them.
+_SPRING_RE = re.compile(r"\s*@(?:SpringBootApplication|Configuration|AutoConfiguration|Component|Aspect|"
+                        r"(?:Rest)?ControllerAdvice|WebFilter)\b")
 _NOT_ABOUT_RE = re.compile(r"copyright|licen[sc]e|SPDX|eslint|prettier|@ts-|<reference|@jsx", re.I)
 
 
@@ -294,10 +301,10 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
     authors = _all_authors(repo, commit, analysed)
 
     importers = _imports(snapshot)
-    # Uses are only followed in Python, JavaScript and TypeScript. Of other
+    # Uses are only followed in Python, Java, JavaScript and TypeScript. Of other
     # languages the definitions may be known, but never who uses them.
     read = {path for path, status in present.items() if status == "ok"
-            and path.endswith((".py", *_SCRIPTS))}
+            and path.endswith((".py", *_SCRIPTS, *_JAVA))}
     files = {path: {"kind": _kind(path), "now": path in present, "read": path in read,
                     "unread": path in present and path not in read and _kind(path) == "code"
                               and os.path.splitext(path)[1].lower() in _SOURCES,
@@ -318,9 +325,21 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         files[path]["types"] = path not in loading and _only_types(snapshot, path)
         files[path]["about"] = about(snapshot, path, compiled)
     chains = build_chains(snapshot)
+    # Java imports nothing from its own package, and nobody names the class
+    # that implements an interface: the uses found tell what leads where.
+    for path, file in files.items():
+        if path.endswith(_JAVA):
+            file["led"] = {u["path"] for d in file["defs"] for u in d["users"]}
+    for step in chains["steps"]:
+        for call in step["calls"]:
+            to = chains["steps"][call["to"]]["path"]
+            if to.endswith(_JAVA) and to in files:
+                files[to]["led"].add(step["path"])
     if outline is not None:
         served = _served(snapshot, chains, files, list(outline.get("entries") or ()))
         outline = apply_outline(outline, snapshot, files, set(requirements), compiled, served, exact)
+    for file in files.values():
+        file.pop("led", None)
     if chains["routes"]:
         # The oldest commit of a shallow clone would pass for the author of all before it.
         wrote = {} if is_shallow(repo) else _wrote(authors | _all_authors(
@@ -401,6 +420,13 @@ def _served(snapshot: Snapshot, chains: dict, files: dict[str, dict],
         if route["framework"] in ("Celery", "Dramatiq", "RQ") and route["handler"] is not None \
                 and (path := chains["steps"][route["handler"]]["path"]) in files:
             found.setdefault(path, KINDS[route["kind"]])
+    for route in chains["routes"]:
+        if route["framework"] in ("Spring", "XXL-JOB", "Quartz") and route["path"] in files:
+            found.setdefault(route["path"], KINDS[route["kind"]])
+    for path, file in files.items():
+        if path.endswith(_JAVA) and file["now"] and file["kind"] == "code" and any(
+                map(_SPRING_RE.match, snapshot.lines(path))):
+            found.setdefault(path, "框架自动加载")
     modules = {path.removesuffix(".py").replace("/", "."): path for path, file in files.items()
                if file["now"] and file["kind"] == "code" and path.endswith(".py")}
     if any(route["framework"] == "Django" for route in chains["routes"]):
@@ -452,6 +478,10 @@ def _owners(commits: list[dict]) -> dict[str, set[str | None]]:
 def about(snapshot: Snapshot, path: str, pattern: re.Pattern) -> str:
     """What a file says it does: the start of its docstring, or of the
     comment it begins with."""
+    if path.endswith(_JAVA):
+        match = _JAVADOC_RE.search("\n".join(snapshot.lines(path)))
+        text = "\n".join(re.sub(r"^\s*\*?\s?", "", line) for line in match[1].splitlines()) if match else ""
+        return _shortened(re.sub(r"<[^>]+>|\{@\w+ ([^}]*)\}", r"\1", re.split(r"(?m)^\s*@\w", text)[0]).strip(), pattern)
     if path.endswith(_SCRIPTS):
         return _shortened(_heading("\n".join(snapshot.lines(path)[:60])), pattern)
     if not path.endswith(".py"):
@@ -564,11 +594,11 @@ def apply_outline(outline: dict, snapshot: Snapshot, files: dict[str, dict],
             files[path][name] = way
     # All of the package an entry point is in belongs to the program,
     # and so does what it reaches elsewhere and what runs on its own.
-    homes = {(_package(path, files, snapshot), path.endswith(_SCRIPTS)) for path in entries}
+    homes = {(_package(path, files, snapshot), _tongue(path)) for path in entries}
     for path in code:
         files[path]["program"] = bool(files[path]["way"] or files[path]["alone"]) or any(
-            (not home or path.startswith(home + "/")) and path.endswith(_SCRIPTS) == is_script
-            for home, is_script in homes)
+            (not home or path.startswith(home + "/")) and _tongue(path) == tongue
+            for home, tongue in homes)
     return {"capabilities": capabilities, "requirements": requirements, "entries": entries,
             "problems": problems}
 
@@ -587,10 +617,20 @@ def _relation(relation: dict, lines: list[str], known: set[str], pattern: re.Pat
     return {"to": target, "why": relation["why"], "quote": quoted, "line": relation["lines"][0]}
 
 
+def _tongue(path: str) -> str:
+    return "script" if path.endswith(_SCRIPTS) else "java" if path.endswith(_JAVA) else "python"
+
+
 def _package(path: str, files: dict[str, dict], snapshot: Snapshot) -> str:
     """The directory of the outermost package a file is in; for
-    JavaScript and TypeScript that of the nearest package.json."""
+    JavaScript and TypeScript that of the nearest package.json, for Java
+    that of the nearest pom.xml or build.gradle."""
     home = path.rpartition("/")[0]
+    if path.endswith(_JAVA):
+        while home and not any(snapshot.file(f"{home}/{name}") for name in (
+                "pom.xml", "build.gradle", "build.gradle.kts")):
+            home = home.rpartition("/")[0]
+        return home
     if path.endswith(_SCRIPTS):
         while home and not snapshot.file(f"{home}/package.json"):
             home = home.rpartition("/")[0]
@@ -602,6 +642,8 @@ def _package(path: str, files: dict[str, dict], snapshot: Snapshot) -> str:
 
 def _has_main(snapshot: Snapshot, path: str) -> bool:
     """Whether a file is there to be run itself."""
+    if path.endswith(_JAVA):
+        return any("static void main(" in line for line in snapshot.lines(path))
     if path.endswith(_SCRIPTS):
         return path in snapshot.info["run"] or bool(_SETTINGS_RE.search(path)) \
             or "".join(snapshot.lines(path)[:1]).startswith("#!")
@@ -625,6 +667,8 @@ def _reach(files: dict[str, dict], entries: list[str]) -> dict[str, list[str]]:
             if file.get("types") or not (user.get("types") or files.get(
                     user["path"], {}).get("types")):
                 imports[user["path"]].append(path)
+        for user in file.get("led", ()):
+            imports[user].append(path)
     ways = {path: [path] for path in entries}
     waiting = list(entries)
     for path in waiting:

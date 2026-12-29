@@ -91,7 +91,7 @@ def _is_sep(line: str) -> bool:
 def _anchor(text: str) -> str:
     """Slug for a heading id: keep word chars + CJK, collapse the rest."""
     plain = re.sub(r"[`*_]", "", text)
-    slug = re.sub(r"[^\w\u4e00-\u9fff]+", "-", plain).strip("-")
+    slug = re.sub(r"[^\w\u4e00-\u9fff]+", "-", plain).strip("-").lower()
     return slug or "section"
 
 

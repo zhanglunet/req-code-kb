@@ -61,14 +61,15 @@ Python 网站还会接着连到接口和数据表，不用另外写：首页画�
 
 其余的连线从代码里来，不用写：
 
-- **文件做什么**：Python 文件开头说明的第一段，TypeScript 和 JavaScript 文件开头注释的第一段。
+- **文件做什么**：Python 文件开头说明的第一段，TypeScript 和 JavaScript 文件开头注释的第一段，Java 类前面 Javadoc 的第一段。
 - **接进了程序**：从 `entries` 顺着导入能走到这个文件。只说明文件会被加载，不保证每个函数都会执行。
   网站里声明接口的文件也算入口；设置里用名字写出的模块，以及 Django 会自己加载的迁移、管理命令、`models.py` 等也算，
   网页上会写明是哪一种。
 - **只能单独运行**：走不到，但它或者导入它的文件带 `if __name__ == "__main__"`。TypeScript 和 JavaScript 看 `package.json` 的
   `scripts`、`bin` 有没有写到它，或者它是 `vite.config.ts` 这样由工具加载的设置。
+  Java 看它有没有 `main` 方法。
 - **写好了，但程序没用到**：两样都不是。按名字动态加载的会被误算进这一类。
-- **不知道怎么运行**：文件不在 `entries` 所在的包里，也没有自己的入口。TypeScript 和 JavaScript 的包指最近的 `package.json` 所在的目录。
+- **不知道怎么运行**：文件不在 `entries` 所在的包里，也没有自己的入口。TypeScript 和 JavaScript 的包指最近的 `package.json` 所在的目录，Java 指最近的 `pom.xml` 或 `build.gradle` 所在的目录。
 - **代码没有分析**：改的是不支持或没启用的语言，或者解析不了的文件，所以不知道有没有接进程序。
 - **不含程序代码**：只改了文档、网页、样式或配置。
 - **需求之间的代码关系**：一条需求写的函数，用到了另一条需求写的函数。看的是调用那一行是谁写的，所以会偏少。
@@ -98,7 +99,7 @@ Python 网站还会接着连到接口和数据表，不用另外写：首页画�
 
 ## 别的语言
 
-默认只分析 Python。TypeScript 和 JavaScript 要装可选解析器，再启用：
+默认只分析 Python。TypeScript、JavaScript 和 Java 要装可选解析器，再启用：
 
 ```bash
 pipx install "reqkb[languages]"
@@ -112,7 +113,7 @@ reqkb impact src/lib/save.ts --language typescript --language javascript
 ```
 
 `typescript` 包括 `.ts`、`.tsx` 和 `.vue` 里的脚本，`javascript` 包括 `.js`、`.jsx`、`.mjs`、`.cjs`。两种都有的项目要都写上，
-只写一种时，另一种文件里的使用看不到。
+只写一种时，另一种文件里的使用看不到。Java 项目写 `java`，见[下面](#java)。
 
 **怎么找到被导入的文件。** 看相对路径、`tsconfig.json` 的 `paths` 和 `baseUrl`（包括 `extends`）、`package.json` 的 `imports`，
 以及同一个仓库里别的包。包的入口指向构建后的 `dist` 时，改找它的源码。没有设置时，`@/` 当作 `src/`。经过 `index.ts` 转手导出的会连到真正的定义。
@@ -141,3 +142,14 @@ reqkb impact src/lib/save.ts --language typescript --language javascript
 反过来，前三个项目里有约 1000 处编译器没有列出。多数是顺着 `export default { 函数 }` 或返回的对象找到了真正的函数，编译器只算到对象为止。
 用文字搜索筛过一遍，再抽看其余的，没有发现指错的。编译器运行时没有安装第三方包，没有别人复核。
 分析 documenso 约 24 秒，以后只重读改过的文件。
+
+### Java
+
+`java` 包括 `.java` 文件，设置和 MyBatis 的 XML 一起读。除了导入，同一个包里不用导入的类也算。
+
+- **找到被调用的方法**：看字段、参数、变量和返回值的类型，重载按参数个数和类型选。只按接口调用的方法连到接口；从接口往下连到实现类，用在[调用链](chain.md#java)和判断有没有接进程序上。
+- **接进了程序**：Spring 按注解找到的类（例如 `@Service`、`@Component`）没有人写出它的名字，也算接进了程序。`entries` 写带 `main` 方法的启动类。
+- **只存数据的类**：改实体或 DTO 时，列出的接口是用到它的函数会影响的那些。
+- **看不到的**：反射、只写在 XML 里的 Bean、Lombok 等在编译时生成的代码。Lombok 的读写方法按字段认。
+
+Java 的使用关系没有和编译器的结果对照过。
