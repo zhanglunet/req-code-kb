@@ -256,7 +256,7 @@ class _Reader:
         line = rest[2] if kind in ("new", "ref") else rest[3]
         targets = project.targets(path, number, on)
         if kind == "new" or kind == "ref" and rest[1] == "<init>":
-            made = project.eval(path, number, on) if kind == "new" else project.class_named(path, rest[0], on)
+            made = project.eval(path, number, on) if kind == "new" else project.referred(path, rest[0], on)
             if made and made.ours and not made.dims:
                 targets = [*targets, *project.defaults(made.name, made._replace(exact=True, seen=""))]
         for target, how in self._made(targets):
@@ -280,7 +280,7 @@ class _Reader:
         if targets:
             return
         if kind == "ref":
-            inner = project.eval(path, rest[0], on) or project.class_named(path, rest[0], on)
+            inner = project.referred(path, rest[0], on)
             if inner and inner.ours:
                 for table, how in self.tables.ready_made(inner, rest[1]):
                     self._table(step, line, table, how, "orm")

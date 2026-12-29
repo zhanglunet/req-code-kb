@@ -661,6 +661,13 @@ class JavaProject:
             return JType(key) if ":" in key or dotted.rpartition(".")[2][:1].isupper() else None
         return None
 
+    def referred(self, path: str, number: int, on: JType, depth: int = 0) -> JType | None:
+        """What is in front of "::", an object or a class, also Page<User>."""
+        inner = self.eval(path, number, on, depth)
+        if self.node(path, number)[0] == "cls":
+            return inner.args[0] if inner and inner.args else None
+        return inner or self.class_named(path, number, on)
+
     def dotted(self, path: str, number: int) -> str:
         kind, *rest = self.node(path, number)
         if kind == "n":
@@ -739,10 +746,7 @@ class JavaProject:
             return self.runs(made._replace(exact=True), "<init>", self.args(path, rest[1], on, depth)) \
                 if made and made.ours else []
         if kind == "ref":
-            inner = self.eval(path, rest[0], on, depth)
-            if self.node(path, rest[0])[0] == "cls":
-                inner = inner.args[0] if inner and inner.args else None
-            inner = inner or self.class_named(path, rest[0], on)
+            inner = self.referred(path, rest[0], on, depth)
             return self.runs(inner, rest[1], None) if inner and inner.ours and not inner.dims else []
         obj, name, numbers = rest[0], rest[1], rest[2]
         args = self.args(path, numbers, on, depth)
@@ -841,7 +845,7 @@ class JavaProject:
         if kind == "ref":
             for target, _ in self.targets(path, number, on, depth):
                 return self.returned(target) if rest[1] != "<init>" else target.on
-            inner = self.eval(path, rest[0], on, depth) or self.class_named(path, rest[0], on)
+            inner = self.referred(path, rest[0], on, depth)
             if rest[1] == "<init>":
                 return inner
             return self.accessed(inner, rest[1])

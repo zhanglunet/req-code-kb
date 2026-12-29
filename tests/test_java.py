@@ -464,13 +464,16 @@ class Chains(unittest.TestCase):
             "Base": "public class Base { int n = Db.aa(); }\n",
             "Sub": head + "public class Sub extends Base {\n  List<String> all = new ArrayList<>();\n  int m;\n"
                 "  { m = Db.bb(); }\n  static int once = Db.dd();\n}\n",
+            "Box": "public class Box<T> { int k = Db.cc(); }\n",
             "Told": "public class Told extends Sub {\n  int k = Db.cc();\n  Told() { }\n  Told(int n) { this(); }\n}\n",
             "Plain": head + "public class Plain { List<String> all = new ArrayList<>(); Plain again = new Plain(); }\n",
             "AController": WEB + "@RestController class AController {\n"
                 "  @GetMapping(\"/a\") void a() { new Sub(); }\n  @GetMapping(\"/b\") void b() { new Told(1); }\n"
-                "  @GetMapping(\"/c\") void c() { new Plain(); }\n}\n"})
+                "  @GetMapping(\"/c\") void c() { new Plain(); }\n"
+                "  @GetMapping(\"/d\") void d() { Supplier<Sub> s = Sub::new; s.get(); }\n"
+                "  @GetMapping(\"/e\") void e() { Supplier<Box<String>> s = Box<String>::new; s.get(); }\n}\n"})
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
-            "a": {"aa", "bb"}, "b": {"aa", "bb", "cc"}, "c": set()})
+            "a": {"aa", "bb"}, "b": {"aa", "bb", "cc"}, "c": set(), "d": {"aa", "bb"}, "e": {"cc"}})
 
     def test_a_result_map_of_another_file(self):
         head = "import org.apache.ibatis.annotations.Mapper;\n@Mapper public interface "
