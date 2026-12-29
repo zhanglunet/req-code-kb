@@ -173,7 +173,12 @@ const leads = new Set(D.steps.flatMap((s, i) => s.tables.length || s.kind || s.u
   for (const at of waiting) for (const c of callers[at]) if (!leads.has(c)) { leads.add(c); waiting.push(c); }
 }
 const hows = e => ["read", "write", "schema"].filter(h => e.how.has(h)).concat(e.how.size === 1 && e.how.has("mention") ? ["mention"] : []);
-const tableTags = (name, e) => hows(e).map(h => el("span", {class: `tag ${h}${e.sure ? "" : " maybe"}`, title: e.sure ? null : "不一定走到"}, `${HOW[h]} ${name}`));
+// What a table means to the business, where the project says so.
+const OBJECTS = D.ontology?.objects || [], objectsOf = name => OBJECTS.filter(o => o.table === name);
+const meaning = name => objectsOf(name).map(o => o.label || o.name).join("、");
+const tableText = name => meaning(name) ? `${name}「${meaning(name)}」` : name;
+const objectWords = name => objectsOf(name).flatMap(o => [o.label, o.name, ...o.aliases]);
+const tableTags = (name, e) => hows(e).map(h => el("span", {class: `tag ${h}${e.sure ? "" : " maybe"}`, title: e.sure ? null : "不一定走到"}, `${HOW[h]} ${tableText(name)}`));
 
 let tab = "routes", current = null, kind = "";
 function drawList() {
@@ -183,20 +188,20 @@ function drawList() {
   $("kind").hidden = tab !== "routes" || kinds.length < 2;
   let items;
   if (tab === "routes") {
-    items = D.routes.map((r, i) => [r, i]).filter(([r, i]) => (!kind || r.kind === kind) && has([r.method, KINDS[r.kind], r.url, r.trigger, r.path, ...tables[i].keys(), ...reqWords(r.requirements),
+    items = D.routes.map((r, i) => [r, i]).filter(([r, i]) => (!kind || r.kind === kind) && has([r.method, KINDS[r.kind], r.url, r.trigger, r.path, ...tables[i].keys(), ...[...tables[i].keys()].flatMap(objectWords), ...reqWords(r.requirements),
       ...(words.length ? [...reached[i].keys()].map(s => D.steps[s].name) : [])].join(" ")))
       .map(([r, i]) => el("button", {"aria-current": current === "r" + i, click: () => go("r" + i)},
         el("span", {class: "verb"}, r.method), " ", urlText(r.url),
         r.trigger ? el("div", null, el("small", null, r.trigger)) : "",
-        el("div", null, el("small", null, tables[i].size ? "表：" + [...tables[i].keys()].join("、") : "没有查到表"))));
+        el("div", null, el("small", null, tables[i].size ? "表：" + [...tables[i].keys()].map(tableText).join("、") : "没有查到表"))));
   } else if (tab === "sent") {
     items = SENT.map((r, i) => [r, i]).filter(([r]) => has([sentText(r), r.path, r.why].join(" ")))
       .map(([r, i]) => el("button", {"aria-current": current === "s" + i, click: () => go("s" + i)}, sentText(r),
         el("div", null, el("small", null, r.why)), el("div", null, el("small", {class: "mono"}, `${r.path}:${r.line}`))));
   } else {
-    items = Object.entries(D.tables).filter(([name, t]) => has([name, t.model, ...reqWords(t.requirements)].join(" "))).map(([name, t]) => {
+    items = Object.entries(D.tables).filter(([name, t]) => has([name, t.model, ...objectWords(name), ...reqWords(t.requirements)].join(" "))).map(([name, t]) => {
       const n = tables.filter(m => m.has(name)).length;
-      return el("button", {"aria-current": current === "t" + name, click: () => go("t" + name)}, name,
+      return el("button", {"aria-current": current === "t" + name, click: () => go("t" + name)}, tableText(name),
         el("div", null, el("small", null, `${t.model ? "模型 " + t.model + " · " : ""}${n} 个${NOUN}用到`)));
     });
   }
@@ -236,7 +241,7 @@ function treeNode(call, above, depth, seen, from = NONE) {
       const inner = [...above, call.to];
       body.append(
         ...s.sql.map(q => el("li", {class: "leaf"}, "SQL ", at(q.line, q.text), " ", el("code", null, q.text.replace(/\s+/g, " ").slice(0, 110) + (q.text.length > 110 ? "…" : "")))),
-        ...s.tables.map(t => el("li", {class: "leaf"}, el("span", {class: "tag " + t.how}, `${HOW[t.how]}表 ${t.table}`), at(t.line), runs(t, without) ? "" : el("small", null, " " + UNLIKELY))),
+        ...s.tables.map(t => el("li", {class: "leaf"}, el("span", {class: "tag " + t.how}, `${HOW[t.how]}表 ${tableText(t.table)}`), at(t.line), runs(t, without) ? "" : el("small", null, " " + UNLIKELY))),
         ...s.unknown.filter(u => !u.common).map(u => el("li", {class: "leaf"}, el("span", {class: "tag warn"}, "查不到去向"), at(u.line), " ", el("code", null, u.what))),
         ...(s.unmatched || []).map(r => el("li", {class: "leaf"}, el("span", {class: "tag warn"}, "请求没有对上"), at(r.line), " ", el("code", null, sentText(r)), el("small", null, " " + r.why))),
         ...s.calls.filter(c => leads.has(c.to)).map(c => treeNode(c, inner, depth + 1, seen, without)));
@@ -278,6 +283,7 @@ function drawTable(name) {
   $("chain").replaceChildren(el("h2", null, "表 ", name),
     el("small", null, t.model ? `模型 ${t.model}` : "只在 SQL 里出现，没有找到模型", t.path ? ["，定义在 ", place(t.path, t.line)] : "",
       t.derived ? "，表名按框架的规则推出" : ""),
+    ...objectsOf(name).map(o => el("p", null, "业务对象：", el("strong", null, o.label || o.name), o.label ? `（${o.name}）` : "", o.aliases.length ? `，也叫 ${o.aliases.join("、")}` : "")),
     ...reqBlock(t.requirements, "改过读写它的代码，或它的模型", "没改过这些代码，只是改过的函数会走到它"),
     el("h3", null, `用到它的${NOUN}：${rows.length} 个`),
     el("ul", {class: "tree"}, rows.map(([r, i]) => el("li", {class: "step"},
@@ -300,6 +306,7 @@ function drawEmpty() {
   if (unseen.length) notes.push(`另有 ${unseen.length} 处写了接口地址，但没连到页面发出的请求上。可能漏了请求，也可能只是图片地址或说明文字：${unseen.slice(0, 20).map(r => `${r.path}:${r.line}`).join("、")}${unseen.length > 20 ? " 等" : ""}`);
   if (D.unclear.length) notes.push(`有 ${D.unclear.length} 处声明看不懂，没有收录：${D.unclear.map(p => p.join(":")).join("、")}`);
   if (D.unread.length) notes.push(`有 ${D.unread.length} 个文件读不了：${D.unread.join("、")}`);
+  if (D.ontology) notes.push(...D.ontology.problems, ...OBJECTS.filter(o => !o.table).map(o => `业务对象${o.label ? `“${o.label}”（${o.name}）` : ` ${o.name} `}没有对上表：${o.problem}。`));
   $("chain").replaceChildren(el("h2", null, D.routes.length ? `在左边选一个${NOUN}或一张表` : "没有找到页面、接口、任务或命令"),
     el("p", {class: "muted"}, D.routes.length ? `可以从${NOUN}往下看到函数、SQL 和表，也可以从表反查${NOUN}。` : "目前认 Python 和 TypeScript、JavaScript 常见框架的接口，自己判断路径的写法，React、Vue 和 Next.js 的页面，以及常见库的定时任务、后台任务、消息消费和命令。"),
     ...notes.map(text => el("p", {class: "note"}, text)));

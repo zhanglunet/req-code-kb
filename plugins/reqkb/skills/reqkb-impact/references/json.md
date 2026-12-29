@@ -26,6 +26,8 @@ reqkb impact PRD-31 --json                     # 需求
   可以用 `--kind` 只看一类；`way` 为 `async` 表示只是投递到后台。`sure` 为 `false` 表示不一定走到，`unknown` 列出查不到去向的调用，`unmatched` 列出没有对上接口的请求和原因。
   `reqkb impact` 的结果里，`endpoints` 是会受影响的接口，查需求时还有 `tables`；`changed` 为 `true` 是改过它，
   为 `false` 是只经过。`reqkb impact <表名> --json` 列出读写一张表的接口和相关需求。见[调用链](https://github.com/zhanglunet/req-code-kb/blob/main/docs/chain.md)。
+- 项目里有 `ontology/manifest.json` 时，用户说的业务对象可以直接查：`reqkb impact 订单 --json`。`kind` 为 `object`，`table` 是它的表和读写表的接口、需求，
+  `code` 是直接读写它的函数。`table` 为空时看 `problem`，再用文本搜索。见[按业务对象查](https://github.com/zhanglunet/req-code-kb/blob/main/docs/ontology.md)。
 - 查的是最近一次提交，你还没提交的改动不在里面。
 - **没列出来不等于没有，而且漏掉时不一定有提示。** 只能说“reqkb 没有查到”，不能说“没有”“没用到”或“不受影响”：
   - 接口查不到，用文本搜索路由地址，再打开处理它的代码看。

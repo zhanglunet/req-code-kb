@@ -178,7 +178,7 @@ reqkb impact get_post                # 一个函数或文件：改它会影响�
 reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 ```
 
-表和函数重名时写成 `table:post`。两个网页要放在一起，跳转才有效。
+表和函数重名时写成 `table:post`。想用“订单”这样的业务名称查，见[按业务对象查](ontology.md)。两个网页要放在一起，跳转才有效。
 
 ![接口页面列出相关需求，并把编号标在每个函数旁边](images/chain-requirements.png)
 

@@ -136,6 +136,9 @@ reqkb impact PRD-31              # 一条需求涉及的接口和表
 
 用法、判断规则、查不到什么和准确程度，见[调用链](docs/chain.md)。
 
+项目里有 [ontology-core](https://github.com/zhanglunet/ontology-core) 格式的 `ontology/` 目录时，还能直接用业务名称查，例如 `reqkb impact 订单`，
+见[按业务对象查](docs/ontology.md)。
+
 ## 给别的系统用
 
 每次上线后，可以把这个版本的接口、函数、表、需求和它们的关系导出成一个 JSON Lines 文件，每条带编号、出处和可信程度，不含源码：
