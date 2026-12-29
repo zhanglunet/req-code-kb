@@ -142,14 +142,26 @@ class Files(unittest.TestCase):
             CREATE TYPE mood AS ENUM ('sad', 'ok');
             CREATE TABLE users (id INT PRIMARY KEY, may SET('read', 'write') COMMENT 'rights', feels mood,
                 kind TEXT, state TEXT, CHECK (kind = 'guest' OR state IN ('new')),
-                level TEXT CHECK (level IS NULL OR level IN ('a', 'b')));
+                level TEXT CHECK (level IS NULL OR level IN ('a', 'b')),
+                bad TEXT CHECK (NOT (bad IN ('x', 'y'))), worse TEXT CHECK (worse NOT IN ('x')),
+                more TEXT CHECK (more = 'z' OR more IN ('x', 'y')), long TEXT CHECK (long LIKE 'z%' OR long IN ('x')),
+                sure TEXT CHECK (sure IS NOT NULL AND sure IN ('x')));
             ALTER TYPE mood ADD VALUE IF NOT EXISTS 'glad' AFTER 'ok';
             ALTER TYPE mood RENAME VALUE 'sad' TO 'low';
             ALTER TABLE users DROP COLUMN id;"""})
         made = reader.tables["users"]
         self.assertEqual({n: c.enum for n, c in made.columns.items()}, {
-            "may": [], "feels": ["low", "ok", "glad"], "kind": [], "state": [], "level": ["a", "b"]})
+            "may": [], "feels": ["low", "ok", "glad"], "kind": [], "state": [], "level": ["a", "b"],
+            "bad": [], "worse": [], "more": [], "long": [], "sure": ["x"]})
         self.assertEqual((made.key, made.columns["may"].says), ([], "rights\n可以同时取几个：read、write"))
+
+    def test_a_named_key_that_is_dropped(self):
+        for made in ("order_id INT, CONSTRAINT pk_orders PRIMARY KEY (order_id)",
+                     "order_id INT CONSTRAINT pk_orders PRIMARY KEY"):
+            for name, key in (("pk_orders", []), ("other", ["order_id"])):
+                reader, = read_files({"db/1.sql": f"CREATE TABLE orders ({made});"
+                                                  f"ALTER TABLE orders DROP CONSTRAINT {name};"})
+                self.assertEqual(reader.tables["orders"].key, key, (made, name))
 
     def test_two_schemas(self):
         """The schema may be left out, but two that are told are two tables."""

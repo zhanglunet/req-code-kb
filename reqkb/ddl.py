@@ -41,6 +41,7 @@ class Made:
     line: int
     columns: dict[str, Column] = field(default_factory=dict)
     key: list[str] = field(default_factory=list)
+    key_name: str = ""  # of its constraint, where it has one
     label: str = ""  # a short name for people
     says: str = ""
     model: str = ""
@@ -77,7 +78,7 @@ class Made:
         for what, column, _ in gone:
             if (one := self.columns.get(column)) and not any(r[:2] == (what, column) for r in self.rules):
                 setattr(one, what, {"unique": False, "to": None, "enum": []}[what])
-        if name == f"{self.name.rpartition('.')[2]}_pkey".casefold():
+        if name == (self.key_name or f"{self.name.rpartition('.')[2]}_pkey").casefold():
             self.key = []
         return bool(gone)
 
@@ -435,7 +436,8 @@ class Reader:
         made.columns[name] = column
         rest = words[ends:]
         if "primary" in rest:
-            made.key = [name]
+            at = ends + rest.index("primary")
+            made.key, made.key_name = [name], _name(tokens[at - 1]) if words[at - 2] == "constraint" else ""
         column.unique = any(rule[:2] == ("unique", name) for rule in made.rules)
         for i in range(ends, len(tokens)):
             called = _name(tokens[i - 1]) if words[i - 2] == "constraint" else ""
@@ -460,7 +462,7 @@ class Reader:
         opens = words.index("(") if "(" in words else len(words)
         columns = _listed(tokens, opens)
         if words[:1] == ["primary"]:
-            made.key = columns
+            made.key, made.key_name = columns, called
         elif words[:1] == ["unique"] and len(columns) == 1 and columns[0] in made.columns:
             if opens > 1 and words[opens - 1] not in ("key", "index"):  # UNIQUE KEY name (column)
                 called = _name(tokens[opens - 1])
@@ -478,8 +480,14 @@ class Reader:
         """``status IN ('open', 'done')``: all that the column may hold."""
         tokens = tokens[:_closing(tokens, 0) + 1]
         words = [token.word for token in tokens]
-        if "or" in words and len({_name(t) for t in tokens if t.kind == "name"} & made.columns.keys()) > 1:
-            return  # only holds for some rows
+        if any(word in ("case", "xor") or word == "not" and words[i - 1] != "is" for i, word in enumerate(words)):
+            return  # says what it may not hold, or not for all rows
+        if "or" in words and (
+                len({_name(t) for t in tokens if t.kind == "name"} & made.columns.keys()) > 1
+                or sum(word in ("in", "any") for word in words) != 1
+                or {t.text for t in tokens if t.kind != "text"} & {"<", ">", "<>", "!=", "~"} or "like" in words
+                or "any" not in words and any("=" in t.text for t in tokens if t.kind != "text")):
+            return  # only "IS NULL OR ... IN (...)" is sure
         for i, word in enumerate(words):
             if tokens[i].kind != "name" or (column := made.columns.get(_name(tokens[i]))) is None:
                 continue
