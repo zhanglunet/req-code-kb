@@ -170,6 +170,12 @@ class Objects(Case):
                                         page.read_text(encoding="utf-8"), re.S)[1])
             self.assertEqual({o["label"]: o["table"] for o in data["ontology"]["objects"] if o["table"]},
                              {"议程": "agendas", "决定": "decisions", "人员": "people", "任务": "tasks"})
+            related = {o["type"]: o.get("related") for o in data["ontology"]["objects"]}
+            self.assertEqual(related["Agenda"], ["Topic", "core:Meeting"])
+            self.assertEqual(related["core:Decision"], [])
+        page = out.read_text(encoding="utf-8")
+        self.assertIn('[[true, "三维"], [false, "平面"]]', page)
+        self.assertNotRegex(page, r"<script[^>]+src=|<link")  # works offline
 
     def test_edits_count_at_once_and_a_release_leaves_them_out(self):
         self.ask("决定")  # the trace is kept from here on

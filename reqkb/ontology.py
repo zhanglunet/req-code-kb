@@ -81,6 +81,8 @@ def link(ontology: dict, tables: dict[str, dict]) -> dict:
                         "stored": stored, "table": table, "problem": problem})
         if extends := _text(_dict(ontology["entities"].get(type_)).get("extends")):
             objects[-1]["extends"] = extends
+        related = _dict(_dict(ontology["entities"].get(type_)).get("relations")).values()
+        objects[-1]["related"] = sorted({to for to in related if isinstance(to, str)})
     return {"namespace": ontology["namespace"], "objects": objects, "problems": ontology["problems"]}
 
 
