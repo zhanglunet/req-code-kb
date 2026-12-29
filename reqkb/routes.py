@@ -118,12 +118,68 @@ class _Finder:
         return sorted(v.key for v in self.project.eval(node, path) if v.kind == "def")
 
     def dependencies(self, call: ast.Call, path: str) -> list[tuple[Key, int, str]]:
-        listed = self.keyword(call, "dependencies")
+        listed, where = self.keyword(call, "dependencies"), path
+        if isinstance(listed, ast.Name):
+            listed, where = self.project.alias(listed, path)
         if not isinstance(listed, (ast.List, ast.Tuple)):
             return []
-        return [(key, part.lineno, path) for part in listed.elts
-                if isinstance(part, ast.Call) and part.args
-                for key in self.functions(part.args[0], path)]
+        return [(key, part.lineno, where) for part in listed.elts for key in self._depended(part, where)]
+
+    def _depended(self, node: ast.expr, path: str) -> list[Key]:
+        """What ``Depends(x)`` runs, or a function that returns it."""
+        node, path = self.project.alias(node, path)
+        if not isinstance(node, ast.Call):
+            return []
+        project = self.project
+        if tail(node.func) in ("Depends", "Security"):
+            given = self.argument(node, 0, "dependency")
+            return sorted({key for value in (project.eval(given, path) if given is not None else ())
+                           for key in self._called(value)})
+        return sorted({key for value in project.eval(node.func, path) if project.is_function(value)
+                       for part in project.files[value.path].returned[project.node(value.key)]
+                       if isinstance(part, ast.Call) and tail(part.func) in ("Depends", "Security")
+                       for key in self._depended(part, value.path)})
+
+    def _called(self, value: Value) -> list[Key]:
+        project = self.project
+        if project.is_function(value):
+            return [value.key]
+        if value.kind != "instance" and not project.is_class(value) or value.path not in project.files:
+            return []
+        key = project.method(value.key, "__init__" if value.kind == "def" else "__call__")
+        return [key] if key else []
+
+    def _of_class(self, handler: Key | None) -> list[tuple[Key, int, str]]:
+        """What the class of a handler depends on, where one makes a
+        view of it: ``user: User = Depends(get_user)`` in its body."""
+        if handler is None:
+            return []
+        project, file = self.project, self.project.files[handler[0]]
+        qualname, _, in_class = file.definitions[handler[1]]
+        if not in_class:
+            return []
+        found, names = [], set()
+        for owner in project.bases((file.path, file.top[qualname.rpartition(".")[0]]))[0]:
+            for name, pairs in project.class_of(owner).attributes.items():
+                if name not in names:
+                    names.add(name)
+                    found += [(key, given.lineno, owner[0]) for given, _ in pairs if isinstance(given, ast.Call)
+                              and tail(given.func) in ("Depends", "Security")
+                              for key in self._depended(given, owner[0])]
+        return found
+
+    def _of_router(self, call: ast.Call, path: str) -> list[tuple[Key, int, str]]:
+        """What a router of the project's own class always depends on:
+        ``super().__init__(dependencies=[...])``."""
+        project = self.project
+        found = []
+        for value in project.eval(call, path):
+            if value.kind == "instance" and value.path in project.files \
+                    and (init := project.method(value.key, "__init__")):
+                for part in ast.walk(project.node(init)):
+                    if isinstance(part, ast.Call) and tail(part.func) == "__init__":
+                        found += self.dependencies(part, init[0])
+        return found
 
     def methods(self, node: ast.expr | None) -> list[str] | None:
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
@@ -202,8 +258,9 @@ class _Finder:
                  handler: Key | None, path: str, call: ast.Call) -> None:
         own = self.text(where, path) or ""
         for method in dict.fromkeys(methods):
-            route = Route(method, own, "Flask" if kind.startswith("flask") else "FastAPI",
-                          handler, path, call.lineno, self.dependencies(call, path), site=site)
+            flask = kind.startswith("flask")
+            route = Route(method, own, "Flask" if flask else "FastAPI", handler, path, call.lineno,
+                          [*([] if flask else self._of_class(handler)), *self.dependencies(call, path)], site=site)
             self.routes.append(route)
 
     # Flask-RESTX and Flask-RESTful
@@ -275,7 +332,7 @@ class _Finder:
             own = self.text(self.keyword(call, "path"), path)
             if own is None and (called := self.text(self.argument(call, 0, "name"), path)):
                 own = f"/{called}"
-        around = self.dependencies(call, path)
+        around = self._of_router(call, path) + self.dependencies(call, path)
         mounts = self.mounts.get(site, ())
         if f"{name}()" in _APPS and not mounts:
             yield "", around, True

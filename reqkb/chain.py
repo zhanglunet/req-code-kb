@@ -66,7 +66,12 @@ _SIGNALS = {"pre_save", "post_save", "pre_delete", "post_delete"}
 _SAVING = {"save", "asave", "delete", "adelete"}
 # How SQLAlchemy loads the other side of a relation: in the same query, or in
 # one of its own that is only sent when there are rows to load it for.
+_EAGER = {"joined": READ, False: READ, "selectin": MENTION, "subquery": MENTION, "immediate": MENTION}
+# What makes a query give something other than whole rows.
+_NO_ROWS = {"count", "with_entities", "with_only_columns", "exists", "delete", "update", "load_only"}
 _LOADING = {"joinedload": READ, "selectinload": MENTION, "subqueryload": MENTION}
+# Those that a query gives in place of what the model says.
+_OVERRIDING = {"lazyload", "noload", "raiseload", "selectinload", "subqueryload", "immediateload"}
 _SESSION_WRITES = {"add", "add_all", "delete", "merge", "bulk_save_objects",
                    "bulk_insert_mappings", "bulk_update_mappings"}
 _SESSION_READS = {"get", "query", "get_one", "refresh", "get_or_404", "first_or_404"}
@@ -263,6 +268,8 @@ class _Reader:
             for one in start for part in ast.walk(one)) if self.entries.tasks else False
         self.making = getattr(node, "name", "") == "__init__"  # nothing is written yet
         self.written: set[ast.Call] = set()  # queries that are part of a write
+        self.rowless: set[ast.Call] = set()  # those that give no whole rows
+        self.chosen: dict[ast.Call, set[str]] = {}  # by the call that asks for the rows
         while work:
             part = work.popleft()
             if isinstance(part, (*FUNCTIONS, ast.ClassDef)):
@@ -293,8 +300,72 @@ class _Reader:
         if old is None or old[1] not in SURE and way in SURE:
             step.calls[key] = line, way
 
-    def _use(self, step: Step, line: int, how: str, table: str, by: str = "orm") -> None:
+    @cached_property
+    def _parents(self) -> dict[str, list[str]]:
+        """The tables that hold a part of each row of another: those of
+        the models that a model with a table of its own inherits from."""
+        found = defaultdict(set)
+        for key, table in self.models.items():
+            for above in self.project.bases(key)[0] if key[0] in self.project.files else ():
+                if above in self.models:
+                    found[table.name] |= {self.models[above].name} - {table.name, DYNAMIC}
+                if self._is_concrete(above):  # whole rows in its own table
+                    break
+        return {name: sorted(above) for name, above in found.items() if above and name != DYNAMIC}
+
+    def _is_concrete(self, key: Key) -> bool:
+        """``__mapper_args__ = {"concrete": True}``"""
+        return any(isinstance(name, ast.Constant) and name.value == "concrete"
+                   and isinstance(value, ast.Constant) and value.value is True
+                   for given, _ in self.project.class_of(key).attributes.get("__mapper_args__", ())
+                   if isinstance(given, ast.Dict) for name, value in zip(given.keys, given.values))
+
+    def _chosen(self, node: ast.Call) -> set[str]:
+        """The relations a query says itself how to load:
+        ``.options(lazyload(Post.tag))``; "*" for all of them."""
+        found = set(self.chosen.get(node, ()))
+        for call in _chain(node):
+            for part in [*(call.args if tail(call.func) == "options" else ()),
+                         *(k.value for k in call.keywords if k.arg == "options")]:
+                for one in part.elts if isinstance(part, (ast.List, ast.Tuple)) else [part]:
+                    for loader in _chain(one):
+                        # Only the first is about the model that is asked for.
+                        if tail(loader.func) in _OVERRIDING and loader.args and not any(_chain(loader.func)):
+                            what = loader.args[0]
+                            found.add(what.value if isinstance(what, ast.Constant) else tail(what))
+        return found
+
+    def _with_rows(self, step: Step, line: int, how: str, model: Key, seen: tuple = (),
+                   chosen: set[str] = frozenset()) -> None:
+        """What SQLAlchemy loads together with rows of a model:
+        ``relationship(lazy="joined")``."""
+        project = self.project
+        if model[0] not in project.files or self._is_django(model):
+            return
+        for owner in project.bases(model)[0]:
+            for name, pairs in project.class_of(owner).attributes.items():
+                for given, _ in pairs:
+                    if not isinstance(given, ast.Call) or tail(given.func) not in ("relationship", "Relationship"):
+                        continue
+                    lazy = next((k.value.value for k in given.keywords if k.arg == "lazy"
+                                 and isinstance(k.value, ast.Constant)), None)
+                    if chosen & {name, "*"}:
+                        continue
+                    if lazy is None or (now := _EAGER.get(lazy)) is None or (owner, name) in seen:
+                        continue
+                    now = how if now == READ else MENTION
+                    for table in self._secondary(given, owner[0], owner):
+                        self._use(step, line, now, table)
+                    for value in project.attribute(Value("instance", *model), name):
+                        if other := self.model(value):
+                            self._use(step, line, now, self.models[other].name)
+                            self._with_rows(step, line, now, other, (*seen, (owner, name)))
+
+    def _use(self, step: Step, line: int, how: str, table: str, by: str = "orm",
+             alone: bool = False) -> None:
         self.uses += 1
+        for more in self._parents.get(table, ()) if by == "orm" and not alone else ():
+            self._use(step, line, how, more, "")
         if (table, how) not in self.seen:
             self.seen[table, how] = access = Access(line, how, table, by)
             step.accesses.append(access)
@@ -736,6 +807,9 @@ class _Reader:
     def _orm(self, node: ast.Call, name: str, values: frozenset, path: str, step: Step) -> None:
         line = node.func.end_lineno
         given = [*node.args, *(k.value for k in node.keywords)]
+        if name == "options" and (chosen := self._chosen(node)):
+            for part in _chain(node):
+                self.chosen[part] = self.chosen.get(part, set()) | chosen
         outside = [v for v in values if v.kind == "ext"]
         base = node.func.value if isinstance(node.func, ast.Attribute) else None
         # select(...) as imported, or db.select(...) of Flask-SQLAlchemy
@@ -747,7 +821,10 @@ class _Reader:
                 if name == "select" else given[:1]
             for part in parts:
                 for table in self.tables(part, path):
-                    self._use(step, line, _STATEMENTS[name], table)
+                    # update(Child) is about its own table, not that of its parent.
+                    self._use(step, line, _STATEMENTS[name], table, alone=_STATEMENTS[name] == WRITE)
+            if name == "select" and node not in self.rowless:
+                self._whole(node, given, path, line, step)
             return
         if name in _LOADING:
             # selectinload(User.posts).joinedload(Post.tags)
@@ -756,9 +833,12 @@ class _Reader:
             how = MENTION if any(_LOADING[tail(c.func)] == MENTION for c in loaders) else READ
             if any(v.package in _ORM for v in self.project.eval(loaders[-1].func, path) if v.kind == "ext"):
                 for part in node.args[:1]:
+                    for table in self._joining(part, path):
+                        self._use(step, line, how, table)
                     for value in self.project.eval(part, path):
                         if value.kind in ("instance", "rows") and (key := self.model(value)):
                             self._use(step, line, how, self.models[key].name)
+                            self._with_rows(step, line, how, key)
                 return
         if name in ("get_object_or_404", "get_list_or_404", "aget_object_or_404") and node.args:
             for table in self.tables(node.args[0], path):
@@ -785,7 +865,16 @@ class _Reader:
                     self.written.update(chain)
                 elif node in self.written or any(tail(c.func) in _WRITING for c in chain):
                     continue
-                self._use(step, line, WRITE if name in _WRITING else READ, self.models[model].name)
+                self._use(step, line, WRITE if name in _WRITING else READ, self.models[model].name,
+                          alone=name in _WRITING and not self._is_django(model))
+                if name in _NO_ROWS:
+                    self.rowless.update(chain)
+                elif node not in self.rowless and name not in _WRITING \
+                        and not any(tail(c.func) in _NO_ROWS for c in chain) and not (
+                            # query(func.count(Post)).scalar()
+                            name == "scalar" and any(isinstance(part, ast.Call) for c in chain for part in c.args
+                                                     if tail(c.func) in ("query", "select"))):
+                    self._with_rows(step, line, READ, model, chosen=self._chosen(node))
                 if name in _WRITING and self._is_django(model):
                     self._written(step, line, value, model, name)
                 for part in given:  # .join(Other)
@@ -808,6 +897,15 @@ class _Reader:
             for part in given:
                 for table in self.tables(part, path):
                     self._use(step, line, how, table)
+            if how == READ and node not in self.rowless:
+                self._whole(node, given, path, line, step)
+
+    def _whole(self, node: ast.Call, given: list[ast.expr], path: str, line: int, step: Step) -> None:
+        """Models that are asked for as they are, not by a column."""
+        for part in given:
+            for value in self.project.eval(part, path):
+                if value.kind in ("def", "instance") and (model := self.model(value)):
+                    self._with_rows(step, line, READ, model, chosen=self._chosen(node))
 
     def _asked(self, step: Step, line: int, name: str) -> bool:
         """What the backends in the settings run to answer something;
@@ -842,7 +940,8 @@ class _Reader:
         if not isinstance(node, ast.Attribute):
             return found
         for value in self.project.eval(node.value, path):
-            if value.kind != "instance" or not (model := self.model(value)):
+            if not (model := self.model(value)) or value.kind != "instance" and (
+                    not self.project.is_class(value) or self._is_django(model)):
                 continue
             if node.attr in USER_RELATIONS and value.key in self.users:
                 found.add(f"{self.models[model].name}_{node.attr}")
@@ -857,18 +956,28 @@ class _Reader:
                 for given, _ in self.project.class_of(owner).attributes.get(node.attr, ()):
                     if not isinstance(given, ast.Call):
                         continue
-                    kind = tail(given.func)
-                    named = next((k.value for k in given.keywords
-                                  if k.arg in ("secondary", "through", "link_model")), None)
-                    if named is not None:
-                        found |= self.tables(named, owner[0])
-                        # followers = relationship(secondary=followers): the
-                        # name outside the class, not the one just made.
-                        if isinstance(named, ast.Name):
-                            found |= {table for v in self.project.member(owner[0], named.id)
-                                      if (table := self.made_table(v))}
-                    elif kind == "ManyToManyField":
+                    if joining := self._secondary(given, owner[0], owner):
+                        found |= joining
+                    elif tail(given.func) == "ManyToManyField" and not any(k.arg == "through" for k in given.keywords):
                         found.add(self._joined_by(given, owner[0], model, node.attr))
+        return found
+
+    def _secondary(self, relation: ast.Call, path: str, owner: Key) -> set[str]:
+        """The table a ``relationship`` names to join its two ends."""
+        kind, named = next(((k.arg, k.value) for k in relation.keywords
+                            if k.arg in ("secondary", "through", "link_model")), ("", None))
+        if named is None:
+            return set()
+        found = self.tables(named, path)
+        if isinstance(named, ast.Constant) and isinstance(named.value, str) and not found:
+            # Django names a model, SQLAlchemy a table.
+            return {named.value} if kind == "secondary" else {
+                self.models[key].name for key in self.project.model_named(named, path, owner) if key in self.models}
+        # followers = relationship(secondary=followers): the
+        # name outside the class, not the one just made.
+        if isinstance(named, ast.Name):
+            found |= {table for v in self.project.member(path, named.id)
+                      if (table := self.made_table(v))}
         return found
 
     def _joined_from(self, key: Key, name: str) -> set[str]:
@@ -916,7 +1025,8 @@ class _Reader:
             for value in project.eval(node.value, path):
                 if path in project.pages and not called and not node.attr.startswith("block "):
                     for found in project.attribute(value, node.attr):  # called without brackets
-                        if project.is_function(found) and not project.is_property(found.key):
+                        if project.is_function(found) and not project.is_property(found.key) \
+                                and project.pages.calls(found):
                             self._lead(step, found.runs, node.end_lineno, CALL)
                 if node.attr in SENDING | PREPARING and (
                         task := task_of(project, self.entries.tasks, value)):

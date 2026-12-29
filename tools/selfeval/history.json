@@ -62,5 +62,39 @@
    "unleash": {"calls": {"real": 4833, "sure": 4553, "maybe": 0, "missed": 280, "said seen": 2824, "said doubtful": 331}},
    "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2379, "maybe": 730, "missed": 1796, "said seen": 2624, "said doubtful": 114}, "calls": {"real": 5267, "sure": 4846, "maybe": 9, "missed": 412, "said seen": 4446, "said doubtful": 9}},
    "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
+  }},
+ {"name": "第四轮", "date": "2026-12-29", "prs": [89], "note": "读出 Django 模板里用到的表，项目自己的父类排在前面时也能查到权限检查。",
+  "scores": {
+   "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 693, "maybe": 0, "missed": 4, "said seen": 753, "said doubtful": 3}, "calls": {"real": 871, "sure": 798, "maybe": 31, "missed": 42, "said seen": 786, "said doubtful": 5}},
+   "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
+   "mealie": {"routes": {"found": 294, "real": 294, "wrong": 0}, "tables": {"real": 3452, "sure": 1154, "maybe": 1026, "missed": 1272, "said seen": 1301, "said doubtful": 19}, "calls": {"real": 2503, "sure": 2304, "maybe": 8, "missed": 191, "said seen": 2424, "said doubtful": 61}},
+   "linkding": {"routes": {"found": 57, "real": 59, "wrong": 0}, "tables": {"real": 280, "sure": 237, "maybe": 18, "missed": 25, "said seen": 274, "said doubtful": 2}, "calls": {"real": 490, "sure": 469, "maybe": 10, "missed": 11, "said seen": 469, "said doubtful": 8}},
+   "CTFd": {"routes": {"found": 251, "real": 256, "wrong": 0}, "tables": {"real": 980, "sure": 389, "maybe": 245, "missed": 346, "said seen": 443, "said doubtful": 5}, "calls": {"real": 1387, "sure": 1259, "maybe": 3, "missed": 125, "said seen": 794, "said doubtful": 7}},
+   "umami": {"calls": {"real": 5223, "sure": 5218, "maybe": 0, "missed": 5, "said seen": 4454, "said doubtful": 42}},
+   "ghostfolio": {"calls": {"real": 3180, "sure": 3150, "maybe": 0, "missed": 30, "said seen": 1303, "said doubtful": 19}},
+   "babybuddy": {"routes": {"found": 141, "real": 179, "wrong": 2}, "tables": {"real": 1642, "sure": 924, "maybe": 85, "missed": 633, "said seen": 989, "said doubtful": 17}, "calls": {"real": 291, "sure": 281, "maybe": 0, "missed": 10, "said seen": 291, "said doubtful": 1}},
+   "wger": {"routes": {"found": 268, "real": 385, "wrong": 5}, "tables": {"real": 2654, "sure": 1883, "maybe": 313, "missed": 458, "said seen": 1963, "said doubtful": 98}, "calls": {"real": 956, "sure": 816, "maybe": 22, "missed": 118, "said seen": 627, "said doubtful": 17}},
+   "codex-lb": {"routes": {"found": 235, "real": 235, "wrong": 17}, "tables": {"real": 857, "sure": 605, "maybe": 41, "missed": 211, "said seen": 688, "said doubtful": 11}, "calls": {"real": 5945, "sure": 5409, "maybe": 9, "missed": 527, "said seen": 4527, "said doubtful": 147}},
+   "DocsGPT": {"routes": {"found": 328, "real": 368, "wrong": 13}, "tables": {"real": 352, "sure": 289, "maybe": 20, "missed": 43, "said seen": 318, "said doubtful": 17}, "calls": {"real": 10789, "sure": 10086, "maybe": 25, "missed": 678, "said seen": 8801, "said doubtful": 191}},
+   "unleash": {"calls": {"real": 4833, "sure": 4553, "maybe": 0, "missed": 280, "said seen": 2824, "said doubtful": 331}},
+   "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2409, "maybe": 708, "missed": 1788, "said seen": 2656, "said doubtful": 114}, "calls": {"real": 5267, "sure": 4848, "maybe": 9, "missed": 410, "said seen": 4449, "said doubtful": 9}},
+   "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
+  }},
+ {"name": "第五轮", "date": "2026-12-29", "prs": [93], "note": "读出 SQLAlchemy 自动一起加载的关联表和中间表，以及写在控制器类上的登录检查。",
+  "scores": {
+   "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 693, "maybe": 0, "missed": 4, "said seen": 753, "said doubtful": 3}, "calls": {"real": 871, "sure": 798, "maybe": 31, "missed": 42, "said seen": 786, "said doubtful": 5}},
+   "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
+   "mealie": {"routes": {"found": 294, "real": 294, "wrong": 0}, "tables": {"real": 3452, "sure": 1927, "maybe": 1148, "missed": 377, "said seen": 2073, "said doubtful": 19}, "calls": {"real": 2503, "sure": 2307, "maybe": 8, "missed": 188, "said seen": 2432, "said doubtful": 61}},
+   "linkding": {"routes": {"found": 57, "real": 59, "wrong": 0}, "tables": {"real": 280, "sure": 237, "maybe": 18, "missed": 25, "said seen": 274, "said doubtful": 2}, "calls": {"real": 490, "sure": 469, "maybe": 10, "missed": 11, "said seen": 469, "said doubtful": 8}},
+   "CTFd": {"routes": {"found": 251, "real": 256, "wrong": 0}, "tables": {"real": 980, "sure": 645, "maybe": 265, "missed": 70, "said seen": 702, "said doubtful": 5}, "calls": {"real": 1387, "sure": 1259, "maybe": 3, "missed": 125, "said seen": 794, "said doubtful": 7}},
+   "umami": {"calls": {"real": 5223, "sure": 5218, "maybe": 0, "missed": 5, "said seen": 4454, "said doubtful": 42}},
+   "ghostfolio": {"calls": {"real": 3180, "sure": 3150, "maybe": 0, "missed": 30, "said seen": 1303, "said doubtful": 19}},
+   "babybuddy": {"routes": {"found": 141, "real": 179, "wrong": 2}, "tables": {"real": 1642, "sure": 924, "maybe": 85, "missed": 633, "said seen": 989, "said doubtful": 17}, "calls": {"real": 291, "sure": 281, "maybe": 0, "missed": 10, "said seen": 292, "said doubtful": 1}},
+   "wger": {"routes": {"found": 268, "real": 385, "wrong": 5}, "tables": {"real": 2654, "sure": 1883, "maybe": 313, "missed": 458, "said seen": 1963, "said doubtful": 98}, "calls": {"real": 956, "sure": 816, "maybe": 22, "missed": 118, "said seen": 627, "said doubtful": 17}},
+   "codex-lb": {"routes": {"found": 235, "real": 235, "wrong": 17}, "tables": {"real": 857, "sure": 575, "maybe": 83, "missed": 199, "said seen": 657, "said doubtful": 10}, "calls": {"real": 5945, "sure": 5410, "maybe": 9, "missed": 526, "said seen": 4528, "said doubtful": 147}},
+   "DocsGPT": {"routes": {"found": 328, "real": 368, "wrong": 13}, "tables": {"real": 352, "sure": 289, "maybe": 20, "missed": 43, "said seen": 318, "said doubtful": 17}, "calls": {"real": 10789, "sure": 10086, "maybe": 25, "missed": 678, "said seen": 8801, "said doubtful": 191}},
+   "unleash": {"calls": {"real": 4833, "sure": 4553, "maybe": 0, "missed": 280, "said seen": 2824, "said doubtful": 331}},
+   "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2409, "maybe": 708, "missed": 1788, "said seen": 2656, "said doubtful": 114}, "calls": {"real": 5267, "sure": 4848, "maybe": 9, "missed": 410, "said seen": 4449, "said doubtful": 9}},
+   "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
   }}
 ]
