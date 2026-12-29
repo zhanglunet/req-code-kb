@@ -429,6 +429,9 @@ def page_viz_html(md: str) -> str:
 # ------------------------------------------------------------------- build
 def render_template(name: str, **kw: str) -> str:
     tpl = (ROOT / "templates" / name).read_text(encoding="utf-8")
+    if name == "base.html":  # inline, so that its colours follow the theme switch
+        logo = (BRAND_DIR / "logo-small.svg").read_text(encoding="utf-8").strip()
+        tpl = tpl.replace("{{logo}}", logo.replace('role="img" aria-label="码需知"', 'class="brand-mark" width="30" height="30" aria-hidden="true"'))
     for key, val in kw.items():
         tpl = tpl.replace("{{" + key + "}}", val)
     return tpl
@@ -467,6 +470,7 @@ def _render_card(page: dict, href: str, shared_links: list[str], heading_tag: st
 REPO_URL = "https://github.com/zhanglunet/req-code-kb"
 RAW_URL = "https://raw.githubusercontent.com/zhanglunet/req-code-kb/main"
 DOCS_DIR = ROOT.parent / "docs"
+BRAND_DIR = DOCS_DIR / "brand"
 # Pages of docs/ shown on the site, in reading order: file and summary.
 DOCS = (
     ("use-in-your-project", "安装、改代码前先查、写图谱文件、合并后自动更新网页，一共四步。"),
@@ -623,6 +627,8 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     (out_dir / "assets").mkdir(parents=True)
     shutil.copy(ROOT / "assets" / "mermaid.min.js", out_dir / "assets" / "mermaid.min.js")
     shutil.copy(ROOT / "assets" / "map-business.png", out_dir / "assets" / "map-business.png")
+    for name in ("favicon.svg", "icon-180.png", "social.png"):
+        shutil.copy(BRAND_DIR / name, out_dir / "assets" / name)
     shutil.copy(ROOT / "templates" / "style.css", out_dir / "assets" / "style.css")
     shutil.copy(ROOT / "templates" / "app.js", out_dir / "assets" / "app.js")
 

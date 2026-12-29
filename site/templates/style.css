@@ -314,10 +314,11 @@ blockquote p { margin: 0; }
 .brand-name, .site-nav a { white-space: nowrap; }
 @media (max-width: 960px) { .header-inner .brand-tag { display: none; } }
 
-.brand-mark {
-  color: var(--accent);
-  flex-shrink: 0;
-}
+.brand-mark { flex-shrink: 0; }
+.brand-mark .s0 { fill: var(--purple); }
+.brand-mark .s1 { fill: var(--accent); }
+.brand-mark .s2 { fill: var(--green); }
+.brand-mark .s3 { fill: var(--blue); }
 
 .brand-tag {
   font-size: 12px;
@@ -674,7 +675,6 @@ blockquote p { margin: 0; }
 @media (max-width: 620px) { .g2, .g4 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------------------------------------------- Map of business objects */
-.omap { margin-top: 18px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .omap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .omap-modes { display: inline-flex; padding: 3px; background: var(--surface-subtle); border: 1px solid var(--line); border-radius: var(--radius-pill); }
 .omap-modes button { min-height: 34px; padding: 0 16px; font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-pill); cursor: pointer; }
@@ -707,7 +707,6 @@ blockquote p { margin: 0; }
 .omap-about dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .omap-about dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 @media (max-width: 680px) {
-  .omap { padding: 12px 10px; }
   .omap-name { width: auto; white-space: nowrap; }
   .omap-name b { display: inline; margin-right: 6px; }
   .omap-node { padding: 3px 8px; font-size: 12px; }
@@ -717,6 +716,36 @@ blockquote p { margin: 0; }
   .omap[data-view="3d"] .omap-req:not(.on)::after, .omap[data-view="3d"] .omap-page:not(.on)::after { content: ""; position: absolute; inset: -9px; }
   .omap[data-view="3d"] .omap-node.on { font-size: 11px; padding: 2px 6px; }
   .omap[data-view="3d"] .omap-object.on { font-size: 13px; }
+}
+
+/* The map as the opening picture of the homepage: words on the left, the map
+   on the right, and what is chosen in it below. */
+.hero-map {
+  grid-template: "title stage" auto "text stage" 1fr "about about" auto "note note" auto / minmax(0, 350px) minmax(0, 1fr);
+  gap: 0 20px;
+  align-items: start;
+  padding: 0 0 26px;
+}
+.hero-title { grid-area: title; padding-top: 52px; }
+.hero-text { grid-area: text; }
+.hero-map h1 { font-size: clamp(34px, 3.3vw, 42px); }
+.hero-map .omap { display: contents; }
+/* Up to 120px wider than the page, to the right. */
+.hero-map .omap-view { grid-area: stage; margin-right: calc(-1 * clamp(0px, (100vw - var(--max-w)) / 2, 120px)); }
+.hero-map .omap-bar { justify-content: flex-end; }
+.hero-map .omap-about { grid-area: about; min-height: 128px; }
+.hero-map .omap-about dl { grid-template-columns: repeat(2, auto minmax(0, 1fr)); }
+.hero-note { grid-area: note; margin: 12px 0 0; font-size: 13px; }
+@media (max-width: 1080px) {
+  .hero-map { grid-template: "title" auto "stage" auto "about" auto "text" auto "note" auto / minmax(0, 1fr); }
+  .hero-map .omap-view { margin-right: 0; }
+  .hero-title { padding-top: 0; }
+  .hero-map .omap-bar { justify-content: flex-start; }
+  .hero-text { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line); }
+}
+@media (max-width: 680px) {
+  .hero-map .omap-about { min-height: 172px; }
+  .hero-map .omap-about dl { grid-template-columns: auto minmax(0, 1fr); }
 }
 
 /* ---------------------------------------------------------- Evaluation */

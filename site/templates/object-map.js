@@ -233,7 +233,7 @@
     box.dataset.view = mode;
     place();
     flatHeight = flat();
-    H = mode === '3d' ? (W < 640 ? 600 : 690) : flatHeight;
+    H = mode === '3d' ? (W < 640 ? 600 : 640) : flatHeight;
     stage.style.height = H + 'px';
     draw();
   }

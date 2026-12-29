@@ -52,11 +52,11 @@ def object_map_html() -> str:
     data = json.dumps(load(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return (
         '<div class="omap" id="object-map">'
-        '<div class="omap-bar"><div class="omap-modes" role="group" aria-label="怎么看">'
+        '<div class="omap-view"><div class="omap-bar"><div class="omap-modes" role="group" aria-label="怎么看">'
         '<button type="button" data-mode="3d" aria-pressed="true">三维</button>'
         '<button type="button" data-mode="flat" aria-pressed="false">平面</button></div>'
         '<p class="omap-tip"><span>左右拖动可以旋转。</span>点一个名称，只看和它相连的部分；点空白处看全部。</p></div>'
-        '<div class="omap-stage"><svg aria-hidden="true"></svg></div>'
+        '<div class="omap-stage"><svg aria-hidden="true"></svg></div></div>'
         '<div class="omap-about" aria-live="polite"></div>'
         "<noscript><p>这张图要打开浏览器的 JavaScript 才能显示。</p></noscript>"
         f'<script type="application/json" id="object-map-data">{data}</script></div>')

@@ -1,5 +1,14 @@
 # 码需知 · req-code-kb
 
+<a href="https://req-code-kb.pages.dev/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.png">
+    <img src="docs/brand/hero-light.png" alt="码需知：改系统之前，先看清会牵连到谁。三维图从上到下四层：需求、业务对象、数据表、页面和接口，连线表示它们之间的关系">
+  </picture>
+</a>
+
+点图片打开网站，图可以转动，也可以点着看。例子是公开项目 microblog。
+
 **码需知**，全称**需求代码知识库**，英文名 **reqkb**（Requirement Code Knowledge Base），也是命令名。
 
 Requirement-driven code knowledge base: build a **minimal complete
