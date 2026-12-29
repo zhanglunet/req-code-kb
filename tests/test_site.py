@@ -17,6 +17,7 @@ sys.path[:0] = [os.path.join(ROOT, "site"), os.path.join(ROOT, "tools")]
 import evaluation
 import developers
 import home
+import object_map
 import site_graph
 import sitegen
 
@@ -144,6 +145,21 @@ class Site(unittest.TestCase):
         routes = developers.ONTOLOGY_OUTPUT.partition("读写它的接口")[2].splitlines()
         for line in [f"读写它的接口{routes[0]}", routes[1]]:
             self.assertIn(line + "\n", answers["post"])
+
+    def test_the_map_of_objects(self):
+        data = object_map.load()  # fails when a page or requirement has no plain words
+        self.assertCountEqual([one["table"] for one in data["objects"]],
+                              [table for table, _, _, keep in home.OBJECTS if keep == "留下"])
+        labels = {table: label for table, _, label, _ in home.OBJECTS}
+        for one in data["objects"]:
+            with self.subTest(table=one["table"]):
+                self.assertEqual(one["label"], labels[one["table"]])
+        post = [page["label"] for page in data["pages"] if "post" in page["tables"]]
+        self.assertEqual(post, ["首页", "发现", "搜索", "个人主页", "给手机应用的用户资料"])
+        self.assertEqual(sum("post" in one["tables"] for one in data["requirements"]), 6)
+        page = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="object-map"', page)
+        self.assertTrue((self.out / "assets" / "object-map.js").exists())
 
     def test_no_commands_on_the_home_page(self):
         page = (self.out / "index.html").read_text(encoding="utf-8")

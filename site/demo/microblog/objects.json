@@ -1,0 +1,41 @@
+{
+  "objects": [
+    {"table": "user", "label": "用户", "about": "在网站上注册的人", "has": "用户名、邮箱、个人简介", "relations": []},
+    {"table": "post", "label": "动态", "about": "用户发出来的一条内容", "has": "内容、发布时间、语言", "relations": ["谁写的"]},
+    {"table": "message", "label": "私信", "about": "一个用户悄悄发给另一个用户的话", "has": "内容、发送时间", "relations": ["谁发给谁"]},
+    {"table": "followers", "label": "关注关系", "about": "谁在关注谁", "has": "关注的人、被关注的人", "relations": ["谁关注谁"]},
+    {"table": "notification", "label": "消息提醒", "about": "页面上“有几条新消息”的小数字", "has": "提醒的名称、时间和内容", "relations": ["提醒谁"]}
+  ],
+  "left_out": ["task"],
+  "requirements": {
+    "CHAPTER 4": "保存用户和动态",
+    "CHAPTER 5": "注册和登录",
+    "CHAPTER 6": "主页和头像",
+    "CHAPTER 8": "关注别人",
+    "CHAPTER 10": "邮件重设密码",
+    "CHAPTER 14": "翻译动态",
+    "CHAPTER 15": "整理代码结构",
+    "CHAPTER 16": "搜索动态",
+    "CHAPTER 20": "名字旁的小名片",
+    "CHAPTER 21": "私信和提醒",
+    "CHAPTER 22": "导出动态",
+    "CHAPTER 23": "开放给其他程序"
+  },
+  "pages": [
+    {"label": "首页", "entries": ["GET /", "POST /", "GET /index", "POST /index"]},
+    {"label": "发现", "entries": ["GET /explore"]},
+    {"label": "搜索", "entries": ["GET /search"]},
+    {"label": "个人主页", "entries": ["GET /user/<username>"]},
+    {"label": "小名片", "entries": ["GET /user/<username>/popup"]},
+    {"label": "修改资料", "entries": ["GET /edit_profile", "POST /edit_profile"]},
+    {"label": "关注按钮", "entries": ["POST /follow/<username>", "POST /unfollow/<username>"]},
+    {"label": "收私信", "entries": ["GET /messages"]},
+    {"label": "发私信", "entries": ["GET /send_message/<recipient>", "POST /send_message/<recipient>"]},
+    {"label": "新消息数字", "entries": ["GET /notifications"]},
+    {"label": "登录", "entries": ["GET /auth/login", "POST /auth/login"]},
+    {"label": "注册", "entries": ["GET /auth/register", "POST /auth/register"]},
+    {"label": "找回密码", "entries": ["GET /auth/reset_password/<token>", "POST /auth/reset_password/<token>", "GET /auth/reset_password_request", "POST /auth/reset_password_request"]},
+    {"label": "给手机应用的用户资料", "entries": ["GET /api/users", "POST /api/users", "GET /api/users/<int:id>", "PUT /api/users/<int:id>"]},
+    {"label": "给手机应用的粉丝名单", "entries": ["GET /api/users/<int:id>/followers", "GET /api/users/<int:id>/following"]}
+  ]
+}
