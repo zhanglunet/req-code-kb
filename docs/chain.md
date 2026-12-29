@@ -413,7 +413,7 @@ TypeScript 和 JavaScript：
 | [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue) | MyBatis | 147 | 125 | 约 2 秒 |
 | [eladmin](https://github.com/elunez/eladmin) | JPA | 151 | 138 | 约 2 秒 |
 | [mall](https://github.com/macrozheng/mall) | MyBatis | 246 | 229 | 约 3 秒 |
-| [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)，约 1 万个 Java 文件 | MyBatis-Plus | 4,365 | 4,324 | 约 75 秒 |
+| [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)，约 1 万个 Java 文件 | MyBatis-Plus | 4,365 | 4,324 | 约 90 秒 |
 
 由写这个功能的 Claude 读源码核对，没有编译和运行这些项目，也没有别人复核：
 
