@@ -1,306 +1,253 @@
-"""The homepage: what reqkb does, how to install it, what to trust. The
-knowledge pages and the prompt for AI tools are passed in by sitegen.py."""
+"""The homepage, for people who do not write code: what reqkb is for, when to
+use it, what to have ready, and who does which step. No commands here; they
+are on the page for developers (developers.py).
+
+The example is the "follow" feature of the demo project microblog. What
+reqkb lists for it is in EXAMPLE, checked against site/demo/ by the tests;
+the business wording beside it was written by a person.
+"""
 
 import html
-import json
-from pathlib import Path
 
-from figures import figures_html
+from figures import _box, _column, _lines, _steps
 
-ROOT = Path(__file__).resolve().parent.parent
 REPO_URL = "https://github.com/zhanglunet/req-code-kb"
-GIT = "git+" + REPO_URL
-DEMO_ENTRY = "POST /follow/<username>"
+EXAMPLE_PAGE = "demo/map.html#/r/CHAPTER-8"
+
+# What reqkb lists, what that is to a user, what to settle before the change.
+EXAMPLE = (
+    (("POST /follow/<username>", "POST /unfollow/<username>"), "“关注”和“取消关注”两个按钮",
+     "对方还没同意时，按钮上显示什么？"),
+    (("GET /", "GET /index"), "首页的动态列表，显示关注的人发的内容", "没同意之前，能不能看到对方的动态？"),
+    (("GET /api/users/<int:id>", "PUT /api/users/<int:id>"), "提供给手机应用等其他程序的用户资料，里面有粉丝数",
+     "等待同意的人算不算粉丝？要不要通知用这份资料的团队？"),
+    (("followers", "post", "user"), "保存着的三类数据：关注关系、动态、用户", "以前已经关注的，要不要重新征求同意？"),
+)
+
+SECTIONS = (("what", "是做什么的"), ("example", "看一个例子"), ("when", "什么时候用"), ("prepare", "要准备什么"),
+            ("steps", "具体怎么用"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
+            ("faq", "常见问题"))
 
 HERO_FIGURE = (
     '<figure class="hero-fig"><svg viewBox="0 0 420 318" role="img" '
-    'aria-label="从提交里的需求编号找到函数，从函数往上找到接口，往下找到数据表">'
-    '<defs><marker id="tip" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">'
-    '<path d="M0,0L8,4L0,8z" fill="context-stroke"/></marker></defs>'
+    'aria-label="你想改的功能，连着当初的需求、用到它的页面、自动任务和保存的数据">'
     '<g class="hf-req"><rect x="14" y="14" width="176" height="62" rx="12"/>'
-    '<text x="102" y="40" class="hf-h">需求 PRD-31</text>'
-    '<text x="102" y="60" class="hf-s">写在提交标题里的编号</text></g>'
+    '<text x="102" y="40" class="hf-h">当初的需求</text>'
+    '<text x="102" y="60" class="hf-s">为什么要这样做</text></g>'
     '<g class="hf-entry"><rect x="230" y="14" width="176" height="62" rx="12"/>'
-    '<text x="318" y="40" class="hf-h">接口 · 页面 · 任务</text>'
-    '<text x="318" y="60" class="hf-s">POST /reports/export</text></g>'
+    '<text x="318" y="40" class="hf-h">页面和按钮</text>'
+    '<text x="318" y="60" class="hf-s">用户会看到的变化</text></g>'
     '<g class="hf-code"><rect x="105" y="126" width="210" height="66" rx="12"/>'
-    '<text x="210" y="153" class="hf-h">你要改的函数</text>'
-    '<text x="210" y="174" class="hf-s">src/app/export.py:save</text></g>'
+    '<text x="210" y="153" class="hf-h">你想改的功能</text>'
+    '<text x="210" y="174" class="hf-s">例如“关注要对方同意”</text></g>'
     '<g class="hf-table"><rect x="14" y="242" width="176" height="62" rx="12"/>'
-    '<text x="102" y="268" class="hf-h">数据表</text>'
-    '<text x="102" y="288" class="hf-s">哪一行读、哪一行写</text></g>'
+    '<text x="102" y="268" class="hf-h">保存的数据</text>'
+    '<text x="102" y="288" class="hf-s">哪些记录会跟着变</text></g>'
     '<g class="hf-test"><rect x="230" y="242" width="176" height="62" rx="12"/>'
-    '<text x="318" y="268" class="hf-h">用到它的代码和测试</text>'
-    '<text x="318" y="288" class="hf-s">改完至少跑这些</text></g>'
-    '<path d="M102 76L160 122" class="hf-l-req"/><path d="M318 76L260 122" class="hf-l-entry"/>'
-    '<path d="M160 192L102 238" class="hf-l-table"/><path d="M318 242L260 196" class="hf-l-test"/>'
-    '<text x="88" y="106" class="hf-s">改过它</text><text x="334" y="106" class="hf-s">会走到它</text>'
-    '<text x="88" y="222" class="hf-s">读、写</text><text x="334" y="222" class="hf-s">在用它</text>'
-    '</svg></figure>'
-)
-
-SECTIONS = (
-    ("why", "为什么"), ("overview", "三张图"), ("features", "能做什么"), ("demo", "真实输出"),
-    ("scenarios", "场景"), ("languages", "语言和框架"), ("accuracy", "准不准"), ("rules", "使用规则"),
-    ("install", "安装"), ("use", "让 AI 接入"), ("compare", "和搜索对比"), ("faq", "常见问题"),
-    ("catalog", "知识页"), ("feedback", "反馈"),
-)
+    '<text x="318" y="268" class="hf-h">自动任务和其他系统</text>'
+    '<text x="318" y="288" class="hf-s">最容易被忘掉的</text></g>'
+    '<path d="M102 76L160 126M318 76L260 126M160 192L102 242M260 192L318 242" class="hf-l-plain"/>'
+    '</svg></figure>')
 
 
 def _head(id_: str, title: str, lead: str = "") -> str:
     return f'<h2 id="{id_}">{title}</h2>' + (f'<p class="sub">{lead}</p>' if lead else "")
 
 
-def _tile(tag: str, kind: str, title: str, text: str, code: str = "") -> str:
-    return (f'<div class="tile"><span class="tag t-{kind}">{tag}</span><h3>{title}</h3><p>{text}</p>'
-            + (f'<p class="tile-code">{html.escape(code)}</p>' if code else "") + "</div>")
+def _tile(title: str, text: str, get: str = "", tag: str = "", kind: str = "") -> str:
+    return ('<div class="tile">' + (f'<span class="tag t-{kind}">{tag}</span>' if tag else "")
+            + f"<h3>{title}</h3><p>{text}</p>" + (f'<p class="get">{get}</p>' if get else "") + "</div>")
 
 
 def _table(head: tuple, rows: list[tuple]) -> str:
-    return ('<div class="table-wrap"><table><thead><tr>'
-            + "".join(f"<th>{cell}</th>" for cell in head) + "</tr></thead><tbody>"
-            + "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
+    return ('<div class="table-wrap"><table><thead><tr>' + "".join(f"<th>{c}</th>" for c in head)
+            + "</tr></thead><tbody>"
+            + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
             + "</tbody></table></div>")
 
 
 def _hero() -> str:
     nav = "".join(f'<a href="#{id_}">{name}</a>' for id_, name in SECTIONS)
-    badges = ("默认安装零依赖", "不调用大模型", "不上传源码", "不运行你的程序", "每步都有文件和行号",
-              "命令行 · 网页 · AI 技能 · MCP")
     return (
-        '<section class="hero"><div>'
-        '<p class="kicker">Requirement-driven code knowledge · MIT</p>'
-        '<h1>req<span>kb</span><br>需求代码知识库</h1>'
-        '<p class="lead">改一行代码之前，要先知道它为哪些需求写的、现在被谁用到、会动到哪些接口和表。'
-        '这些事通常靠翻提交、全文搜索和问人。reqkb 从 Git 提交和源码里直接算出来，'
-        '<b>一条命令列清楚，每一步都写明文件和行号</b>。</p>'
-        '<p class="formula">需求 → 提交 → 函数 → 接口 → 数据表</p>'
-        f'<pre class="install-line"><code>pipx install {GIT}</code></pre>'
-        '<div class="hero-actions"><a class="btn btn-primary" href="demo/index.html">在线演示</a>'
-        '<a class="btn btn-secondary" href="#install">其他安装方式</a>'
-        '<a class="btn btn-secondary" href="docs/index.html">使用文档</a></div>'
-        '<div class="badges">' + "".join(f'<span class="badge">{b}</span>' for b in badges)
-        + f'</div></div>{HERO_FIGURE}</section><nav class="page-nav" aria-label="本页目录">{nav}</nav>')
+        '<section class="hero"><div><p class="kicker">写给产品、测试、项目经理和业务负责人</p>'
+        "<h1>改系统之前，<br>先看清会<span>牵连到谁</span></h1>"
+        '<p class="lead">软件里的功能是连在一起的。改一个按钮，可能影响一个报表、一条自动通知，或者另一个团队在用的数据。'
+        "reqkb 从系统的代码和修改记录里，<b>列出一个功能当初为什么做、现在连着哪些页面、任务和数据</b>，"
+        "让你在动手之前就能讨论清楚。</p>"
+        '<div class="hero-actions"><a class="btn btn-primary" href="#example">看一个例子</a>'
+        f'<a class="btn btn-secondary" href="{EXAMPLE_PAGE}">打开真实的结果网页</a>'
+        '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div>'
+        f'</div>{HERO_FIGURE}</section><nav class="page-nav" aria-label="本页目录">{nav}</nav>')
 
 
-def _why() -> str:
+def _what() -> str:
     return (
-        '<section>' + _head("why", "为什么需要它：改代码前的两个盲区")
+        "<section>" + _head("what", "它是做什么的",
+                            "像装修前先看水电图：图不会替你决定砸哪面墙，但能告诉你墙里有什么。")
         + '<div class="grid g3">'
-        + _tile("不知道为什么", "stop", "代码在，理由丢了",
-                "一个函数前后为三条需求改过。只看现在的代码，看不出哪一行是为了谁，一改就破坏了以前的目的。")
-        + _tile("不知道波及谁", "stop", "搜到名字，搜不到影响",
-                "全文搜索能找到同名的地方，但看不出哪个接口、哪个定时任务最后会走到这里，又会写哪张表。")
-        + _tile("reqkb", "ok", "从提交和源码里算出关系",
-                "需求来自提交里的编号，调用关系来自源码分析。都有出处，不靠模型猜；看不清的地方会标出来。")
+        + _tile("“只改一个小地方”，结果别处坏了", "功能之间的联系藏在代码里，靠问人和凭经验，总有想不到的。",
+                "它把连着的页面、任务和数据列出来。", "常见的麻烦", "stop")
+        + _tile("没人说得清当初为什么这样做", "做这个功能的人走了，文档也找不到，改的时候怕破坏以前的约定。",
+                "它找出这个功能是为哪几条需求改过的。", "常见的麻烦", "stop")
+        + _tile("不知道该测哪些、通知谁", "上线前才发现漏测了一个角落，或者忘了告诉用这份数据的团队。",
+                "你可以照着清单定测试范围和通知名单。", "常见的麻烦", "stop")
         + "</div></section>")
 
 
-def _features() -> str:
+def _example() -> str:
+    figure = ('<figure class="fig"><div class="fig-row fig-people">'
+              + _column("有人提出", [_box("关注别人，要先经对方同意", "看起来只是改一个按钮")]) + _lines(1, 1)
+              + _column("要改的功能", [_box("关注", "2024 年做的一条需求", kind="is-main")]) + _lines(1, 4)
+              + _column("reqkb 查出它连着", [
+                  _box("关注、取消关注的按钮"), _box("首页的动态列表"),
+                  _box("提供给手机应用的用户资料", "里面有粉丝数", kind="is-test"),
+                  _box("三类数据", "关注关系、动态、用户")])
+              + "</div></figure>")
+    rows = [(means, question, "<br>".join(f"<code>{html.escape(name)}</code>" for name in names))
+            for names, means, question in EXAMPLE]
     return (
-        '<section>' + _head("features", "能做什么", "最常用的是前三项。其余按需要用。")
+        "<section>" + _head("example", "看一个例子：“关注要对方同意”",
+                            "用的是一个公开的微博网站项目。改动是我们设想的，查出来的结果是真实的。")
+        + figure
+        + "<p>以为只改一个按钮，其实至少有四件事要先商量好：</p>"
+        + _table(("它连着什么", "动手前要定下来的", "reqkb 的原话"), rows)
+        + '<p class="sub after">最右边一列是 reqkb 的真实输出，带有技术名称。左边两列是人翻译和整理的，'
+        "可以请开发同事或 AI 助手来做。</p>"
+        '<h3>结果网页长什么样</h3><p class="sub">不用装任何东西，用浏览器打开就能点。每条需求“要解决什么”用大白话写，按业务能力归好类。</p>'
+        '<a class="shot" href="demo/map.html"><img src="assets/map-business.png" width="1200" height="1040" loading="lazy" '
+        'alt="结果网页：左边是账号和登录、动态和关注等业务能力，连线连到它们用到的数据，下面列出每项能力的需求"></a>'
+        '<p class="sub after">点图片打开，先点一项业务能力，再点一条需求，看它连着什么。</p></section>')
+
+
+def _when() -> str:
+    return (
+        "<section>" + _head("when", "什么时候用", "只要是在一个已经有的系统上改东西，动手之前都可以查一下。")
         + '<div class="grid g3">'
-        + _tile("改之前查", "code", "改它会波及哪里",
-                "查文件、函数、需求或数据表：为哪些需求改过，被哪些代码和测试用到，会影响哪些接口。",
-                "reqkb impact src/app/export.py")
-        + _tile("调用链", "entry", "从接口一路查到数据表",
-                "逐层列出经过的函数、SQL 和表。也能反过来，从一张表查到所有读写它的接口和任务。",
-                'reqkb chain "POST /posts"')
-        + _tile("图谱网页", "table", "用一个网页看全局",
-                "按业务能力列出需求，标出代码有没有接进程序。单个 HTML 文件，不联网也能打开。",
-                "reqkb trace --out map.html")
-        + _tile("前端", "entry", "从页面和按钮查起",
-                "从 React、Vue、Next.js 的页面，经过它们发出的请求，一直查到后端的接口和表。",
-                "reqkb chain --kind page")
-        + _tile("自动更新", "table", "合并后网页自己更新",
-                "用现成的 GitHub Action，每次合并后重新生成图谱网页，放在运行记录里。",
-                "uses: zhanglunet/req-code-kb@main")
-        + _tile("给智能体", "req", "让 AI 查已上线的版本",
-                "把一个上线版本导出成一个文件，再用只读的 MCP 服务提供查询。文件里不含源码。",
-                "reqkb export · reqkb mcp")
-        + '</div><p class="sub after">全部命令和判断规则见<a href="docs/index.html">使用文档</a>。</p></section>')
-
-
-def _demo(demo: dict) -> str:
-    answer = next(item for item in demo["items"] if item["name"] == DEMO_ENTRY)["chain"]["text"]
-    return (
-        '<section>' + _head("demo", "真实输出：“关注”功能动了哪些表",
-                            "在公开项目 microblog 上查一个接口，下面是命令的原样输出。"
-                            "在线演示里还可以查 healthchecks 和 linkding。")
-        + f'<pre><code><span class="c">$ reqkb chain "{html.escape(DEMO_ENTRY)}"</span>\n'
-        + html.escape(answer) + '</code></pre>'
-        '<div class="hero-actions after"><a class="btn btn-primary" href="demo/index.html">'
-        "在线演示：自己查</a>"
-        '<a class="btn btn-secondary" href="demo/chain.html">打开它的调用链网页</a>'
-        '<a class="btn btn-secondary" href="demo/map.html">打开它的图谱网页</a></div></section>')
-
-
-def _scenarios() -> str:
-    def scene(title: str, text: str, code: str) -> str:
-        return (f'<div class="tile"><h3>{title}</h3><p>{text}</p>'
-                f'<p class="tile-code">{html.escape(code)}</p></div>')
-    return (
-        '<section>' + _head("scenarios", "什么时候用")
-        + '<div class="grid g3">'
-        + scene("接手一段旧代码", "先看它为哪些需求改过，再决定哪些行为不能动。", "reqkb impact 文件路径")
-        + scene("改一个公用函数", "列出会受影响的接口和任务，改完跑列出的测试。", "reqkb impact 函数名")
-        + scene("改表、删字段", "从表反查所有读写它的起点，再搜索字段名逐个确认。", "reqkb chain 表名")
-        + scene("排查一个接口", "看它经过哪些函数，在哪一行写了哪张表。", 'reqkb chain "方法 路径"')
-        + scene("评审一条需求", "看它改了哪些代码，又和哪些需求共用代码。", "reqkb impact 需求编号")
-        + scene("让 AI 改代码", "在项目说明里写上“改之前先查”，AI 拿到 JSON 后逐个检查。", "reqkb impact … --json")
+        + _tile("评审一条新需求", "想改一个已有的功能，先查它连着什么，再谈范围和排期。",
+                "得到：要一起考虑的页面、任务和数据。", "产品", "req")
+        + _tile("定测试范围", "开发说改好了，先查这次改动会影响到哪里。",
+                "得到：除了改动本身，还要再测哪些功能。", "测试", "ok")
+        + _tile("排期和协调", "几条需求同时在做，看它们会不会动到同一块地方。",
+                "得到：哪些需求碰到了一起，要通知哪些人。", "项目经理", "entry")
+        + _tile("下线一个旧功能", "想关掉一个没什么人用的功能，先看还有谁连着它。",
+                "得到：目前能查到的关联。没查到不等于没有，关掉前还要确认。", "产品和运营", "req")
+        + _tile("数据口径要变", "一个字段的含义要改，先看哪些页面和任务在用这份数据。",
+                "得到：会读它、会写它的功能清单。能查到哪类数据，查不到具体哪个字段。", "业务负责人", "table")
+        + _tile("接手一个老系统", "没有文档，也找不到原来的人，先看它做过哪些需求。",
+                "得到：一张按业务能力整理的地图。", "新同事", "entry")
         + "</div></section>")
 
 
-def _languages() -> str:
+def _prepare() -> str:
     return (
-        '<section>' + _head("languages", "认得哪些语言和框架",
-                            "Python 装好就能用。TypeScript 和 JavaScript 要装带解析器的版本，再在项目里启用。")
-        + _table(("", "Python", "TypeScript 和 JavaScript"), [
-            ("接口", "Flask、FastAPI、Django、Django REST framework 的常见写法",
-             "Hono、Express、Koa、Fastify、itty-router、NestJS、Next.js，以及自己判断路径的写法"),
-            ("数据表", "SQLAlchemy、SQLModel、Django ORM，代码里直接写的 SQL",
-             "Prisma、Drizzle、TypeORM、MikroORM、Mongoose、Knex、Kysely、Supabase，代码里直接写的 SQL"),
-            ("定时和后台任务", "Celery、APScheduler、schedule、RQ、Dramatiq",
-             "Cloudflare Workers、NestJS、node-cron、node-schedule、croner、BullMQ"),
-            ("页面", "没有", "React Router、Vue Router、Next.js、普通 HTML"),
+        "<section>" + _head("prepare", "要准备什么", "业务同事要准备的只有前两样，而且不用学新工具。")
+        + _table(("准备什么", "谁来准备", "为什么需要", "没有会怎样"), [
+            ("每条需求有一个编号", "业务同事", "例如 PRD-31。编号是把需求和代码连起来的线。",
+             "还能查功能之间的联系，但看不出是为哪条需求做的"),
+            ("用一句话写清每条需求要解决什么", "业务同事", "例如“忘记密码时，可以用邮件重设”。结果网页上显示的就是这句话。",
+             "网页上只有开发写的标题，不容易看懂"),
+            ("开发提交代码时写上需求编号", "开发同事", "reqkb 靠它找到每条需求改了哪些代码。只对写了编号的改动有效。",
+             "没写编号的旧改动，对不上需求"),
+            ("系统的代码仓库，带完整的修改记录", "开发同事", "reqkb 读的就是代码和修改记录。", "没法用"),
+            ("确认系统用什么语言写的", "开发同事", "目前支持 Python、TypeScript 和 JavaScript。",
+             "Java、Go 等语言，只能查一个文件为哪些需求改过"),
         ])
-        + '<p class="sub after">Java、Go 等其他语言，只能查一个文件为哪些需求改过。'
-        '完整清单见<a href="docs/chain.html">调用链</a>。</p></section>')
+        + '<p class="sub after"><b>不需要：</b>业务数据、数据库密码、生产环境的权限、大模型账号。'
+        "代码留在你们自己的电脑或服务器上，不会发到别处。</p></section>")
 
 
-def _accuracy() -> str:
-    """The table of tools/selfeval: always the scores of this commit."""
-    folder = ROOT / "tools" / "selfeval"
-    results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
-    projects = json.loads((folder / "repos.json").read_text(encoding="utf-8"))
-
-    def rate(name: str, kind: str, key: str) -> float | None:
-        count = results[name].get(kind) or {}
-        return 100 * count.get(key, 0) / count["real"] if count.get("real") else None
-
-    kinds = (("routes", "found"), ("tables", "sure"), ("calls", "sure"))
-    projects = [project for project in projects if project["name"] in results]
-    spans = []
-    for kind in kinds:
-        values = [v for project in projects if (v := rate(project["name"], *kind)) is not None]
-        spans.append(f"{min(values):.0f}% 到 {max(values):.0f}%")
+def _how() -> str:
+    first = [("说好编号的写法", "需求用什么编号，写在哪里", "业务和开发一起"),
+             ("写清要解决什么", "每条需求一句大白话", "AI 起草，业务核对"),
+             ("装好并接入项目", "照着开发人员页做", "开发或 AI"),
+             ("打开结果网页", "看分类和说明对不对", "业务和开发一起")]
+    always = [("说出想改什么", "给出需求编号或功能名", "业务"),
+              ("查会牵连到哪里", "把结果换成业务的话", "开发或 AI"),
+              ("一起过清单", "定范围、测试和要通知的人", "业务和开发一起"),
+              ("改完上线", "开发写上编号，网页自动更新", "开发")]
     return (
-        '<section>' + _head(
-            "accuracy", "准不准：用开源项目打分",
-            f"{len(projects)} 个开源项目，标准答案来自它们自己的路由表、测试和编译器，不来自 reqkb。")
-        + '<div class="grid g3 spans">'
-        + "".join(f'<div class="tile"><p class="span-n">{span}</p><p>{text}</p></div>'
-                  for span, text in zip(spans, ("的接口能找到", "用到的表能确定地找到", "的函数调用能找到")))
-        + '</div><p class="sub after"><b>各项目差别很大，表漏得最多。</b>'
-        "所以没列出来只能说“没有查到”，不能说“没有”。</p>"
-        '<div class="hero-actions after"><a class="btn btn-secondary" href="evaluation/index.html">'
-        "看每个项目的分数、说错的数量和每轮的变化</a></div></section>")
+        '<section class="figs">' + _head("steps", "具体怎么用", "准备做一次，以后每条需求重复下面四步。每步下面写着由谁来做。")
+        + '<figure class="fig"><p class="fig-head">第一次：和开发同事一起准备</p>' + _steps(first)
+        + '<p class="fig-head">以后：每次有新需求</p>' + _steps(always)
+        + '<p class="fig-note">查询这一步要在开发的电脑上运行命令，或者让接好了的 AI 助手来查。'
+        "看结果网页不需要，用浏览器打开就行。</p></figure>"
+        + '<div class="grid g3">'
+        + _tile("你自己就能做的", "打开结果网页，按业务能力找需求，看它连着哪些页面和数据；写编号和一句话说明；核对分类。",
+                tag="不用帮忙", kind="ok")
+        + _tile("要请开发帮忙的", "第一次安装和接入；把网页发给你；解释清单里的技术名称；确认标着“不一定走到”的地方。",
+                tag="要帮忙", kind="table")
+        + _tile("怎么拿到网页", "它是一个网页文件，可以直接发给你。接好自动更新以后，每次改完系统都会重新生成，开发会给你打开的地方。"
+                "里面有内部信息，不要转发到公司外面。", tag="小提示", kind="entry")
+        + "</div></section>")
 
 
-def _rules() -> str:
-    rules = (
-        ("先查再改。", "改一个文件之前，先运行 <code>reqkb impact</code>。"),
-        ("没查到不等于没有。", "删代码、改表之前，再用文本搜索确认一遍。"),
-        ("看清标记。", "写着“不一定走到”“可能”的，打开那一行看。"),
-        ("提交写上编号。", "标题和分支名里都没有需求编号，就对不上需求。"),
-        ("提交之后才查得到。", "查的是最近一次提交，没提交的改动不算。"),
-        ("网页别公开。", "调用链网页里有源码，私有项目不要放到公开的地方。"),
+def _ask() -> str:
+    asks = (
+        ("评审需求前", "我们想改【功能名或需求编号】，改成【想要的样子】。\n请用 reqkb 查一下：它当初为哪些需求做过，现在连着哪些页面、自动任务和数据。\n"
+                  "用业务的话列成清单，不确定的单独放一组，再列出动手前要我们定下来的问题。"),
+        ("定测试范围前", "【需求编号】已经改完了。\n请用 reqkb 查一下这次改动会影响到哪些功能，按“一定要测”和“最好也测”分成两组，写明理由。"),
     )
-    return ('<section>' + _head("rules", "六条使用规则") + '<div class="grid g3">'
-            + "".join(f'<div class="rule"><span class="n">{i}</span><p><b>{head}</b>{text}</p></div>'
-                      for i, (head, text) in enumerate(rules, 1)) + "</div></section>")
-
-
-def _install() -> str:
-    # One entry for each way to install: id, tab, what it is for, commands.
-    ways = (
-        ("python", "只有 Python", "需要 Python 3.10 以上，没有其他依赖。",
-         f"pipx install {GIT}\n\n# 在项目目录里试一下\nreqkb impact <文件路径>"),
-        ("typescript", "有 TypeScript 或 JavaScript", "连同解析器一起装，再启用要分析的语言。",
-         f'pipx install "reqkb[languages] @ {GIT}"\n\n'
-         "# 每次加参数，或在 reqkb.json 里写 \"languages\"\n"
-         "reqkb chain --language typescript --language javascript"),
-        ("mcp", "MCP", "给智能体查已上线的版本，需要 Python 3.11 以上。",
-         f'pipx install "reqkb[languages,mcp] @ {GIT}"\n\n'
-         "# 导出一个上线版本，再接进 Claude Code\n"
-         "mkdir -p releases\n"
-         "reqkb export --system shop --release 2027.01.1 --commit <上线的提交> \\\n"
-         "  --out releases/shop-2027.01.1.jsonl\n"
-         'claude mcp add reqkb -- reqkb mcp --store "$PWD/releases"'),
-        ("skills", "AI 技能", "教 AI 编程工具什么时候该查、怎么查，也能让它给项目接入图谱。命令还是要先装好。",
-         "# Claude Code、Cursor、Codex 等，需要 Node.js 22.20 以上\n"
-         "npx skills add zhanglunet/req-code-kb\n\n"
-         "# 或者装成 Claude Code 插件，依次输入，两种选一种\n"
-         "/plugin marketplace add zhanglunet/req-code-kb\n"
-         "/plugin install reqkb@req-code-kb\n\n"
-         "# 装好后可以这样问\n"
-         "改 save 这个函数会影响谁？\n哪些接口在用 post 表？\n给这个项目接入 reqkb"),
-        ("action", "GitHub Action", "每次合并后更新图谱网页，放在 .github/workflows/ 里。",
-         "name: 需求和代码图谱\non:\n  push:\n    branches: [main]\npermissions:\n  contents: read\n"
-         "jobs:\n  page:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v7\n"
-         "        with:\n          fetch-depth: 0   # 要有完整历史\n"
-         "      - uses: zhanglunet/req-code-kb@main"),
-        ("update", "更新", "正常升级就能拿到新版，版本号末尾是提交号。",
-         "pipx upgrade reqkb\nreqkb --version"),
-    )
-    tabs = "".join(
-        f'<button type="button" role="tab" id="tab-{id_}" aria-controls="way-{id_}" '
-        f'aria-selected="{str(not i).lower()}">{name}</button>' for i, (id_, name, _, _) in enumerate(ways))
-    panes = "".join(
-        f'<div class="pane" role="tabpanel" id="way-{id_}" aria-labelledby="tab-{id_}">'
-        f"<h3>{name}</h3><p>{about}</p><pre><code>{html.escape(text)}</code></pre></div>"
-        for id_, name, about, text in ways)
-    return ('<section>' + _head("install", "安装", "没有 pipx 时，在虚拟环境里用 <code>pip install</code>，后面的地址一样。")
-            + f'<div class="tabs"><div class="tab-list" role="tablist" aria-label="安装方式" hidden>{tabs}</div>{panes}</div>'
-            '<p class="sub after">从安装到自动更新网页，一共四步：<a href="docs/use-in-your-project.html">在你的项目里用</a>。</p>'
-            "</section>")
-
-
-def _use(prompt: str) -> str:
     return (
-        '<section class="use-panel">'
-        + _head("use", "让 AI 帮你接入",
-                "在你的项目里打开 Claude Code 等 AI 编程工具，把这段话发给它。它会装好命令、起草图谱文件、加工作流，等你过目。")
-        + f'<pre><code>{html.escape(prompt)}</code></pre></section>')
+        '<section class="ask-panel">' + _head("ask", "可以直接问的话",
+                                              "复制后把【】里的换掉，发给开发同事，或者发给已经接好 reqkb 的 AI 助手。")
+        + "".join(f"<h3>{title}</h3><pre><code>{text}</code></pre>" for title, text in asks) + "</section>")
 
 
-def _compare() -> str:
+def _limits() -> str:
+    def items(*lines: str) -> str:
+        return "<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
     return (
-        '<section>' + _head("compare", "和全文搜索对比", "两种都要用：先用 reqkb 看关系，再用搜索补上它看不到的。")
-        + _table(("想知道", "全文搜索", "reqkb"), [
-            ("这段代码为什么这样写", "看不到，要另外翻提交", "列出改过它的需求"),
-            ("谁在用这个函数", "列出所有同名的地方，自己分辨", "列出能确定的，同名但不确定的另外列"),
-            ("哪些接口会受影响", "要一层层往上搜", "直接列出，并写明经过哪个函数"),
-            ("一张表谁在写", "用 ORM 时常常搜不到表名", "认得常见 ORM，标出读和写"),
-            ("按名字动态调用的代码", "搜字符串可能找到", "看不到"),
-            ("配置、模板和文案", "能搜到", "不分析"),
+        "<section>" + _head("limits", "能信到什么程度", "把它当成一份提醒清单，不要当成保证书。")
+        + '<div class="grid g2">'
+        '<div class="tile"><span class="tag t-ok">可以指望它</span>'
+        + items("列出来的每一条都有出处，开发可以照着核对。",
+                "拿不准的地方会标出来，例如“不一定走到”。",
+                "同一份代码，每次查出的内容都一样，不是 AI 猜的。")
+        + '</div><div class="tile"><span class="tag t-stop">不要指望它</span>'
+        + items("<b>不保证列全。</b>尤其是数据，拿开源项目测下来，漏掉的不少。没列出来只能说“没有查到”。",
+                "不会估工期，也不会判断一条需求该不该做。",
+                "还没做的新需求，它不会预测要改哪里，只能查已有功能连着什么。",
+                "不懂业务规则，例如折扣怎么算才对。")
+        + '</div></div><p class="sub after">具体测了哪些项目、找到多少、说错多少，见<a href="evaluation/index.html">评测</a>。</p></section>')
+
+
+def _words() -> str:
+    return (
+        "<section>" + _head("words", "名词解释", "看结果和开会时会碰到的几个词。")
+        + _table(("词", "意思"), [
+            ("提交", "开发每次保存代码改动的记录，写着改了什么、什么时候改的"),
+            ("接口", "系统对外的一个“窗口”。你点一个按钮，页面就去找对应的窗口办事"),
+            ("数据表", "系统里存放一类数据的地方，像一张 Excel 表，例如用户表、订单表"),
+            ("起点", "一件事从哪里开始：有人点了按钮、到了定时的时间，或者别的系统来要数据"),
+            ("图谱", "把需求、功能和数据连起来的一张图，也就是上面说的结果网页"),
         ]) + "</section>")
 
 
 def _faq() -> str:
     items = (
-        ("提交里没有需求编号，还能用吗？",
-         "能。谁在用、调用链和数据表都不受影响，只是看不到需求。每个改动都走 PR 的项目，可以用 <code>--id '#\\d+'</code> 把 PR 号当作需求编号。"),
-        ("它会把代码发到别处吗？", "不会。分析全部在本机或你的流水线上完成，不调用大模型，也不连数据库。"),
-        ("图谱能让 AI 把代码改得更好吗？",
-         f'目前没有证据。两轮对比都分不出差别，见<a href="{REPO_URL}/blob/main/docs/e2e-comparison.md">端到端对比</a>。它能做的是把关系列出来，方便核对。'),
-        ("大项目要跑多久？", "第一次要分析整个仓库，小项目几秒，大的项目要几分钟。之后同一个提交直接用存下来的结果。"),
-        ("能证明一段代码没人用吗？", "不能。按名字动态调用、跨仓库的网络调用和没分析的语言都看不到。"),
-        ("前端和后端不在一个仓库怎么办？", "目前连不起来。页面发出的请求会列出来，并注明没有找到后端接口。"),
+        ("我不懂代码，能用吗？", "看结果网页、提问题、过清单都不用懂代码。查询和安装要开发同事或 AI 助手来做，"
+                         "清单里的技术名称也要他们帮忙解释。"),
+        ("会影响正在用的系统吗？", "不会。它只读代码，不运行你们的系统，也不碰数据库。"),
+        ("会泄露我们的代码或数据吗？", "分析在你们自己的电脑或服务器上完成，不会发到别处，也接触不到业务数据。"
+                            "如果让 AI 助手来查，AI 会看到查询的结果，按你们公司用 AI 的规定来。"),
+        ("要花钱吗？", "reqkb 是开源的，可以免费使用。"),
+        ("以前的需求都没有编号，怎么办？", "可以从现在开始写。旧功能之间的联系照样能查，只是看不出当初是为哪条需求做的。"),
+        ("和直接问 AI 有什么不同？", "AI 可能凭印象回答。reqkb 从代码里算出来，每条都有出处。两个可以一起用：让 AI 去查 reqkb，再用业务的话讲给你听。"),
     )
-    return ('<section>' + _head("faq", "常见问题")
-            + "".join(f'<details class="fold"><summary>{q}</summary><p>{a}</p></details>' for q, a in items)
-            + "</section>")
+    return ("<section>" + _head("faq", "常见问题")
+            + "".join(f'<details class="fold"><summary>{q}</summary><p>{a}</p></details>' for q, a in items) + "</section>")
 
 
-def _feedback() -> str:
+def _next() -> str:
     return (
-        '<section>' + _head("feedback", "反馈", "查漏了、查错了，或者有个框架认不出来，都可以提。附上命令和输出最有用。")
-        + f'<div class="hero-actions"><a class="btn btn-primary" href="{REPO_URL}/issues/new">提一个问题</a>'
-        f'<a class="btn btn-secondary" href="{REPO_URL}">GitHub 仓库</a>'
-        f'<a class="btn btn-secondary" href="{REPO_URL}/commits/main">最近的改动</a></div></section>')
+        "<section>" + _head("next", "接下来")
+        + '<div class="grid g2">'
+        '<div class="tile"><h3>先自己看看</h3><p>打开示例网页点一点，看一条需求连着什么。觉得有用，再和开发同事商量要不要接入。</p>'
+        '<div class="hero-actions after"><a class="btn btn-primary" href="demo/map.html">打开示例网页</a></div></div>'
+        '<div class="tile"><h3>转给开发同事</h3><p>安装方法、支持的框架、全部命令和给 AI 助手的说明，都在开发人员页。</p>'
+        '<div class="hero-actions after"><a class="btn btn-secondary" href="developers/index.html">开发人员页</a>'
+        f'<a class="btn btn-secondary" href="{REPO_URL}/issues/new">提问题或建议</a></div></div></div></section>')
 
 
-def home_html(*, prompt: str, catalog: str, demo: dict) -> str:
-    return "".join((_hero(), _why(), figures_html(), _features(), _demo(demo), _scenarios(), _languages(),
-                    _accuracy(), _rules(), _install(), _use(prompt), _compare(), _faq(), catalog, _feedback()))
+def home_html() -> str:
+    return "".join((_hero(), _what(), _example(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))

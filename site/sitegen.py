@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from developers import developers_html
 from evaluation import evaluation_html
 from home import home_html
 from knowledge import build_graph
@@ -620,6 +621,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         shutil.rmtree(out_dir)
     (out_dir / "assets").mkdir(parents=True)
     shutil.copy(ROOT / "assets" / "mermaid.min.js", out_dir / "assets" / "mermaid.min.js")
+    shutil.copy(ROOT / "assets" / "map-business.png", out_dir / "assets" / "map-business.png")
     shutil.copy(ROOT / "templates" / "style.css", out_dir / "assets" / "style.css")
     shutil.copy(ROOT / "templates" / "app.js", out_dir / "assets" / "app.js")
 
@@ -816,23 +818,24 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '</div></div></section>'
     )
 
-    home = render_template(
-        "base.html",
-        title="首页",
-        description="reqkb 从 Git 提交和源码里算出需求、代码、接口和数据表的关系：改代码之前，先看它为哪些需求改过、会波及哪里。",
-        body_class="page-home",
-        root="",
-        content=home_html(prompt=ai_prompt(), catalog=catalog + methodology, demo=demo),
-        generated=generated,
-        mermaid="",
-    )
-    (out_dir / "index.html").write_text(home, encoding="utf-8")
+    (out_dir / "developers").mkdir()
+    for url, root, title, description, content in (
+        ("index.html", "", "首页",
+         "改系统之前，先看清会牵连到哪些功能和数据。写给产品、测试和项目经理：什么时候用、要准备什么、怎么一步步用。",
+         home_html()),
+        ("developers/index.html", "../", "开发人员",
+         "reqkb 从 Git 提交和源码里算出需求、代码、接口和数据表的关系：改代码之前，先看它为哪些需求改过、会波及哪里。",
+         developers_html(prompt=ai_prompt(), catalog=catalog + methodology, demo=demo)),
+    ):
+        (out_dir / url).write_text(render_template(
+            "base.html", title=title, description=description, body_class="page-home", root=root,
+            content=content, generated=generated, mermaid=""), encoding="utf-8")
     sitemap = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in ["developers/", *doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages

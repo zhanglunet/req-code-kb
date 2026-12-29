@@ -44,7 +44,13 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 要多放一份，在 `sitegen.py` 的 `DOCS` 里加一行。图片放在 `docs/images/`。
 `llms.txt` 也由这份清单生成，给 AI 工具找文档用。
 
-## 首页的三张图
+## 首页和开发人员页
+
+首页（`home.py`）写给不写代码的人，不出现命令。技术内容都在开发人员页（`developers.py`）。
+首页例子里的地址和表名要和 `demo/microblog/` 里的输出一致，测试会核对。
+首页那张网页截图用 `node tools/map_image.js` 重新生成。
+
+## 开发人员页的三张图
 
 图写在 `figures.py` 里。README 和 `docs/` 用的是它们的截图，改了图要按
 `tools/figure_images.js` 开头的说明重新生成。
@@ -90,11 +96,12 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 | 文件 | 作用 |
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
-| `home.py` | 首页内容：功能、场景、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
+| `home.py` | 首页：写给业务人员，场景、例子、要准备什么、怎么用 |
+| `developers.py` | 开发人员页：功能、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
 | `graph/`、`knowledge.py` | 开源代码知识图谱的数据，由 `tools/site_graph.py` 生成；以及生成网页的代码 |
 | `evaluation.py` | 评测页：每个项目的分数、说错的数量、每轮的变化 |
 | `demo/` | 在线演示的项目清单和数据，由 `tools/site_demo.py` 生成 |
-| `figures.py` | 首页的三张图：解决什么问题、怎么用、里面怎么工作 |
+| `figures.py` | 开发人员页的三张图：解决什么问题、怎么用、里面怎么工作 |
 | `sources.json` | 知识库来源清单 |
 | `templates/base.html` | 页面骨架 |
 | `templates/style.css` | 全站样式（浅色/深色主题与响应式排版） |
