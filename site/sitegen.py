@@ -822,7 +822,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     for url, root, title, description, content in (
         ("index.html", "", "首页",
          "改系统之前，先看清会牵连到哪些功能和数据。写给产品、测试和项目经理：什么时候用、要准备什么、怎么一步步用。",
-         home_html()),
+         home_html(ai_prompt())),
         ("developers/index.html", "../", "开发人员",
          "reqkb 从 Git 提交和源码里算出需求、代码、接口和数据表的关系：改代码之前，先看它为哪些需求改过、会波及哪里。",
          developers_html(prompt=ai_prompt(), catalog=catalog + methodology, demo=demo)),

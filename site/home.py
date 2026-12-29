@@ -24,8 +24,8 @@ EXAMPLE = (
     (("followers", "post", "user"), "保存着的三类数据：关注关系、动态、用户", "以前已经关注的，要不要重新征求同意？"),
 )
 
-SECTIONS = (("what", "是做什么的"), ("example", "看一个例子"), ("when", "什么时候用"), ("prepare", "要准备什么"),
-            ("steps", "具体怎么用"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
+SECTIONS = (("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("when", "什么时候用"), ("prepare", "要准备什么"),
+            ("steps", "每一步谁来做"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
             ("faq", "常见问题"))
 
 HERO_FIGURE = (
@@ -75,10 +75,32 @@ def _hero() -> str:
         '<p class="lead">软件里的功能是连在一起的。改一个按钮，可能影响一个报表、一条自动通知，或者另一个团队在用的数据。'
         "码需知从系统的代码和修改记录里，<b>列出一个功能当初为什么做、现在连着哪些页面、任务和数据</b>，"
         "让你在动手之前就能讨论清楚。</p>"
-        '<div class="hero-actions"><a class="btn btn-primary" href="#example">看一个例子</a>'
+        '<div class="hero-actions"><a class="btn btn-primary" href="#use">怎么用</a>'
         f'<a class="btn btn-secondary" href="{EXAMPLE_PAGE}">打开真实的结果网页</a>'
         '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div>'
         f'</div>{HERO_FIGURE}</section><nav class="page-nav" aria-label="本页目录">{nav}</nav>')
+
+
+def _use(prompt: str) -> str:
+    """The shortest answer to "how do I use it", for a person and for an AI agent."""
+    def way(tag: str, kind: str, title: str, steps: tuple, more: str) -> str:
+        return (f'<div class="tile"><span class="tag t-{kind}">{tag}</span><h3>{title}</h3><ol class="use-steps">'
+                + "".join(f"<li><b>{head}</b>{text}</li>" for head, text in steps) + f'</ol><p class="get">{more}</p></div>')
+    return (
+        "<section>" + _head("use", "怎么用", "人看网页，AI 助手查代码。两边的结果都从同一份代码里算出来。")
+        + '<div class="grid g2">'
+        + way("人", "req", "打开网页，点着看", (
+            ("打开结果网页", "用浏览器就行，不用安装。开发同事会给你地址或文件。"),
+            ("点你想改的功能", "先点业务能力，再点一条需求。"),
+            ("照着清单讨论", "看它连着哪些页面、任务和数据，定下范围和要测的地方。"),
+        ), '<a href="demo/map.html">现在就用示例网页试试</a>')
+        + way("AI 助手（Agent）", "entry", "说一句话，让它去查", (
+            ("接入一次", "在项目里打开 Claude Code、Cursor 或 Codex，把下面这段话发给它。"
+             f"<pre><code>{html.escape(prompt)}</code></pre>"),
+            ("直接问", "例如：“改【功能名】会影响谁？”"),
+            ("看它的回答", "它会查完再答，并写明出处。以后它改代码之前，也会照项目说明先查一遍。"),
+        ), f'<a href="{REPO_URL}/blob/main/docs/for-ai.md">写给 AI 助手读的说明</a>')
+        + '</div><p class="sub after">第一次接入要改项目里的文件，请开发同事来做，或者请他们看过再合并。</p></section>')
 
 
 def _what() -> str:
@@ -167,7 +189,7 @@ def _how() -> str:
               ("一起过清单", "定范围、测试和要通知的人", "业务和开发一起"),
               ("改完上线", "开发写上编号，网页自动更新", "开发")]
     return (
-        '<section class="figs">' + _head("steps", "具体怎么用", "准备做一次，以后每条需求重复下面四步。每步下面写着由谁来做。")
+        '<section class="figs">' + _head("steps", "每一步谁来做", "准备做一次，以后每条需求重复下面四步。每步下面写着由谁来做。")
         + '<figure class="fig"><p class="fig-head">第一次：和开发同事一起准备</p>' + _steps(first)
         + '<p class="fig-head">以后：每次有新需求</p>' + _steps(always)
         + '<p class="fig-note">查询这一步要在开发的电脑上运行命令，或者让接好了的 AI 助手来查。'
@@ -252,5 +274,5 @@ def _next() -> str:
         f'<a class="btn btn-secondary" href="{REPO_URL}/issues/new">提问题或建议</a></div></div></div></section>')
 
 
-def home_html() -> str:
-    return "".join((_hero(), _what(), _example(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))
+def home_html(prompt: str) -> str:
+    return "".join((_hero(), _use(prompt), _what(), _example(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))
