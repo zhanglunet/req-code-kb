@@ -439,6 +439,35 @@ class Chains(unittest.TestCase):
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "a": {"wide"}, "b": {"wide"}, "c": {"over"}, "d": {"slim"}})
 
+    def test_the_constructor_above_runs_too(self):
+        head = "import org.springframework.jdbc.core.JdbcTemplate;\n"
+        found = self.chains({
+            "Base": head + "public class Base {\n  JdbcTemplate db;\n  Base() { db.update(\"delete from audit\"); }\n"
+                "  Base(int n) { db.update(\"delete from other\"); }\n}\n",
+            "Empty": "public class Empty extends Base { Empty() { } }\n",
+            "Full": head + "public class Full extends Empty { Full() { db.update(\"delete from own\"); } }\n",
+            "Loop": "public class Loop extends Pool { Loop() { } }\nclass Pool extends Loop { Pool() { } }\n",
+            "Told": head + "public class Told extends Base {\n  Told() { super(1); }\n  Told(int n) { this(); }\n}\n",
+            "AController": WEB + "@RestController class AController {\n"
+                "  @GetMapping(\"/a\") void a() { new Empty(); }\n  @GetMapping(\"/b\") void b() { new Full(); }\n"
+                "  @GetMapping(\"/c\") void c() { new Told(2); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"audit"}, "b": {"audit", "own"}, "c": {"other"}})
+
+    def test_an_array_for_a_list_of_arguments(self):
+        head = "import org.springframework.jdbc.core.JdbcTemplate;\n"
+        found = self.chains({
+            "Store": head + "public class Store {\n  JdbcTemplate db;\n"
+                "  void load(Object o) { db.update(\"delete from one\"); }\n"
+                "  void load(String... s) { db.update(\"delete from many\"); }\n}\n",
+            "AController": WEB + "@RestController class AController {\n  Store store;\n"
+                "  @GetMapping(\"/a\") void a(String[] s) { store.load(s); }\n"
+                "  @GetMapping(\"/b\") void b(String s) { store.load(s); }\n"
+                "  @GetMapping(\"/c\") void c(String s) { store.load(s, s); }\n"
+                "  @GetMapping(\"/d\") void d() { store.load(); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"many"}, "b": {"one"}, "c": {"many"}, "d": {"many"}})
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"

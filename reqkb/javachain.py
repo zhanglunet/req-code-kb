@@ -115,10 +115,23 @@ class _Reader:
             self._without_body(step, place, method)
             return step
         given_to = self._given_to(place.path, method)
+        for target, how in self._made(self.project.implied(
+                Target(place.path, place.method, self.project.home[place.path, place.method], place.on))):
+            self._lead(step, self.place(target), method["at"], CANDIDATES if how == ONE_OF else CALL)
         for number in method["uses"]:
             self._use(step, place, method, number, given_to.get(number))
         step.calls.pop(place, None)
         return step
+
+    def _made(self, targets: list[tuple[Target, str]], depth: int = 0) -> Iterator[tuple[Target, str]]:
+        """Without constructors that do nothing, but with what they imply."""
+        for target, how in targets:
+            made = self.project.of(target)
+            if made["name"] == "<init>" and not made["uses"]:
+                if depth < 20:  # not without end where classes extend each other
+                    yield from self._made(self.project.implied(target), depth + 1)
+            else:
+                yield target, how
 
     def _given_to(self, path: str, method: dict) -> dict[int, int]:
         found = {}
@@ -235,14 +248,12 @@ class _Reader:
         kind, *rest = project.node(path, number)
         line = rest[2] if kind in ("new", "ref") else rest[3]
         targets = project.targets(path, number, on)
-        for target, how in targets:
+        for target, how in self._made(targets):
             if is_test_file(target.path):
                 continue
             made = project.of(target)
             if kind != "new" and self._accessor(target, made):
                 self._related(step, line, target.on, target)
-                continue
-            if made["name"] == "<init>" and not made["uses"]:
                 continue
             way = {ONE_OF: CANDIDATES, BELOW: OVERRIDE}.get(how, CALL)
             marks = project.annotations(made["annotations"]).keys() | project.annotations(

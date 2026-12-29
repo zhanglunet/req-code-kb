@@ -301,9 +301,9 @@ class JavaProject:
                 params = method["params"]
                 many = bool(params) and params[-1][3]
                 if count is None or len(params) == count or many and count >= len(params) - 1:
-                    score = 0 if args is None else self._fits(params, args, path, owner, method)
+                    score = many * 50 if args is None else self._fits(params, args, path, owner, method)
                     if score is not None:
-                        found.append((score + many * 50, Target(path, number, owner.name, on)))
+                        found.append((score, Target(path, number, owner.name, on)))
         best = min((score for score, _ in found), default=0)
         targets = [t for score, t in found if score == best]
         owner = next((t.owner for t in targets if self.of(t)["body"]), targets[0].owner if targets else "")
@@ -312,22 +312,24 @@ class JavaProject:
     def _fits(self, params: list, args: list[JType | None], path: str, owner: JType, method: dict) -> int | None:
         """How far the arguments are from what a method takes; None if it
         cannot take them."""
-        total = 0
+        total, packed = 0, bool(params) and params[-1][3] and len(args) != len(params)
         bound = self.bound(owner) | {name: None for name, _ in method["types"]}
         for at, arg in enumerate(args):
             param = params[min(at, len(params) - 1)]
             wanted = self.type_of(param[0], path, self.types[owner.name]["name"], bound)
             if arg is None or wanted is None:
                 total += 10
+                packed |= param[3]
                 continue
-            distances = [self._distance(arg, wanted)]
-            if param[3] and wanted.dims:
-                distances.append(self._distance(arg, wanted._replace(dims=wanted.dims - 1)))
-            near = [d for d in distances if d is not None]
-            if not near:
+            far = self._distance(arg, wanted)
+            if param[3] and wanted.dims and (far is None or len(args) != len(params)):
+                far = self._distance(arg, wanted._replace(dims=wanted.dims - 1))
+                packed = True
+            if far is None:
                 return None
-            total += min(near)
-        return total
+            total += far
+        # Methods that Java must make an array for come after all others.
+        return total + packed * 50
 
     def _distance(self, given: JType, wanted: JType) -> int | None:
         if given.seen:
@@ -745,9 +747,8 @@ class JavaProject:
         home = self._home(on, path, call)
         if name in ("<this>", "<super>"):
             if name == "<this>":
-                return self.runs(JType(home, exact=True), "<init>", args)
-            above = [p for p in self.parents(home) if p.ours and self.types[p.name]["kind"] == "class"]
-            return self.runs(above[0], "<init>", args) if above else []
+                return [(t._replace(on=on), how) for t, how in self.runs(JType(home, exact=True), "<init>", args)]
+            return self._super(home, on, args)
         if obj is None:
             for owner in self.around(self._from(on, home), path, home):
                 if found := self.runs(owner, name, args):
@@ -766,6 +767,20 @@ class JavaProject:
             found = self.look_up(inner, name, args)
             return [(t._replace(on=on), SURE) for t in found[:1]]
         return self.runs(inner, name, args)
+
+    def _super(self, home: str, on: JType, args: list[JType | None]) -> list[tuple[Target, str]]:
+        """The constructor of the class above."""
+        above = [p for p in self.parents(home) if p.ours and self.types[p.name]["kind"] == "class"]
+        return [(t._replace(on=on), how) for t, how in self.runs(above[0], "<init>", args)] if above else []
+
+    def implied(self, target: Target) -> list[tuple[Target, str]]:
+        """The constructor above that Java calls if one does not say which."""
+        made = self.of(target)
+        if made["name"] != "<init>" or any(
+                node[0] == "c" and node[2] in ("<this>", "<super>") for node in (
+                    self.node(target.path, n) for n in made["uses"])):
+            return []
+        return self._super(target.owner, target.on, [])
 
     def _inferred(self, path: str, number: int, target: Target, on: JType, depth: int) -> dict[str, JType | None]:
         """The type parameters of a method itself, from what it is given."""
