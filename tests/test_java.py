@@ -23,6 +23,7 @@ from reqkb.treesitter import OptionalLanguageError, load_language, parse_code
 
 try:
     load_language("java")
+    load_language("javascript")
     HAS_PARSER = True
 except OptionalLanguageError:
     HAS_PARSER = False
@@ -344,6 +345,32 @@ class Chains(unittest.TestCase):
         self.assertEqual((answer["about"], answer["state"]), ("Keeps orders.", "on"))
         self.assertIn("写表 orders", self.ask("chain", "POST /orders"))
         self.assertIn("POST /orders", self.ask("impact", "PRD-1"))
+
+    def test_a_class_that_only_holds_data(self):
+        self.repo.commit("x", {
+            SRC + "Form.java": "package shop;\npublic class Form {\n  private String name;\n  private int n;\n"
+                "  public String getName() { return name; }\n  public int getN() { return n; }\n}\n",
+            SRC + "AController.java": "package shop;\n" + WEB + "@RestController public class AController {\n"
+                "  @PostMapping(\"/a\") String a(@RequestBody Form form) { return form.getName(); }\n"
+                "  @PostMapping(\"/b\") void b(@RequestBody Form form) {}\n  @GetMapping(\"/c\") void c() {}\n}\n"})
+        for what, expected in ((SRC + "Form.java", ["/a", "/b"]), ("Form.getName", ["/a"]), ("Form.getN", [])):
+            with self.subTest(what):
+                answer = json.loads(self.ask("impact", what, "--json"))
+                self.assertEqual([e["url"] for e in answer["endpoints"]], expected)
+
+    def test_a_front_end_and_java(self):
+        self.repo.commit("x", {
+            "web/index.html": "<script type=\"module\" src=\"./main.js\"></script>\n",
+            "web/main.js": "fetch(`/api/items/${id}`, { method: 'DELETE' });\nfetch('/api/none');\n",
+            SRC + "ItemController.java": "package shop;\n" + WEB + "@RestController @RequestMapping(\"/api/items\")\n"
+                "public class ItemController {\n  JdbcTemplate jdbc;\n  @DeleteMapping(\"/{id}\") void drop(Long id) {\n"
+                "    jdbc.update(\"delete from items where id = ?\", id); }\n}\n"})
+        build_snapshot(str(self.root), self.db, languages=["java", "javascript"])
+        with Snapshot(self.db) as snapshot:
+            data = chain.build_chains(snapshot)
+        page = next(r for r in data["routes"] if r["kind"] == "page")
+        self.assertEqual({n: sorted(t["how"]) for n, t in chain.tables_of(data, page).items()}, {"items": ["write"]})
+        self.assertEqual(len(data["requests"]["unmatched"]), 1)
 
     def test_reusing_what_was_read(self):
         self.chains({"AController": WEB + "@RestController public class AController {\n  Repo repo;\n"

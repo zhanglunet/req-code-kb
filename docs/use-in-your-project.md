@@ -34,7 +34,7 @@
 pipx install reqkb
 ```
 
-项目里有 TypeScript 或 JavaScript 时，连同它们的解析器一起装，再在 `reqkb.json` 里写上 `"languages"`，见下面的字段说明：
+项目里有 Java、TypeScript 或 JavaScript 时，连同它们的解析器一起装，再在 `reqkb.json` 里写上 `"languages"`，见下面的字段说明：
 
 ```bash
 pipx install "reqkb[languages]"
@@ -122,7 +122,7 @@ reqkb impact PRD-31                # 需求：要解决什么，改了哪些代�
 | 字段 | 写什么 |
 | --- | --- |
 | `id` | 需求编号的写法，用正则表达式。编号是 `PRD-12` 或 `REQ-12` 时可以不写 |
-| `languages` | Python 以外要分析的语言，例如 `["typescript", "javascript"]`。只有 Python 时不写 |
+| `languages` | Python 以外要分析的语言，例如 `["typescript", "javascript"]` 或 `["java"]`。只有 Python 时不写 |
 | `entries` | 程序从哪个文件启动，用来判断代码有没有接进程序 |
 | `capabilities` | 几项业务能力，每条需求归到其中一项。三个字段都要写 |
 | `goal` | 这条需求要解决什么，用没参与的人也能懂的一句话 |
@@ -171,7 +171,7 @@ jobs:
 
 ## 目前的限制
 
-- “被谁用到”和“有没有接进程序”支持 Python、TypeScript 和 JavaScript，后两种[要启用](trace.md#别的语言)。
+- “被谁用到”和“有没有接进程序”支持 Python、Java、TypeScript 和 JavaScript，后三种[要启用](trace.md#别的语言)。
   别的语言能查到为哪些需求改过，查不到被谁用到，结果和网页里会写“没有分析”。
 - 只看得出写明的导入、调用、继承和引用。按名字动态加载的、通过命令行或网络调用的都看不到，实际波及面可能更大。
 - 没写编号的提交对不上需求，查文件时会说明有几个。

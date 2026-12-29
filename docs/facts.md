@@ -125,7 +125,7 @@ reqkb evidence --db .reqkb/atoms.sqlite --q "implementation:app/store.py::load" 
 - 不含表的字段和业务规则。[业务对象](ontology.md)只有名称和对应的表，不含属性、取值和对象之间的关系。
 - 测试代码不在里面。
 - 需求和接口、表之间只写直接改过的。只是路过的可以顺着 `calls` 推出来，或用 `reqkb impact` 查。
-- 能分析哪些语言和框架，见[调用链](chain.md)。Java 等不支持的语言，只有文件和需求的关系。
+- 能分析哪些语言和框架，见[调用链](chain.md)。Go 等不支持的语言，只有文件和需求的关系。
 
 ## 实测
 

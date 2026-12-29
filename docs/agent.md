@@ -3,7 +3,7 @@
 你是能运行命令的 AI 编程工具，用户让你用码需知（命令名 `reqkb`）。照下面做，几分钟内就能回答“改这里会影响谁”。
 
 `reqkb` 从 Git 提交和源码里算出一处代码为哪些需求改过、现在被谁用到、会影响哪些接口和数据表。
-它在本地运行，不调用大模型，不上传代码，不运行项目里的程序。支持 Python、TypeScript 和 JavaScript。
+它在本地运行，不调用大模型，不上传代码，不运行项目里的程序。支持 Python、Java、TypeScript 和 JavaScript。
 
 ## 1. 安装
 
@@ -42,7 +42,7 @@ reqkb impact PRD-31                       # 一条需求改了哪些代码
 reqkb chain "POST /orders"                # 一个接口经过哪些函数，读写哪些表
 ```
 
-- 项目里有 TypeScript 或 JavaScript：每条命令都加 `--language typescript --language javascript`。
+- 项目里有 TypeScript 或 JavaScript：每条命令都加 `--language typescript --language javascript`。有 Java：加 `--language java`。
 - 第一次要分析整个仓库，大项目可能要几分钟。同一个提交再查就很快。结果存在仓库的 `.reqkb` 目录，Git 不会把它算作改动。
 - 接口用 `chain` 查，不能用 `impact`。
 - 退出码 2 表示没找到或有重名，按列出的候选换成完整写法再查。

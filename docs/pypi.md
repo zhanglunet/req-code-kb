@@ -13,7 +13,7 @@ Which code each requirement changed, and what a change affects. Runs locally, wi
 pipx install reqkb
 ```
 
-项目里有 TypeScript 或 JavaScript 时，连同解析器一起装：
+项目里有 Java、TypeScript 或 JavaScript 时，连同解析器一起装：
 
 ```bash
 pipx install "reqkb[languages]"

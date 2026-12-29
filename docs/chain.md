@@ -3,9 +3,10 @@
 `chain` 从程序的一个起点往下查：它经过哪些函数，执行哪些 SQL，读写哪些表。每一步都有文件和行号。
 反过来，也能从一张表或一个函数查到会用到它的起点。
 
-起点可以是网站的接口、[前端的页面](#前端)，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。支持 Python、TypeScript 和 JavaScript。
+起点可以是网站的接口、[前端的页面](#前端)，也可以是[定时任务、后台任务、消息消费和命令](#接口以外的起点)。支持 Python、Java、TypeScript 和 JavaScript。
 Python 的接口认 Flask（含 Flask-RESTX、Flask-RESTful 的资源类）、FastAPI 和 Django（含 Django REST framework 的常见写法），默认安装就能用。
 TypeScript 和 JavaScript 认常见框架，也认自己判断路径的写法，要先[启用](#别的语言)。
+Java 认 Spring 的接口，以及 MyBatis、JPA 的表，同样要先启用，见 [Java](#java)。
 只读源码，不运行程序，不连数据库，也不调用大模型。
 
 ```bash
@@ -129,10 +130,48 @@ if (m && request.method === "PUT") return save(m[1]);     // PUT /api/notes/{par
 - `setInterval` 反复执行、又没有别的起点会走到的代码，如果读写了表，就列成定时任务。
 - 有的条件说到了路径，但看不懂。它里面有回应请求的代码时，会列出位置，不猜路径。
 
+## Java
+
+先装带解析器的版本，再启用：
+
+```bash
+pipx install "reqkb[languages]"
+reqkb chain --language java
+```
+
+也可以写进 `reqkb.json`：`{"languages": ["java"]}`。只读源码，不用编译，也不用下载依赖。
+
+| 内容 | 认得的写法 |
+| --- | --- |
+| 接口 | Spring MVC 的 `@RestController`、`@Controller` 和各种 `@…Mapping`，包括写在父类、接口或自定义注解上的；WebFlux 的 `RouterFunction`；`context-path` 和路径里的 `${…}` 从 `application.yml`、`.properties` 读 |
+| 定时任务 | `@Scheduled`，Quartz 的 `Job` |
+| 后台任务 | XXL-JOB 的 `@XxlJob` |
+| 消息消费 | Kafka、RabbitMQ、JMS、SQS、Pulsar、RocketMQ 的监听注解，Spring Cloud Stream，WebSocket 的 `@MessageMapping` |
+| 表 | MyBatis 的 XML 和注解（含 `<include>`、`resultMap` 里的子查询、`SqlProvider`），MyBatis-Plus 的 `BaseMapper` 和 `ServiceImpl`，JPA 的实体、`Repository` 和 `@Query`，`EntityManager`，`JdbcTemplate` 等写明的 SQL，MongoDB 的 `@Document` |
+
+- **接口和实现类**：调用写在接口上时，接着查实现它的类。只有一个就当作确定；有几个时按 `@Qualifier`、`@Primary` 和字段名选，
+  选不出来就全部列出，标“可能是这几个里的一个”。
+- **父类和类型参数**：`BaseController<User, UserMapper>` 这类通用代码，按每个子类自己的类型查表。
+- **不是直接调用的**：`publishEvent` 会连到监听这个事件的方法，`@Async` 标“放到后台异步执行”，
+  Feign 客户端的请求会连到同一个仓库里对应的接口。`@PreAuthorize("@ss.hasPermi(…)")` 里调用的方法、`@ModelAttribute` 的方法标为先执行。
+- **SQL 的位置**：写在 XML 里的语句单独成为一步，标出 XML 文件和行号。`<if>` 里的部分也算，所以列出的是可能用到的表。
+- **读写**：JPA 默认会一起读出的关系算读，`LAZY` 的只在代码取它时算。级联保存或删除的表算“提到”。
+
+**看不到的：**
+
+- 反射、动态代理、字节码生成的代码，以及只按名字取的 Bean。
+- 拦截器、过滤器和切面，例如登录过滤器、写操作日志的 `@Aspect`。它们读写的表不会列在接口下。
+- 运行时才拼出来的 SQL 和表名，写成 `<dynamic>` 或者没有。MyBatis 插件改写的 SQL（例如数据权限、分表）也看不到。
+- 编译时才生成的接口，例如 OpenAPI Generator 写出的控制器接口，仓库里没有它们的地址。会提示这些控制器的位置。
+- 用代码给一批控制器加前缀（`addPathPrefix`），会提示，不拼进地址。
+- `application-dev.yml` 这类按环境区分的设置。
+- JAX-RS、Servlet、Micronaut、GraphQL、gRPC、Vert.x、Javalin、Struts 的接口，用到时会提示不支持。
+- Kotlin、Groovy 和 JSP。jOOQ 等别的数据库库只认写明的 SQL。
+
 ## 前端
 
 前端用 TypeScript 或 JavaScript 写时，页面也是起点：从页面查到按钮和组件，再到它们发出的请求、后端的接口和表。
-后端可以是 TypeScript、JavaScript 或 Python，和前端在同一个仓库里就能对上。启用方法[同上](#别的语言)。
+后端可以是 TypeScript、JavaScript、Python 或 Java，和前端在同一个仓库里就能对上。启用方法[同上](#别的语言)。
 
 ```bash
 reqkb chain --kind page              # 列出页面
@@ -273,7 +312,7 @@ TypeScript 和 JavaScript：
 
 - 命令行的 `chain`、`impact`、`trace`，两个网页的顶部，和 MCP 的回答里都有。
 - `--json` 和 MCP 里是 `incomplete` 字段：`text` 是这句话，`declarations` 是处数和前 5 个位置，`frameworks` 是不支持的框架。没有要提示的，命令行的 JSON 里是空值，MCP 里没有这个字段。`chain --json` 的 `unclear` 有全部位置。
-- 没有提示也不代表一定找全了：完全认不出来的写法，不会有提示。不支持的框架只查 Python。
+- 没有提示也不代表一定找全了：完全认不出来的写法，不会有提示。不支持的框架只查 Python 和 Java。
 
 ## 准确程度
 
@@ -361,6 +400,29 @@ TypeScript 和 JavaScript：
   跳过了登录检查，结果仍列出登录检查要读的表。
 - 这 24 个里没有发现漏掉的表。documenso 的多数功能走 tRPC，所以大部分没有收录。
 - Koa、Fastify、itty-router，以及 Drizzle、Mongoose、Knex 和 Supabase 只用自己写的小例子测过，没有在真实项目上验证。
+
+### Java 的接口
+
+2026-12-29 在这些公开项目上运行。用时含第一次建立索引：
+
+| 项目 | 表的写法 | 接口 | 查到表的 | 用时 |
+| --- | --- | --- | --- | --- |
+| [spring-petclinic](https://github.com/spring-projects/spring-petclinic) | JPA | 17 | 15 | 不到 1 秒 |
+| [spring-boot-realworld-example-app](https://github.com/gothinkster/spring-boot-realworld-example-app) | MyBatis | 19 | 19 | 不到 1 秒 |
+| [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue) | MyBatis | 147 | 125 | 约 2 秒 |
+| [eladmin](https://github.com/elunez/eladmin) | JPA | 144 | 133 | 约 2 秒 |
+| [mall](https://github.com/macrozheng/mall) | MyBatis | 246 | 229 | 约 3 秒 |
+| [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)，约 1 万个 Java 文件 | MyBatis-Plus | 4,365 | 4,291 | 约 75 秒 |
+
+由写这个功能的 Claude 读源码核对，没有编译和运行这些项目，也没有别人复核：
+
+- 用另写的文字搜索数了接口声明，六个项目都没有漏。ruoyi-vue-pro 比文字搜索多 15 处，看了其中 5 处，是地址里的 `/**` 被文字搜索当成了注释。
+- 核对了 36 个接口的表和读写：spring-petclinic 全部 17 个，另外五个项目里 19 个。没有多出来的，也没有漏的。
+  核对时发现的问题已经改了规则，所以这个数字不能当作没见过的项目的准确率。
+- 没查到表的接口，没有逐个核对。看过名字的多是登录信息、文件上传、缓存和验证码。
+- 过滤器和切面不算在内。例如 RuoYi-Vue 用切面写操作日志表，这张表不会列在各个接口下。
+- [spring-petclinic-rest](https://github.com/spring-petclinic/spring-petclinic-rest) 的控制器接口在编译时生成，只收录了 1 个接口，其余位置写在提示里。
+- WebFlux、Feign、Quartz 和多数消息监听只用自己写的小例子测过，或只在 ruoyi-vue-pro 上看过几处。
 
 ### 前端的页面和请求
 

@@ -621,7 +621,7 @@ def cmd_trace(args) -> int:
     for line in ontology.summary(data.get("ontology")):
         print(line)
     if unread := sum(file["unread"] for file in data["files"].values()):
-        print(f"有 {unread} 个代码文件没有分析，不知道被谁用到（只分析能解析的 Python、JavaScript 和 TypeScript 文件）。")
+        print(f"有 {unread} 个代码文件没有分析，不知道被谁用到（只分析能解析的 Python、Java、JavaScript 和 TypeScript 文件）。")
         if names := impact.not_enabled((p for p, f in data["files"].items() if f["unread"]),
                                        data["languages"]):
             print(impact.how_to_enable(names))

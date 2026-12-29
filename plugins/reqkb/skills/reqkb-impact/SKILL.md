@@ -40,7 +40,7 @@ reqkb impact 订单                       # 业务对象，项目里有 ontology
 - 退出码 2 表示没找到，或者有几个同名的。从列出的候选里选完整写法再查。
 - 查的是最近一次提交，没提交的改动不在里面。
 - 说提交没写需求编号时，看 `git log --oneline` 里编号的写法，用 `--id` 指定，例如 `--id 'JOB-\d+'`；只有 PR 号的项目用 `--id '#\d+'`。
-- 说“没有分析”时，它不知道谁在用这段代码，要用文本搜索。TypeScript 和 JavaScript 可以加 `--language typescript --language javascript`，
+- 说“没有分析”时，它不知道谁在用这段代码，要用文本搜索。TypeScript 和 JavaScript 可以加 `--language typescript --language javascript`，Java 加 `--language java`，
   缺解析器时，征得同意后运行 `pipx install --force "reqkb[languages]"`。
 
 ## 3. 用结果

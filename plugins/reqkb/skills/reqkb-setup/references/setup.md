@@ -12,7 +12,7 @@ command -v reqkb || pipx install reqkb
 git rev-parse --is-shallow-repository
 ```
 
-项目里有 `.ts`、`.tsx`、`.vue`、`.js` 或 `.jsx` 时，改用下面这条安装，并在 `reqkb.json` 里写 `"languages": ["typescript", "javascript"]`（只写项目里有的）：
+项目里有 `.java`、`.ts`、`.tsx`、`.vue`、`.js` 或 `.jsx` 时，改用下面这条安装，并在 `reqkb.json` 里写 `"languages": ["java", "typescript", "javascript"]`（只写项目里有的）：
 
 ```bash
 pipx install "reqkb[languages]"
@@ -91,7 +91,7 @@ reqkb trace --id 'JOB-\d+' --out "$(mktemp -d)/map.html"
 ```
 
 - `entries`：程序真正的启动文件，从 `pyproject.toml` 的 `[project.scripts]`、`package.json`、`wrangler.toml`、`Dockerfile`、启动脚本里找，写仓库里的路径。
-  漏写会让用到的代码显示成“程序没用到”。只有 Python、TypeScript 和 JavaScript 的文件能写。
+  漏写会让用到的代码显示成“程序没用到”。只有 Python、Java、TypeScript 和 JavaScript 的文件能写。
 - `capabilities`：从用户的角度归成几项业务能力，一般 3 到 10 项，不要照抄目录名。`id`、`name`、`about` 都要写。
 - `requirements`：只写提交里出现过、又有文档可依据的需求。`capability`、`goal`、`source` 都要写。
 - `goal`：读完 `source` 再写，用没参与的人也能懂的一句话说明要解决什么，不写怎么实现。
@@ -155,7 +155,7 @@ jobs:
 提交标题要写需求编号，例如 `[PRD-31] 导出报表`。
 ```
 
-最后一行的编号换成项目自己的写法。项目里没有 Python、TypeScript 和 JavaScript 代码时，删掉 `analysed` 是 `true` 的那一行。
+最后一行的编号换成项目自己的写法。项目里没有 Python、Java、TypeScript 和 JavaScript 代码时，删掉 `analysed` 是 `true` 的那一行。
 
 ### 第 7 步：告诉用户
 

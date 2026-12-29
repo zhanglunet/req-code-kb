@@ -26,7 +26,7 @@ python -m reqkb results --report junit.xml --commit <提交号> --runtime "Pytho
 
 同一文件里重名的定义都保留，编号依次加 `@2`、`@3`。名称里原有的 `@`、`%` 以及路径里的 `:`、`%` 在编号中写成 `%40` 这类形式，避免撞号。
 
-测试只按名字判断，没有真的运行测试工具，所以可能和实际收集结果不同。JavaScript、TypeScript、Bash 和 SQL 的测试不识别。
+测试只按名字判断，没有真的运行测试工具，所以可能和实际收集结果不同。Java、JavaScript、TypeScript、Bash 和 SQL 的测试不识别。
 
 ## 数据与接口
 

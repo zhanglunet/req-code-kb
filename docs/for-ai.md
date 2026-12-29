@@ -27,7 +27,7 @@ reqkb impact PRD-31 --json                     # 需求
 
 - 退出码 2 就是 `unclear`。
 - `incomplete` 不为空时，接口可能没找全。把 `text` 里的原因告诉用户，并到它列出的位置和源码里搜索，不要说“没有影响”。
-- 网站的后端（Python，以及启用后的 TypeScript 和 JavaScript）还可以用 `reqkb chain "POST /posts" --json` 查一个接口经过的函数、SQL 和表，用 `reqkb chain <表名> --json`
+- 网站的后端（Python，以及启用后的 Java、TypeScript 和 JavaScript）还可以用 `reqkb chain "POST /posts" --json` 查一个接口经过的函数、SQL 和表，用 `reqkb chain <表名> --json`
   反查哪些接口读写一张表。`kind` 说明起点是前端页面（`page`）、接口（`http`）、定时任务（`schedule`）、后台任务（`task`）、消息消费（`message`）还是命令（`command`），
   可以用 `--kind` 只看一类；`way` 为 `async` 表示只是投递到后台。`sure` 为 `false` 表示不一定走到，`unknown` 列出查不到去向的调用，`unmatched` 列出没有对上接口的请求和原因。
   `reqkb impact` 的结果里，`endpoints` 是会受影响的接口，查需求时还有 `tables`；`changed` 为 `true` 是改过它，
@@ -44,7 +44,7 @@ reqkb impact PRD-31 --json                     # 需求
   - 接口下没列出某张表，不说明它不读写这张表。改表、删字段之前，搜索表名、模型名和字段名，逐个打开确认。
   - `unknown` 和 `unmatched` 为空，不代表查全了。
 - `used_by`、`endpoints` 为空不等于没人用。按名字动态加载的、通过命令行或网络调用的都看不到，删代码前要另外用文本搜索确认。
-- 默认只有 Python 有 `used_by` 和 `chain` 的结果。TypeScript 和 JavaScript 要启用（见第 1 步），别的语言只能查到为哪些需求改过，
+- 默认只有 Python 有 `used_by` 和 `chain` 的结果。Java、TypeScript 和 JavaScript 要启用（见第 1 步），别的语言只能查到为哪些需求改过，
   `analysed` 是 `false`。这时用文本搜索文件名和函数名，确认谁在用它。
 
 ## 接入
@@ -59,7 +59,7 @@ command -v reqkb || pipx install reqkb
 git rev-parse --is-shallow-repository
 ```
 
-项目里有 `.ts`、`.tsx`、`.vue`、`.js` 或 `.jsx` 时，改用下面这条安装，并在 `reqkb.json` 里写 `"languages": ["typescript", "javascript"]`（只写项目里有的）：
+项目里有 `.java`、`.ts`、`.tsx`、`.vue`、`.js` 或 `.jsx` 时，改用下面这条安装，并在 `reqkb.json` 里写 `"languages": ["java", "typescript", "javascript"]`（只写项目里有的）：
 
 ```bash
 pipx install "reqkb[languages]"
@@ -138,7 +138,7 @@ reqkb trace --id 'JOB-\d+' --out "$(mktemp -d)/map.html"
 ```
 
 - `entries`：程序真正的启动文件，从 `pyproject.toml` 的 `[project.scripts]`、`package.json`、`wrangler.toml`、`Dockerfile`、启动脚本里找，写仓库里的路径。
-  漏写会让用到的代码显示成“程序没用到”。只有 Python、TypeScript 和 JavaScript 的文件能写。
+  漏写会让用到的代码显示成“程序没用到”。只有 Python、Java、TypeScript 和 JavaScript 的文件能写。
 - `capabilities`：从用户的角度归成几项业务能力，一般 3 到 10 项，不要照抄目录名。`id`、`name`、`about` 都要写。
 - `requirements`：只写提交里出现过、又有文档可依据的需求。`capability`、`goal`、`source` 都要写。
 - `goal`：读完 `source` 再写，用没参与的人也能懂的一句话说明要解决什么，不写怎么实现。
@@ -202,7 +202,7 @@ jobs:
 提交标题要写需求编号，例如 `[PRD-31] 导出报表`。
 ```
 
-最后一行的编号换成项目自己的写法。项目里没有 Python、TypeScript 和 JavaScript 代码时，删掉 `analysed` 是 `true` 的那一行。
+最后一行的编号换成项目自己的写法。项目里没有 Python、Java、TypeScript 和 JavaScript 代码时，删掉 `analysed` 是 `true` 的那一行。
 
 ### 第 7 步：告诉用户
 
