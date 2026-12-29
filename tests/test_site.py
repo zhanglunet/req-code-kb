@@ -11,8 +11,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, os.path.join(ROOT, "site"))
+sys.path[:0] = [os.path.join(ROOT, "site"), os.path.join(ROOT, "tools")]
 
+import site_graph
 import sitegen
 
 
@@ -26,13 +27,14 @@ class Site(unittest.TestCase):
 
     def test_links_and_images_of_the_docs(self):
         pages = [self.out / "index.html", self.out / "demo" / "index.html",
+                 self.out / "graph" / "index.html",
                  *sorted((self.out / "docs").glob("*.html"))]
-        self.assertEqual(len(pages), len(sitegen.DOCS) + 3)
+        self.assertEqual(len(pages), len(sitegen.DOCS) + 4)
         for page in pages:
             text = page.read_text(encoding="utf-8")
             for link in re.findall(r'(?:href|src)="([^"]+)"', text):
                 path, _, anchor = unquote(html.unescape(link)).partition("#")
-                if "://" in path:
+                if "://" in path or anchor.startswith("/"):  # a place in the graph
                     continue
                 target = (page.parent / path).resolve() if path else page
                 with self.subTest(page=page.name, link=link):
@@ -54,6 +56,53 @@ class Site(unittest.TestCase):
         self.assertIn(html.escape(sitegen.ai_prompt()),
                       (self.out / "index.html").read_text(encoding="utf-8"))
         self.assertIn("docs/for-ai.md", (self.out / "llms.txt").read_text(encoding="utf-8"))
+
+    def test_the_graph(self):
+        """Relations lead to things that are there, and there is no source."""
+        index = json.loads((self.out / "graph" / "index.json").read_text(encoding="utf-8"))
+        wanted = [p["name"] for p in site_graph.projects()]
+        self.assertEqual([p["name"] for p in index["projects"]], wanted)
+        page = (self.out / "graph" / "index.html").read_text(encoding="utf-8")
+        for name in wanted:
+            with self.subTest(project=name):
+                self.assertIn(f'href="#/{name}"', page)
+                data = json.loads((self.out / "graph" / f"{name}.json").read_text(encoding="utf-8"))
+                things = sum(len(data[kind]) for kind in site_graph.KINDS)
+                files = len(data["file"])
+                for edges in data["edges"].values():
+                    for start, end, _, way, *places in edges:
+                        self.assertTrue(start < things and end < things and way < len(data["ways"]))
+                        for place in places[0] if places else ():
+                            self.assertLess(place[0] if isinstance(place, list) else 0, files)
+                self.assertTrue(data["entry"] and data["license"][0])
+
+    def test_facts_in_the_smaller_form(self):
+        at = {"at": ["app.py:3"], "basis": "certain"}
+        rows = [
+            {"type": "header", "commit": "c", "commit_date": "2027-01-01", "languages": ["python"], "counts": {}},
+            {"type": "file", "id": "file:app.py", "kind": "code", "analysed": True, "about": "secret", **at},
+            {"type": "entry", "id": "endpoint:GET /", "kind": "http", "name": "/", "framework": "Flask", "method": "GET", **at},
+            {"type": "code", "id": "implementation:app.py::f@2", "name": "f", "path": "app.py", "end": 9, **at},
+            {"type": "table", "id": "table:post", "name": "post", "model": None, "named_by_rule": False, **at},
+            {"type": "runs", "from": "endpoint:GET /", "to": "implementation:app.py::f@2", "way": "handler", **at},
+            {"type": "reads", "from": "endpoint:GET /", "to": "table:post", **at},
+            {"type": "reads", "from": "implementation:app.py::f@2", "to": "table:post",
+             "at": ["app.py:5", "gone.py:1"], "basis": "possible"},
+            {"type": "unknown", "reason": "call", "from": "implementation:app.py::f@2", "detail": "secret()", **at}]
+        data = site_graph.pack({"name": "x", "url": "https://example.com/x.git"}, rows)
+        self.assertEqual(data["code"], [["f", 0, 3, 9, 2]])
+        self.assertEqual(data["edges"]["runs"], [[1, 2, 1, 1, [3]]])
+        self.assertEqual(data["ways"], ["", "handler"])
+        # The functions on the way tell the lines, not the entry.
+        self.assertEqual(data["edges"]["reads"], [[1, 3, 1, 0], [2, 3, 0, 0, [5, [-1, 1]]]])
+        self.assertEqual(data["unknown"], [["call", 2, 0, 3]])
+        self.assertNotIn("secret", json.dumps(data))
+
+    def test_what_a_project_is_built_with(self):
+        self.assertEqual(site_graph.declared("requirements.txt", "# x\n-r y.txt\nDjango_Foo[a]>=2 ; python_version>'3'\n"),
+                         [("PyPI", "django-foo", ">=2")])
+        self.assertEqual(site_graph.declared("package.json", '{"dependencies": {"a": "^1", "own": "workspace:*"},'
+                                             ' "devDependencies": {"b": "1"}}'), [("npm", "a", "^1")])
 
     def test_the_demo(self):
         page = (self.out / "demo" / "index.html").read_text(encoding="utf-8")

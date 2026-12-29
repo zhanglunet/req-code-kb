@@ -29,6 +29,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from home import home_html
+from knowledge import build_graph
 
 ROOT = Path(__file__).resolve().parent
 CJK = r"\u4e00-\u9fff"
@@ -584,6 +585,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
 
     doc_urls = build_docs(out_dir, generated)
     demo = build_demo(out_dir, generated)
+    build_graph(out_dir, generated, render_template)
 
     mermaid_js = '<script src="{{root}}assets/mermaid.min.js"></script>'
     all_pages: list[dict] = []
@@ -789,7 +791,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, "demo/", *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, "demo/", "graph/", *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages

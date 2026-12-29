@@ -1,0 +1,28 @@
+<link rel="stylesheet" href="../assets/graph.css">
+<div class="kg">
+  <h1>开源代码知识图谱</h1>
+  <p class="muted kg-lead">{{projects}} 个开源项目的接口、函数、数据表、PR 和依赖库，连成一张图。选一个项目往下看，或者直接搜。</p>
+  <form id="kg-form" class="kg-search" role="search">
+    <select id="kg-scope" aria-label="在哪个项目里查"><option value="">全部项目</option></select>
+    <input id="kg-input" type="search" autocomplete="off" spellcheck="false" aria-label="搜索图谱" placeholder="接口、表、函数、文件、PR 或依赖库，例如 login">
+  </form>
+  <nav id="kg-crumbs" class="kg-crumbs" aria-label="当前位置"></nav>
+  <div id="kg-view" aria-live="polite"><noscript><p>浏览图谱需要 JavaScript。下面的表格列出了收录的项目。</p></noscript></div>
+  <section id="kg-home">
+    <div class="kg-stats">
+      <p><b>{{entry}}</b>接口、页面和任务</p><p><b>{{code}}</b>函数和类</p><p><b>{{table}}</b>数据表</p>
+      <p><b>{{requirement}}</b>PR 和 issue</p><p><b>{{relations}}</b>条关系</p>
+    </div>
+    <div id="kg-shared"></div>
+    <h2>收录的项目</h2>
+    <div class="table-wrap"><table class="kg-table"><thead><tr><th>项目</th><th>框架</th><th class="num">接口和任务</th><th class="num">函数和类</th><th class="num">表</th><th class="num">PR / issue</th><th class="num">关系</th><th>许可证</th><th class="num">代码日期</th></tr></thead><tbody>{{rows}}</tbody></table></div>
+    <h2>怎么来的</h2>
+    <ul>
+      <li>每个项目固定在一个提交上，由 <code>reqkb export</code> 只读源码和 Git 历史得出，不运行程序，也不用大模型。</li>
+      <li>PR 和 issue 的编号取自提交标题里的 <code>#123</code>，指向现在还有它写的代码的地方。只提到、没写在标题里的不算。</li>
+      <li>标着“可能”的关系不一定走到，<b>没有列出来也不等于没有</b>。准确程度见<a href="https://github.com/zhanglunet/req-code-kb/blob/main/docs/self-eval.md">自我评测</a>。</li>
+      <li><code>&lt;dynamic&gt;</code> 是要运行时才知道的部分，例如从环境变量来的路径前缀。</li>
+      <li>这里只有名称、位置和关系，不含源码。点“文件:行号”会打开 GitHub 上的原文，代码的权利属于各项目，许可证见上表。</li>
+    </ul>
+  </section>
+</div>
