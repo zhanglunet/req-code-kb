@@ -248,7 +248,7 @@ def main() -> int:
         list(pool.map(attempt, args.names or known))
     if not args.names:
         for path in OUT.glob("*.json"):
-            if path.stem not in known and path.name != "more.json":
+            if path.stem not in known and path.name not in ("more.json", "about.json"):
                 path.unlink()
     return bool(failed)
 

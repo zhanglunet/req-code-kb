@@ -82,6 +82,11 @@
 .kg-map .omap-about p { margin: 0 0 6px; }
 .kg-map .omap-about dl { margin-bottom: 8px; }
 .kg-map .omap-about dt { white-space: nowrap; }
+.kg-about { max-width: 760px; margin: 14px 0 18px; }
+.kg-about h3 { margin: 0 0 4px; font-size: 16px; }
+.kg-about p { margin: 0; line-height: 1.8; }
+.kg-about .muted { font-size: 12.5px; }
+.kg-table .muted { font-size: 12.5px; white-space: nowrap; }
 .kg-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-size: 13px; }
 .kg-found:empty { display: none; }
 .kg-found button { max-width: 100%; padding: 5px 12px; font: inherit; color: var(--ink); overflow-wrap: anywhere; text-align: left; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius-md); cursor: pointer; }
