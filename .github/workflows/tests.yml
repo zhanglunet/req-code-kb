@@ -61,6 +61,13 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -q "$GITHUB_WORKSPACE[mcp]"
           # Each commit has its own version, or an upgrade keeps the old code.
           [ "$("$RUNNER_TEMP/venv/bin/reqkb" --version)" = "reqkb 0.2.$(git rev-list --count HEAD)+g$(git rev-parse --short=7 HEAD)" ]
+          # A release has no commit in its version, also when built from its source package.
+          python3 -m venv "$RUNNER_TEMP/build"
+          "$RUNNER_TEMP/build/bin/pip" install -q build
+          REQKB_RELEASE=1 "$RUNNER_TEMP/build/bin/python" -m build -o "$RUNNER_TEMP/dist"
+          (cd "$RUNNER_TEMP" && mkdir sdist && tar xzf dist/*.tar.gz -C sdist --strip-components 1)
+          "$RUNNER_TEMP/build/bin/pip" install -q "$RUNNER_TEMP/sdist"
+          [ "$(cd "$RUNNER_TEMP" && build/bin/reqkb --version)" = "reqkb 0.2.$(git rev-list --count HEAD)" ]
           cd "$RUNNER_TEMP"
           venv/bin/reqkb impact reqkb/trace.py --repo "$GITHUB_WORKSPACE" --id '#\d+'
           venv/bin/reqkb chain --repo "$GITHUB_WORKSPACE" --out chain.html

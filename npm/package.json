@@ -1,0 +1,19 @@
+{
+  "name": "reqkb",
+  "version": "0.2.0",
+  "description": "码需知：需求和代码互查。Agent skills and the reqkb command: which code each requirement changed, and what a change affects.",
+  "keywords": ["agent-skills", "claude-code", "codex", "cursor", "requirements", "impact-analysis", "call-chain"],
+  "homepage": "https://req-code-kb.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhanglunet/req-code-kb.git",
+    "directory": "npm"
+  },
+  "bugs": "https://github.com/zhanglunet/req-code-kb/issues",
+  "license": "MIT",
+  "author": "zhanglunet",
+  "bin": {"reqkb": "bin/reqkb.js"},
+  "files": ["bin/", "skills/"],
+  "scripts": {"prepack": "node prepack.js"},
+  "engines": {"node": ">=18"}
+}
