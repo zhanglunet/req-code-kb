@@ -316,6 +316,41 @@ class Chains(unittest.TestCase):
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "a": {"grant"}, "b": {"role"}, "c": {"role"}, "d": set(), "e": {"grant"}, "f": set()})
 
+    def test_the_table_between_from_the_other_side(self):
+        found = self.chains({
+            "User": JPA + "@Entity public class User {\n  @Id Long id;\n"
+                "  @ManyToMany @JoinTable(name = \"user_role\") Set<Role> roles;\n  @OneToMany Set<Note> notes;\n}\n",
+            "Role": JPA + "@Entity public class Role {\n  @Id Long id;\n"
+                "  @ManyToMany(mappedBy = \"roles\", fetch = FetchType.EAGER) Set<User> users;\n}\n",
+            "Note": JPA + "@Entity public class Note { @Id Long id; }\n",
+            "Roles": DATA + "public interface Roles extends JpaRepository<Role, Long> { }\n",
+            "AController": WEB + "@RestController class AController {\n  Roles roles;\n"
+                "  @GetMapping(\"/a\") void a() { roles.findById(1L); }\n"
+                "  @GetMapping(\"/b\") void b(User u) { u.getNotes(); }\n"
+                "  @GetMapping(\"/c\") void c(Role r) { roles.save(r); }\n}\n"})
+        self.assertEqual({t: h for t, h in found["GET /c"].items() if "w" in h or "m" in h}, {"role": found["GET /c"]["role"]})
+        self.assertEqual(set(found["GET /a"]), {"role", "user", "user_role"})
+        self.assertEqual(set(found["GET /b"]), {"note", "user_notes"})
+
+    def test_the_declared_type_chooses_the_overload(self):
+        one = JPA + "@Entity public class %s { @Id Long id; }\n"
+        repo = DATA + "public interface %ss extends JpaRepository<%s, Long> { }\n"
+        found = self.chains({
+            **{n: one % n for n in ("Wide", "Slim", "Over")}, **{n + "s": repo % (n, n) for n in ("Wide", "Slim", "Over")},
+            "Base": "public class Base {\n  Wides wides;\n  public void load(Object o) { wides.count(); }\n"
+                "  public void turn(Object o) { wides.count(); }\n}\n",
+            "Sub": "public class Sub extends Base {\n  Slims slims; Overs overs;\n"
+                "  public void load(String s) { slims.count(); }\n  public void turn(Object o) { overs.count(); }\n}\n",
+            "AController": WEB + "@RestController class AController {\n  Base kept = new Sub(); Wides wides; Slims slims;\n"
+                "  void take(Base b) { wides.count(); }\n  void take(Sub s) { slims.count(); }\n"
+                "  @GetMapping(\"/a\") void a() { Base b = new Sub(); b.load(\"x\"); }\n"
+                "  @GetMapping(\"/b\") void b() { Sub b = new Sub(); b.load(\"x\"); }\n"
+                "  @GetMapping(\"/c\") void c() { Base b = new Sub(); b.turn(\"x\"); }\n"
+                "  @GetMapping(\"/d\") void d() { kept.load(\"x\"); }\n"
+                "  @GetMapping(\"/e\") void e() { Base b = new Sub(); take(b); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"wide"}, "b": {"slim"}, "c": {"over"}, "d": {"wide"}, "e": {"wide"}})
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"

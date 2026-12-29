@@ -22,6 +22,7 @@ class JType(NamedTuple):
     args: tuple = ()  # of JType or None
     dims: int = 0
     exact: bool = False  # this class itself, not one below it
+    seen: str = ""  # the class above that it is declared as, which chooses the overload
 
     @property
     def last(self) -> str:
@@ -327,10 +328,12 @@ class JavaProject:
         return total
 
     def _distance(self, given: JType, wanted: JType) -> int | None:
+        if given.seen:
+            given = self.as_type(given, given.seen) or given
         if given.name == "<lambda>":
             return None if wanted.last in _PLAIN or wanted.dims else 1
         if wanted.name in ("Object", "java.lang.Object"):
-            return 20
+            return 20 * (given.last != "Object")
         if given.dims != wanted.dims:
             return None
         one, other = (_BOXED.get(t.last, t.last) if not t.ours else t.name for t in (given, wanted))
@@ -360,6 +363,12 @@ class JavaProject:
 
     def runs(self, on: JType, name: str, args: list[JType | None] | None) -> list[tuple[Target, str]]:
         """What a call on an object may run, and how sure that is."""
+        if on.seen:
+            on, above = on._replace(seen=""), self.as_type(on, on.seen)
+            if above and (first := self.look_up(above, name, args)):
+                run = [t if {"static", "private"} & {*self.of(t)["mods"]} else next(
+                    iter(self._same_method(on.name, t, on)), t) for t in first]
+                return [(t._replace(on=on), SURE if len(run) == 1 else ONE_OF) for t in run]
         first = self.look_up(on, name, args)
         if not first:
             return []
@@ -399,10 +408,10 @@ class JavaProject:
                    or a.name in [t.name for t in self.lineage(b)] or b.name in [t.name for t in self.lineage(a)]
                    for a, b in zip(on.args, seen.args))
 
-    def _same_method(self, key: str, target: Target) -> list[Target]:
+    def _same_method(self, key: str, target: Target, on: JType | None = None) -> list[Target]:
         """The method that a class below has for one above."""
         method = self.of(target)
-        on = JType(key, exact=True)
+        on = on or JType(key, exact=True)
         owner = self.as_type(on, target.owner)
         around = self.types[target.owner]["name"]
         bound = (self.bound(owner) if owner else {}) | {name: None for name, _ in method["types"]}
@@ -475,8 +484,7 @@ class JavaProject:
             path = self.paths[owner.name]
             type_ = self.type_of(field["type"], path, self.types[owner.name]["name"], self.bound(owner))
             if field["value"] is not None and self.node(path, field["value"])[0] == "new":
-                made = self.eval(path, field["value"], owner)
-                return made or type_
+                return self._declared(self.eval(path, field["value"], owner), type_)
             listed = field["annotations"]
             if not self.annotations(listed).keys() & {"Qualifier", "Named"}:
                 # Lombok may copy it; written out, the constructor has it.
@@ -484,11 +492,17 @@ class JavaProject:
                     for param in self.method(path, number)["params"]:
                         if param[1] == name:
                             listed = listed + param[2]
-            return self.injected(type_, name, listed, path, owner)
+            return self._declared(self.injected(type_, name, listed, path, owner), type_)
         for owner in self.external(on):
             if name == "baseMapper" and owner.last in ("ServiceImpl", "CrudRepository") and owner.args:
                 return owner.args[0]
         return None
+
+    @staticmethod
+    def _declared(made: JType | None, type_: JType | None) -> JType | None:
+        """An object of a known class, in a variable of maybe another type."""
+        return made._replace(seen=type_.name) if made and type_ and made.ours and type_.ours \
+            and made.name != type_.name else made or type_
 
     def around(self, on: JType, path: str, home: str) -> Iterator[JType]:
         """What a bare name may belong to: the object, then the classes around."""
@@ -617,7 +631,7 @@ class JavaProject:
         if type_ is not None:
             found = self.written(type_, path, on)
             if how == "e" and found and found.ours and self.node(path, by)[0] == "new" and not found.exact:
-                return self.eval(path, by, on, depth) or found
+                return self._declared(self.eval(path, by, on, depth), found)
             return found
         if how == "e":
             return self.eval(path, by, on, depth)
@@ -731,7 +745,7 @@ class JavaProject:
                 return
             if wanted.name.startswith("<"):
                 found[wanted.name[1:-1]] = found[wanted.name[1:-1]] or given._replace(
-                    dims=max(0, given.dims - wanted.dims), exact=False)
+                    dims=max(0, given.dims - wanted.dims), exact=False, seen="")
                 return
             if given.ours and wanted.name != given.name:
                 given = self.as_type(given, wanted.name) or given

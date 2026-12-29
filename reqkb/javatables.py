@@ -52,6 +52,7 @@ class Relation:
     eager: bool
     cascade: set[str]
     between: str = ""  # the table between the two
+    sets: bool = True  # saving this side changes the table between
 
 
 @dataclass
@@ -325,7 +326,7 @@ class JavaTables:
             if not owner.ours:
                 continue
             path = project.paths[owner.name]
-            for one in (*project.fields[owner.name].values(), *self._getters(owner.name)):
+            for one in self._properties(owner.name):
                 listed = project.annotations(one["annotations"])
                 kind = next((k for k in _RELATIONS if k in listed), None)
                 if kind is None:
@@ -336,15 +337,28 @@ class JavaTables:
                     continue
                 words = {w for v in listed[kind].values() for w in self._words(path, v)}
                 eager = _RELATIONS[kind] and "LAZY" not in words or "EAGER" in words
-                between = ""
-                if "JoinTable" in listed and "name" in listed["JoinTable"]:
-                    between = project.text(path, listed["JoinTable"]["name"], owner)
-                elif kind == "ManyToMany" and "mappedBy" not in listed[kind]:
-                    between = f"{self.table(key)}_{_snake(one['name'])}"
+                between = self._between(key, owner, one)
+                if "mappedBy" in listed[kind]:  # the other side says which table is between
+                    other = project.text(path, listed[kind]["mappedBy"], owner)
+                    between = next((self._between(to.name, above, two) for above in project.lineage(to) if above.ours
+                                    for two in self._properties(above.name) if two["name"] == other), "")
                 found.append(Relation(one["name"], to.name, eager, words & {
-                    "ALL", "PERSIST", "MERGE", "REMOVE"}, DYNAMIC if HOLE in between else between))
+                    "ALL", "PERSIST", "MERGE", "REMOVE"}, DYNAMIC if HOLE in between else between, "mappedBy" not in listed[kind]))
         self._relations[key] = found
         return found
+
+    def _between(self, key: str, owner: JType, one: dict) -> str:
+        """The table that joins two others for a relation, on the side that sets it."""
+        listed = self.project.annotations(one["annotations"])
+        if "name" in listed.get("JoinTable", {}):
+            return self.project.text(self.project.paths[owner.name], listed["JoinTable"]["name"], owner)
+        many = listed.get("ManyToMany", listed.get("OneToMany"))
+        if many is None or "mappedBy" in many or listed.keys() & {"JoinColumn", "JoinColumns"}:
+            return ""
+        return f"{self.table(key)}_{_snake(one['name'])}"
+
+    def _properties(self, key: str) -> list[dict]:
+        return [*self.project.fields[key].values(), *self._getters(key)]
 
     def _getters(self, key: str) -> Iterator[dict]:
         """Properties whose annotations are on the method that reads them."""
@@ -378,7 +392,7 @@ class JavaTables:
                 if one.between:
                     yield one.between, READ
                 yield from self.with_rows(one.to, READ, (*seen, key))
-            elif how == WRITE and one.between:
+            elif how == WRITE and one.between and one.sets:
                 yield one.between, MENTION
             if how == WRITE and one.cascade:
                 yield from ((t, MENTION) for t, _ in self.with_rows(one.to, WRITE, (*seen, key)))
