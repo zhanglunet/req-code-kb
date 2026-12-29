@@ -48,6 +48,16 @@ python tools/selfeval/score.py --write              # 把这次的分数存进 r
 - 只打分的项目一旦拿来找问题，就要改成开发用，再补一个新的。
 - 一项改进要开发用的分数上升、只打分的不下降、说错的不增加；做不到时在 PR 里写明原因。
 
+## 记下一轮
+
+一轮改进结束时，先 `score.py --write`，再把这一轮的分数记进 `history.json`：
+
+```bash
+python tools/selfeval/history.py 第四轮 --prs 90 --note "这一轮改好了什么"
+```
+
+网站的[评测页](https://req-code-kb.pages.dev/evaluation/)读这两个文件，显示每个项目的分数、说错的数量和每轮的变化。
+
 ## 目前的分数
 
 由 `score.py --write` 写进 [results.json](../tools/selfeval/results.json)。下面是最近一次的结果（2026-12-29，支持 Django 自己做的事之后）：

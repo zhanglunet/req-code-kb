@@ -125,11 +125,12 @@ def _demo(demo: dict) -> str:
     answer = next(item for item in demo["items"] if item["name"] == DEMO_ENTRY)["chain"]["text"]
     return (
         '<section>' + _head("demo", "真实输出：“关注”功能动了哪些表",
-                            "在公开项目 microblog 上查一个接口，下面是命令的原样输出。")
+                            "在公开项目 microblog 上查一个接口，下面是命令的原样输出。"
+                            "在线演示里还可以查 healthchecks 和 linkding。")
         + f'<pre><code><span class="c">$ reqkb chain "{html.escape(DEMO_ENTRY)}"</span>\n'
         + html.escape(answer) + '</code></pre>'
         '<div class="hero-actions after"><a class="btn btn-primary" href="demo/index.html">'
-        f'在线演示：自己查，共 {len(demo["items"])} 个问题</a>'
+        "在线演示：自己查</a>"
         '<a class="btn btn-secondary" href="demo/chain.html">打开它的调用链网页</a>'
         '<a class="btn btn-secondary" href="demo/map.html">打开它的图谱网页</a></div></section>')
 
@@ -177,16 +178,8 @@ def _accuracy() -> str:
         count = results[name].get(kind) or {}
         return 100 * count.get(key, 0) / count["real"] if count.get("real") else None
 
-    def cell(value: float | None) -> str:
-        if value is None:
-            return '<span class="muted">没有评</span>'
-        return (f'<span class="meter"><span style="width:{value:.1f}%"></span></span>'
-                f'<span class="meter-n">{value:.0f}%</span>')
-
     kinds = (("routes", "found"), ("tables", "sure"), ("calls", "sure"))
     projects = [project for project in projects if project["name"] in results]
-    rows = [(f'<a href="{project["url"]}">{html.escape(project["name"])}</a>',
-             *(cell(rate(project["name"], *kind)) for kind in kinds)) for project in projects]
     spans = []
     for kind in kinds:
         values = [v for project in projects if (v := rate(project["name"], *kind)) is not None]
@@ -194,16 +187,14 @@ def _accuracy() -> str:
     return (
         '<section>' + _head(
             "accuracy", "准不准：用开源项目打分",
-            f"{len(rows)} 个开源项目，标准答案来自它们自己的路由表、测试和编译器，不来自 reqkb。")
+            f"{len(projects)} 个开源项目，标准答案来自它们自己的路由表、测试和编译器，不来自 reqkb。")
         + '<div class="grid g3 spans">'
         + "".join(f'<div class="tile"><p class="span-n">{span}</p><p>{text}</p></div>'
                   for span, text in zip(spans, ("的接口能找到", "用到的表能确定地找到", "的函数调用能找到")))
         + '</div><p class="sub after"><b>各项目差别很大，表漏得最多。</b>'
         "所以没列出来只能说“没有查到”，不能说“没有”。</p>"
-        '<details class="fold"><summary>看每个项目的分数</summary>'
-        + _table(("项目", "接口", "数据表", "函数调用"), rows)
-        + f'<p class="sub after">怎么打分、说错了多少，见<a href="{REPO_URL}/blob/main/docs/self-eval.md">自我评测</a>。</p>'
-        "</details></section>")
+        '<div class="hero-actions after"><a class="btn btn-secondary" href="evaluation/index.html">'
+        "看每个项目的分数、说错的数量和每轮的变化</a></div></section>")
 
 
 def _rules() -> str:

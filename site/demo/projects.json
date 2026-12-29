@@ -1,0 +1,61 @@
+[
+ {
+  "id": "microblog",
+  "name": "microblog",
+  "url": "https://github.com/miguelgrinberg/microblog",
+  "commit": "a975ef64864354867c88e0ed3a17ba7d17dca752",
+  "pattern": "Chapter \\d+",
+  "subject": "(Chapter \\d+): (.*?)(?: \\(v[\\d.]+\\))?$",
+  "map": true,
+  "short": "Flask 教程项目，最容易看懂",
+  "about": "一个用 Flask 写的微博网站。它的每个提交对应教程的一章，每章加一个功能，这里把章号当作需求编号。",
+  "walk": "改“关注”功能",
+  "steps": [
+   ["这条需求改了哪些代码？", "impact", "CHAPTER 8"],
+   ["改 User.follow 会影响谁？", "impact", "User.follow"],
+   ["“关注”接口写了哪些表？", "chain", "POST /follow/<username>"],
+   ["还有谁在用 followers 表？", "chain", "followers"]
+  ],
+  "placeholder": "例如 /follow/alice、post 或 app/models.py",
+  "license": "MIT 许可",
+  "copyright": "© Miguel Grinberg"
+ },
+ {
+  "id": "healthchecks",
+  "name": "healthchecks",
+  "url": "https://github.com/healthchecks/healthchecks",
+  "commit": "5be35706cf0a054fab1aff4d52ec3aa1e9a97ebc",
+  "pattern": "(?<![\\w/])#\\d{1,5}(?!\\d)",
+  "short": "Django，监控定时任务",
+  "about": "一个用 Django 写的定时任务监控服务，有 4000 多个提交。提交说明里的 issue 编号就是需求编号。",
+  "walk": "改“通知分组”功能",
+  "steps": [
+   ["#894 “通知分组”改了哪些代码？", "impact", "#894"],
+   ["改 Channel.group_channels 会影响谁？", "impact", "Channel.group_channels"],
+   ["“添加分组”页面读写哪些表？", "chain", "ANY /<dynamic>projects/<uuid:code>/add_group/"],
+   ["还有谁在用 api_channel 表？", "chain", "api_channel"]
+  ],
+  "placeholder": "例如 #894、sendalerts 或 api_check",
+  "license": "BSD 3-Clause 许可",
+  "copyright": "© 2015 Pēteris Caune and other contributors"
+ },
+ {
+  "id": "linkding",
+  "name": "linkding",
+  "url": "https://github.com/sissbruecker/linkding",
+  "commit": "33a9c58f57225a81d820ebd47bae653264fcbc59",
+  "pattern": "(?<![\\w/])#\\d{1,5}(?!\\d)",
+  "short": "Django REST framework，管理书签",
+  "about": "一个用 Django 写的书签管理工具，接口用 Django REST framework。提交标题里的 issue 或 PR 编号就是需求编号。",
+  "walk": "改“归档”功能",
+  "steps": [
+   ["#73 “归档”改了哪些代码？", "impact", "#73"],
+   ["改 archive_bookmark 会影响谁？", "impact", "archive_bookmark"],
+   ["“归档”接口写了哪些表？", "chain", "POST /api/bookmarks/<pk>/archive/"],
+   ["还有谁在用 bookmarks_tag 表？", "chain", "bookmarks_tag"]
+  ],
+  "placeholder": "例如 #73、/api/tags/ 或 bookmarks_bookmark",
+  "license": "MIT 许可",
+  "copyright": "© 2019 Sascha Ißbrücker"
+ }
+]

@@ -51,11 +51,13 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 
 ## 在线演示
 
-`demo/` 里是用 reqkb 查公开项目 microblog 得到的真实输出，网页只是把存好的答案显示出来，没有服务器。
-reqkb 的输出变了以后，重新生成并提交（约 1 分钟）：
+`demo/` 里是用 reqkb 查 microblog、healthchecks 和 linkding 三个公开项目得到的真实输出，
+网页只是把存好的答案显示出来，没有服务器。项目的地址、提交和引导步骤写在 `demo/projects.json`。
+reqkb 的输出变了以后，用 Python 3.14 重新生成并提交（每个项目约 1 分钟）：
 
 ```bash
-python tools/site_demo.py /tmp/microblog
+python tools/site_demo.py /tmp/demo             # 全部
+python tools/site_demo.py /tmp/demo linkding    # 只重跑一个
 ```
 
 ## 开源代码知识图谱
@@ -78,14 +80,20 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 
 提交标题里用 `#123` 写明 PR 或 issue 的项目，才有 PR 到代码的关系。许可证认不出时会报错，先确认能公开，再在 `site_graph.py` 的 `LICENSES` 里加上。
 
+## 评测页
+
+`evaluation.py` 在生成时读 `tools/selfeval/` 里的最新分数（`results.json`）和每轮的分数（`history.json`），不用改网页。
+一轮改进结束后怎么记下来，见 `docs/self-eval.md` 的“记下一轮”。
+
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
 | `home.py` | 首页内容：功能、场景、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
-| `demo/` | 在线演示的数据，由 `tools/site_demo.py` 生成 |
 | `graph/`、`knowledge.py` | 开源代码知识图谱的数据，由 `tools/site_graph.py` 生成；以及生成网页的代码 |
+| `evaluation.py` | 评测页：每个项目的分数、说错的数量、每轮的变化 |
+| `demo/` | 在线演示的项目清单和数据，由 `tools/site_demo.py` 生成 |
 | `figures.py` | 首页的三张图：解决什么问题、怎么用、里面怎么工作 |
 | `sources.json` | 知识库来源清单 |
 | `templates/base.html` | 页面骨架 |

@@ -39,7 +39,7 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
-  function quoted(what) { return /[\s<>:]/.test(what) ? '"' + what + '"' : what; }
+  function quoted(what) { return /[\s<>:#]/.test(what) ? '"' + what + '"' : what; }
   function command(item, how) { return 'reqkb ' + how + ' ' + quoted(item[how].what); }
   function askButton(cls, text, item, how) {
     var button = el('button', cls, text);
@@ -50,12 +50,12 @@
   }
 
   /* ---- Names in an answer */
-  var NAME = /(?:GET|POST|PUT|PATCH|DELETE|ANY) \/[^\s（]*|CHAPTER \d+|[\w\/]+\.py|[A-Za-z_]\w*(?:\.\w+)*/g;
+  var NAME = /(?:GET|POST|PUT|PATCH|DELETE|ANY) \/[^\s（]*|CHAPTER \d+|#\d+|manage\.py \w+|[\w\/-]+\.py|[A-Za-z_]\w*(?:\.\w+)*/g;
   function named(line, word, at) {
     if (/^\s*SQL /.test(line)) return null;
     if (exact[word]) return exact[word];
     var before = line.slice(0, at), after = line.slice(at + word.length);
-    var place = /^\s+([\w\/]+\.py):\d+/.exec(after);
+    var place = /^\s+([\w\/-]+\.py):\d+/.exec(after);
     if (place && code[place[1] + ':' + word]) return code[place[1] + ':' + word];
     if (tables[word] && (/(?:^|[^用])表 $/.test(before) || /^（(?:读|写|提到|改过模型)/.test(after))) return tables[word];
     if (word.indexOf('.') > 0) return code[word] || null;
@@ -124,11 +124,14 @@
   }
 
   /* ---- Free questions */
-  function pattern(url) {  // "/user/<username>" also answers "/user/alice"
-    return new RegExp('^' + url.split(/<[^>]*>/).map(function (part) {
-      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }).join('[^/]+') + '$', 'i');
+  // "/user/<username>" also answers "/user/alice". "<dynamic>" is a part that
+  // the source does not tell, such as a prefix from the settings, or nothing.
+  function pattern(url) {
+    return new RegExp('^' + url.split(/(<[^>]*>)/).map(function (part) {
+      return part === '<dynamic>' ? '.*' : /^<.*>$/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('') + '$', 'i');
   }
+  function literal(item) { return item.name.replace(/^\S+ /, '').replace(/<[^>]*>/g, '').length; }
   function find(what) {
     var low = what.toLowerCase();
     var same = data.items.filter(function (item) {
@@ -141,11 +144,11 @@
     if (route) {
       var fits = (byKind.entry || []).filter(function (item) {
         var parts = item.name.split(' ');
-        return (!route[1] || route[1].toUpperCase() === parts[0]) && pattern(parts[1]).test(route[2]);
+        return (!route[1] || parts[0] === 'ANY' || route[1].toUpperCase() === parts[0]) && pattern(parts[1]).test(route[2]);
       });
-      // A fixed path wins over one with a variable part.
-      var fixed = fits.filter(function (item) { return item.name.toLowerCase().split(' ')[1] === route[2].toLowerCase(); });
-      if (fits.length) return fixed.length ? fixed : fits;
+      // The path that says the most wins, as in reqkb.
+      var most = Math.max.apply(null, fits.map(literal));
+      if (fits.length && (most > 1 || route[2] === '/')) return fits.filter(function (item) { return literal(item) === most; });
     }
     return data.items.filter(function (item) {
       return (item.name + ' ' + (item.kind === 'requirement' ? item.title : '')).toLowerCase().indexOf(low) >= 0;
@@ -165,7 +168,7 @@
     var card = el('div', 'd-card');
     card.appendChild(el('p', '', found.length
       ? '有 ' + found.length + ' 个符合，选一个：'
-      : '这个演示里没有“' + what + '”。只能查 microblog 里的内容，可以从左边选，或输入接口、表名、函数名的一部分。'));
+      : '这个演示里没有“' + what + '”。只能查 ' + thread.getAttribute('data-name') + ' 里的内容，可以从左边选，或输入接口、表名、函数名的一部分。'));
     var list = el('div', 'd-chips');
     found.slice(0, 24).forEach(function (item) {
       var use = how && item[how] ? how : FIRST[item.kind];
@@ -199,5 +202,5 @@
     ask(input.value);
     input.value = '';
   });
-  ask('reqkb impact "CHAPTER 8"');
+  ask(document.querySelector('[data-ask]').getAttribute('data-ask'));
 })();

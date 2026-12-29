@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from evaluation import evaluation_html
 from home import home_html
 from knowledge import build_graph
 
@@ -551,26 +552,65 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
     return ["docs/", *(f"docs/{name}.html" for name, _ in DOCS)]
 
 
-def build_demo(out_dir: Path, generated: str) -> dict:
-    """demo/: questions about a public project, with the stored answers of
-    tools/site_demo.py, and the two pages reqkb made for it."""
-    out = out_dir / "demo"
-    out.mkdir()
-    for name in ("chain.html", "map.html", "LICENSE-microblog.txt"):
-        shutil.copy(ROOT / "demo" / name, out / name)
+def build_demo(out_dir: Path, generated: str) -> tuple[dict, list[str]]:
+    """demo/: questions about public projects, with the stored answers of
+    tools/site_demo.py, and the pages reqkb made for them. The first project
+    is at demo/ itself. Gives its answers, for the home page, and the pages."""
     shutil.copy(ROOT / "templates" / "demo.js", out_dir / "assets" / "demo.js")
-    demo = json.loads((ROOT / "demo" / "answers.json").read_text(encoding="utf-8"))
-    # "<" cannot end the script element early when it is written as \\u003c.
-    data = json.dumps(demo, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    projects = json.loads((ROOT / "demo" / "projects.json").read_text(encoding="utf-8"))
+    first, urls = {}, []
+    for i, project in enumerate(projects):
+        url, root = (f"demo/{project['id']}/", "../../") if i else ("demo/", "../")
+        out, stored = out_dir / url, ROOT / "demo" / project["id"]
+        out.mkdir()
+        pages = [("chain.html", "调用链网页")] + [("map.html", "图谱网页")] * project.get("map", False)
+        for name, _ in pages:
+            shutil.copy(stored / name, out / name)
+        links = list(pages)
+        if (ROOT / "graph" / f"{project['id']}.json").exists():
+            links.append((f"{root}graph/index.html#/{project['id']}", "全量图谱"))
+        licence = f"LICENSE-{project['id']}.txt"
+        shutil.copy(stored / "LICENSE.txt", out / licence)
+        demo = json.loads((stored / "answers.json").read_text(encoding="utf-8"))
+        first = first or demo
+
+        def asks(command: str, what: str) -> str:
+            shown = f'"{what}"' if re.search(r"[\s<>:#]", what) else what
+            return html.escape(f"reqkb {command} {shown}")
+
+        (out / "index.html").write_text(render_template(
+            "base.html", title="在线演示" if not i else f"在线演示：{project['name']}",
+            description=f"在浏览器里查公开项目 {project['name']}：一条需求改了哪些代码，一个接口读写哪些表，改一个函数会影响谁。",
+            body_class="page-demo", root=root,
+            content=render_template(
+                "demo.html", root=root, project=project["name"], about=html.escape(project["about"]),
+                walk=html.escape(project["walk"]), project_url=f"{project['url']}/tree/{demo['commit']}",
+                projects="".join(
+                    f'<a href="{root}demo/{other["id"] + "/" if n else ""}index.html"'
+                    f'{" aria-current=page" if other is project else ""}><b>{other["name"]}</b>'
+                    f'<span>{html.escape(other["short"])}</span></a>' for n, other in enumerate(projects)),
+                steps="".join(f'<li><button type="button" data-ask="{asks(command, what)}">{html.escape(text)}</button></li>'
+                              for text, command, what in project["steps"]),
+                pages=" · ".join(f'<a href="{name}">{text}</a>' for name, text in links),
+                placeholder=html.escape(project["placeholder"]), pattern=html.escape(project["pattern"]),
+                copyright=html.escape(project["copyright"]), licence=licence, licence_name=project["license"],
+                commit=demo["commit"][:7], made_with=demo["made_with"], count=f"{len(demo['items']):,}",
+                # "<" cannot end the script element early when it is written as \\u003c.
+                data=json.dumps(demo, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")),
+            generated=generated, mermaid=f'<script src="{root}assets/demo.js" defer></script>'),
+            encoding="utf-8")
+        urls.append(url)
+    return first, urls
+
+
+def build_evaluation(out_dir: Path, generated: str) -> None:
+    out = out_dir / "evaluation"
+    out.mkdir()
     (out / "index.html").write_text(render_template(
-        "base.html", title="在线演示",
-        description="在浏览器里查一个公开项目：一条需求改了哪些代码，一个接口读写哪些表，改一个函数会影响谁。",
-        body_class="page-demo", root="../",
-        content=render_template("demo.html", commit=demo["commit"][:7], made_with=demo["made_with"],
-                                commit_full=demo["commit"], count=str(len(demo["items"])), data=data),
-        generated=generated, mermaid='<script src="../assets/demo.js" defer></script>'),
+        "base.html", title="评测",
+        description="用开源项目给 reqkb 打分：每个项目找到了多少接口、数据表和函数调用，说错了多少，每轮改进变了多少。",
+        body_class="page-evaluation", root="../", content=evaluation_html(), generated=generated, mermaid=""),
         encoding="utf-8")
-    return demo
 
 
 def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
@@ -584,8 +624,9 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     shutil.copy(ROOT / "templates" / "app.js", out_dir / "assets" / "app.js")
 
     doc_urls = build_docs(out_dir, generated)
-    demo = build_demo(out_dir, generated)
     build_graph(out_dir, generated, render_template)
+    demo, demo_urls = build_demo(out_dir, generated)
+    build_evaluation(out_dir, generated)
 
     mermaid_js = '<script src="{{root}}assets/mermaid.min.js"></script>'
     all_pages: list[dict] = []
@@ -791,7 +832,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, "demo/", "graph/", *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages
