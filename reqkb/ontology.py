@@ -79,6 +79,8 @@ def link(ontology: dict, tables: dict[str, dict]) -> dict:
                 problem = f"代码里没有查到读写 {'、'.join(stored)} 的地方"
         objects.append({"type": type_, "name": name, "label": label, "aliases": aliases,
                         "stored": stored, "table": table, "problem": problem})
+        if extends := _text(_dict(ontology["entities"].get(type_)).get("extends")):
+            objects[-1]["extends"] = extends
     return {"namespace": ontology["namespace"], "objects": objects, "problems": ontology["problems"]}
 
 

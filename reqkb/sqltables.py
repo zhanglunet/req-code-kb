@@ -63,7 +63,7 @@ def tables_in(sql: str) -> list[tuple[str, str]]:
                 while before > 0 and words[before] != "(":
                     before -= 1
                 before -= 1
-            if words[opens:opens + 2] and words[opens] == "(" and before > 0 \
+            if opens + 1 < size and words[opens] == "(" and before > 0 \
                     and words[before - 1] in ("with", "recursive", ",") \
                     and words[opens + 1] in ("select", "insert", "update", "delete", "with",
                                              "values", "("):
