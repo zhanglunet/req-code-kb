@@ -32,6 +32,8 @@ toList sort sorted join concat""".split())
 _RUNNERS = {"execute", "submit", "schedule", "scheduleAtFixedRate", "scheduleWithFixedDelay", "runAsync",
             "supplyAsync", "invokeAll", "Thread"}
 _NO_SQL, _NO_BODY = "没有找到它的 SQL", "没有找到实现"
+_NESTED = 5  # levels of type arguments kept, as in A<B<C>>
+_AHEAD = 30  # objects made by the fields of objects, looked at ahead
 # Interfaces that something writes the code of when the program is built.
 _GENERATED = ("org.mapstruct.",)
 
@@ -41,6 +43,12 @@ class Place(NamedTuple):
     method: int  # -1 for a statement of XML
     on: JType
     name: str = ""  # of the statement: its namespace and id
+
+
+def _shallow(kind: JType, depth: int = _NESTED) -> JType:
+    """Without type arguments nested deeper than people write them: code that
+    makes a Box<List<T>> inside of Box<T> would give a new type every time."""
+    return kind._replace(args=tuple(a and _shallow(a, depth - 1) for a in kind.args) if depth else ())
 
 
 @dataclass
@@ -55,6 +63,7 @@ class _Reader:
     def __init__(self, project: JavaProject, tables: JavaTables, routes: JavaRoutes) -> None:
         self.project, self.tables, self.routes = project, tables, routes
         self.done: dict[Place, _Step] = {}
+        self.ahead = 0
         self.listeners = self._listeners()
         self.asked = self._by_request()
 
@@ -104,7 +113,7 @@ class _Reader:
         on = target.on
         if on.name == target.owner and not self.project.concretes(on.name):
             on = on._replace(exact=True)
-        return Place(target.path, target.method, on._replace(dims=0))
+        return Place(target.path, target.method, _shallow(on._replace(dims=0)))
 
     def read(self, place: Place) -> _Step:
         if place in self.done:
@@ -131,7 +140,12 @@ class _Reader:
         for target, how in targets:
             made = self.project.of(target)
             if made["name"] == "<fields>":
+                if self.ahead >= _AHEAD:
+                    yield target, how
+                    continue
+                self.ahead += 1
                 step = self.read(self.place(target))  # most only make a list or the like
+                self.ahead -= 1
                 if step.calls or step.tables or step.sql or any(not common for *_, common in step.unknown):
                     yield target, how
             elif made["name"] == "<init>" and not made["uses"]:

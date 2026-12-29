@@ -475,6 +475,20 @@ class Chains(unittest.TestCase):
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "a": {"aa", "bb"}, "b": {"aa", "bb", "cc"}, "c": set(), "d": {"aa", "bb"}, "e": {"cc"}})
 
+    def test_types_that_grow_without_end(self):
+        head = "import org.springframework.jdbc.core.JdbcTemplate;\nimport java.util.*;\nimport java.util.function.*;\n"
+        found = self.chains({
+            "Box": head + "public class Box<T> {\n  Supplier<Box<List<T>>> next = Box<List<T>>::new;\n"
+                "  static JdbcTemplate db;\n  int n = db.update(\"delete from aa\");\n"
+                "  void walk() { db.update(\"delete from bb\"); new Box<List<T>>().walk(); }\n}\n",
+            **{f"C{n}": f"public class C{n} {{ C{n + 1} next = new C{n + 1}(); }}\n" for n in range(300)},
+            "C300": "public class C300 { Box<String> box = new Box<String>(); }\n",
+            "A": WEB + "@RestController public class A {\n"
+                "  @GetMapping(\"/a\") void a() { new Box<String>(); }\n"
+                "  @GetMapping(\"/b\") void b() { new Box<String>().walk(); }\n"
+                "  @GetMapping(\"/c\") void c() { new C0(); }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {"a": {"aa"}, "b": {"aa", "bb"}, "c": {"aa"}})
+
     def test_a_result_map_of_another_file(self):
         head = "import org.apache.ibatis.annotations.Mapper;\n@Mapper public interface "
         xml = '<mapper namespace="shop.%s">\n%s\n</mapper>\n'
