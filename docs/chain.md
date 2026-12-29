@@ -207,6 +207,7 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
   - `ListView`、`CreateView` 等通用视图读写的表；表单的 `clean_xxx`、可选的行和 `save()`；`Feed` 订阅源。
   - 用到登录用户时读的用户表，包括 `request.user`、`login_required`、`LoginRequiredMixin`；`has_perm` 读的权限表；`authenticate`、`login`。会话表不列。
   - `settings.py` 里写的中间件、模板变量函数（`context_processors`）、登录方式、用户模型，以及 Django REST framework 的默认登录、权限、限流和过滤。几份设置文件合在一起看，不区分开发和生产。
+  - 模板：`templates` 文件夹里的 `.html`、`.txt` 等文件。`extends`、`block`、`include`、项目自己的标签和过滤器都接着查，模板里的名字按渲染它的函数或视图给的值来认，例如 `{{ plan.meals.all }}` 和 `perms.shop.add_item`。`{% if %}` 的两边都算。
   - 删除时跟着删除或修改的其他表（`on_delete`）、多对多的中间表，保存和删除时触发的信号函数，`simple_history` 的历史表。跟着删的表只在真有相关数据时才会写。
 - **函数**：按导入、类型标注、赋值和返回值找到被调用的函数。FastAPI 的 `Depends` 和装饰器也算。
 - **SQL**：只看传给 `execute`、`text`、`raw` 等调用的文字，从中找出表名。
@@ -226,7 +227,8 @@ Python：
 - 任务先放进字典或变量再投递，或者交给自己写的投递函数。后一种会连到任务，但标成“只是引用”。
 - 第三方包自己读写的表，例如发站内通知的包。
 - 运行时才决定模型的查询，例如 `apps.get_model(名字)`。
-- 模板里触发的查询，例如模板里的 `perms.shop.add_item` 会读权限表；数据库自己的触发器、视图和级联删除。
+- Django 模板里，第三方包的模板和标签，`templates` 文件夹以外的模板，以及 `{% extends 变量 %}`、`{% include 变量 %}` 这种看不出名字的。Jinja2 等其他模板引擎触发的查询。
+- 数据库自己的触发器、视图和级联删除。
 - `getattr`、字符串拼出来的函数名，以及没有类型标注的参数。项目里有同名方法时会标为“查不到去向”。
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。
 - 没有写子类、直接在路由里用的视图，例如 `ListAPIView.as_view(queryset=...)` 和 `LoginView.as_view()`：接口会列出，不查框架替它读写的表。

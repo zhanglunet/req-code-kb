@@ -22,6 +22,7 @@ from .frameworks import known
 from .names import Names
 from .parse import _INVALID_SOURCE_ERRORS, _TOO_COMPLEX_ERRORS, _Visitor
 from .sqltables import HOLE
+from .templates import Pages, as_module, tail
 from .testlinks import Module, _Resolver
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -152,8 +153,8 @@ def _told_apart(values: Iterable[Value]) -> Iterator[Value]:
 class SourceFile:
     """One Python file, with what its names and definitions are."""
 
-    def __init__(self, path: str, text: str) -> None:
-        tree = _parse(text)
+    def __init__(self, path: str, text: str, tree: ast.Module | None = None) -> None:
+        tree = tree or _parse(text)
         visitor = _Visitor()
         visitor.visit(tree)
         self.path, self.text, self.tree, self.names = path, text, tree, Names(tree)
@@ -185,6 +186,7 @@ class SourceFile:
                             and part.func.id == "super":
                         self.supers[part] = owner
         self._note(tree)
+        self.called = {call.func for call in self.calls}
 
     def _note(self, tree: ast.AST) -> None:
         work: list[tuple[ast.AST, ast.AST | None]] = [(tree, None)]
@@ -227,7 +229,8 @@ class _Class(NamedTuple):
 class Project:
     """All readable Python files of one commit."""
 
-    def __init__(self, texts: dict[str, str], duplicates: dict[str, str] | None = None) -> None:
+    def __init__(self, texts: dict[str, str], duplicates: dict[str, str] | None = None,
+                 templates: dict[str, str] | None = None) -> None:
         self.files: dict[str, SourceFile] = {}
         self.unread: list[str] = []
         # Files standing for a framework: read like the project's, never shown.
@@ -239,7 +242,15 @@ class Project:
                 self.unread.append(path)
         self.duplicates = duplicates or {}
         self._places = _Resolver({path: Module() for path in self.files}, self.duplicates)
+        templates = templates if templates and self.settings else {}
+        for path, text in templates.items():
+            try:
+                self.files[path] = SourceFile(path, text, as_module(path, text))
+            except (*_INVALID_SOURCE_ERRORS, *_TOO_COMPLEX_ERRORS):
+                self.unread.append(path)
+        self.pages = Pages(self, templates.keys() & self.files.keys())
         self._classes: dict[Key, _Class] = {}
+        self._bases: dict[Key, tuple[list[Key], list[str]]] = {}
         self._known: dict[tuple, frozenset[Value]] = {}
         self._passing: dict[tuple, frozenset[Value]] = {}
         self._active: set[tuple] = set()
@@ -303,13 +314,21 @@ class Project:
         return self._classes[key]
 
     def bases(self, key: Key) -> tuple[list[Key], list[str]]:
-        """All classes a class inherits from, nearest first, itself
-        included; then the names of those from other packages."""
+        """All classes a class inherits from, itself included, in the
+        order Python looks in them; then the names of those from other
+        packages."""
         key = key[:2]
-        if self.me:
+        if key not in self._bases:
             with self.running_for(()):
-                return self.bases(key)
+                found = self._find_bases(key)
+            if not self._active:  # else some names may not be known yet
+                self._bases[key] = found
+            return found
+        return self._bases[key]
+
+    def _find_bases(self, key: Key) -> tuple[list[Key], list[str]]:
         found, outside, waiting = [], [], [key]
+        above: dict[Key, list[Key]] = defaultdict(list)
         for current in waiting:
             if current in found or current[0] not in self.files:
                 continue
@@ -318,9 +337,10 @@ class Project:
                 for value in sorted(self.eval(base, current[0])):
                     if self.is_class(value):
                         waiting.append(value.key)
+                        above[current].append(value.key)
                     elif value.kind == "ext":
                         outside.append(value.name)
-        return found, outside
+        return found and (_in_order(key, above) or found), outside
 
     def method(self, key: Key, name: str) -> Key | None:
         for owner in self.bases(key)[0]:
@@ -348,6 +368,25 @@ class Project:
         return any(ast.unparse(d).endswith("property")
                    for d in getattr(self.node(key), "decorator_list", ()))
 
+    @staticmethod
+    def function(path: str, index: int) -> Value:
+        return Value("def", path, index)
+
+    @staticmethod
+    def instance(path: str, index: int, made: tuple = ()) -> Value:
+        return Value("instance", path, index, made=made)
+
+    def given(self, value: Value, name: str) -> list[tuple[ast.expr, str]]:
+        """What the nearest class says a name is, or ``as_view(name=...)``,
+        with the file it says so in."""
+        if value.made and (given := self._setting(value.made, name)):
+            return [(given, value.made[0])]
+        for owner in self.bases(value.key)[0]:
+            if pairs := self.class_of(owner).attributes.get(name):
+                return [(part, owner[0]) for part, _ in pairs
+                        if part is not None and not (isinstance(part, ast.Constant) and part.value is None)]
+        return []
+
     # --- what self is ---------------------------------------------------
 
     @contextmanager
@@ -362,7 +401,8 @@ class Project:
         """A method as it runs for a value, ``self`` of a class or an
         instance: with its Self where that can change what it does."""
         if value.kind == "super":
-            me = self.me or method[0] in self.outside and (*value.key, ())
+            me = self.me or (method[0] in self.outside or self._changes(value.key, method[:2])) \
+                and (*value.key, ())
             return (*method[:2], me) if me else method
         if value.kind != "instance" or value.path not in self.files:
             return method
@@ -390,7 +430,9 @@ class Project:
                                         if isinstance(b, ast.arg)):
                             names.add(part.attr)
             own = [self.class_of(k) for k in self.bases(key)[0] if k not in above]
-            self._changing[key, owner] = any(
+            line = self.bases(key)[0]
+            self._changing[key, owner] = line[line.index(owner) + 1:] != above[1:] and any(
+                at in self.files[path].supers.values() for path, at in above) or any(
                 names & (class_.methods.keys() | class_.attributes.keys()) for class_ in own)
         return self._changing[key, owner]
 
@@ -498,6 +540,7 @@ class Project:
                 self.joined.setdefault((one.to, name), one)
             behind[one.to].setdefault(name, Value("instance" if one.kind == "OneToOneField" else "rows", *one.model))
         # What was found out before did not know of these.
+        self._bases.clear()
         self._known.clear()
         self._behind = dict(behind)
 
@@ -806,6 +849,9 @@ class Project:
             if tail(node.value) == "request" and all(
                     v.kind == "ext" and v.package in ("django", "rest_framework") for v in found):
                 return self.of_request(node.attr, path) or found
+            if path in self.pages and node not in file.called:  # without brackets
+                return {v for value in found for v in (
+                    self.called(value) if self.is_function(value) else (value,))}
             return found
         if isinstance(node, ast.Call):
             return self._call(node, file)
@@ -848,8 +894,13 @@ class Project:
         if value.kind == "instance" and value.made and (given := self._setting(value.made, name)):
             with self.running_for(()):
                 return self.eval(given, value.made[0])
+        if value.path in self.pages and value.kind == "instance" and not self.method(value.key, name):
+            return self.pages.context(value, name)
         owners, outside = self.bases(value.key)
-        for owner in owners[1:] if value.kind == "super" else owners:
+        if value.kind == "super":  # the next one of the class it runs for
+            line = self.bases(self.me[:2])[0] if self.me else owners
+            owners = line[line.index(value.key) + 1:] if value.key in line else owners[1:]
+        for owner in owners:
             found = self._own(owner, name, value)
             if found:
                 return found
@@ -974,6 +1025,8 @@ class Project:
     def _call(self, node: ast.Call, file: SourceFile) -> Iterable[Value]:
         if node in file.supers:
             return (Value("super", file.path, file.supers[node]),)
+        if file.path in self.pages and (gives := self.pages.called(node, file.path)) is not None:
+            return gives
         found: set[Value] = set()
         name = tail(node.func)
         given = [v for part in node.args for v in self.eval(part, file.path)]
@@ -1119,6 +1172,24 @@ class Project:
         return None
 
 
+def _in_order(key: Key, above: dict[Key, list[Key]], inside: tuple = ()) -> list[Key]:
+    """The order Python looks in a class and those above it; [] if it
+    has none, as for bases that are not certain."""
+    if key in inside:
+        return []
+    lines = [_in_order(base, above, (*inside, key)) for base in above.get(key, ())]
+    if not all(lines):
+        return []
+    found, lines = [key], [*lines, [*above.get(key, ())]]
+    while lines := [line for line in lines if line]:
+        first = next((line[0] for line in lines if not any(line[0] in other[1:] for other in lines)), None)
+        if first is None:
+            return []
+        found.append(first)
+        lines = [line[1:] if line[0] == first else line for line in lines]
+    return found
+
+
 def _joined(parts: list[list[str]]) -> list[str]:
     found = [""]
     for part in parts:
@@ -1128,14 +1199,6 @@ def _joined(parts: list[list[str]]) -> list[str]:
 
 def _keyword(call: ast.Call, name: str) -> list[ast.expr]:
     return [k.value for k in call.keywords if k.arg == name]
-
-
-def tail(node: ast.expr) -> str:
-    """The last part of a dotted name; "" if it is none."""
-    if isinstance(node, ast.Subscript):
-        return tail(node.value)
-    return node.id if isinstance(node, ast.Name) else \
-        node.attr if isinstance(node, ast.Attribute) else ""
 
 
 def _argument(call: ast.Call, function: ast.AST, arg: ast.arg) -> ast.expr | None:

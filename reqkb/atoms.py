@@ -49,13 +49,14 @@ from .parse import (
 )
 from .records import Atom, FileRecord, dump, load, parser_versions, readers
 from .retrieve import split_markdown_sections
+from .templates import is_template
 from .testlinks import Command, collect, is_overload, link_uses
 from .treesitter import MODULE, SCRIPTS, load_language, parse_code
 from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 14
+FORMAT_VERSION = 15
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
@@ -465,10 +466,20 @@ def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
             else:
                 _read_atoms(record, blobs.read(record.blob), originals)
                 counts["read"] += 1
+        for record in records:  # for the call chains, as what a page of Django reads
+            if record.reason == "file-type" and is_template(record.path) and record.size <= MAX_MD_BYTES:
+                text = decode_text(blobs.read(record.blob))[0]
+                record.content = zlib.compress(text.encode("utf-8", "surrogatepass"))
         if configs is not None:
             _read_configs({r.path: r for r in records if r.reason == "file-type"
                            and r.size <= MAX_MD_BYTES}, blobs, configs)
     return sorted(records, key=lambda r: r.path), counts
+
+
+def _is_page(path: str, text: str) -> bool:
+    """False for HTML that is no page of a front end, but maybe one of
+    many of a manual."""
+    return not path.endswith((".html", ".htm")) or bool(re.search(r"<script\b[^>]*\bsrc\b", text, re.I))
 
 
 def _read_configs(records: dict[str, FileRecord], blobs: _Blobs, configs: dict[str, dict]) -> None:
@@ -478,8 +489,8 @@ def _read_configs(records: dict[str, FileRecord], blobs: _Blobs, configs: dict[s
     while waiting:
         for path in waiting:
             text = decode_text(blobs.read(records[path].blob))[0]
-            if path.endswith((".html", ".htm")) and not re.search(r"<script\b[^>]*\bsrc\b", text, re.I):
-                continue  # no page of a front end, but maybe one of many of a manual
+            if not _is_page(path, text):
+                continue
             configs[path] = read_config(text)
             # For the call chains, which look at it again.
             records[path].content = zlib.compress(text.encode("utf-8", "surrogatepass"))
@@ -977,9 +988,11 @@ class Snapshot:
             load(record, kept)
             if record.module:
                 modules[path] = record.module
-        settings = {path: _text(content) for path, content in self._db.execute(
+        settings = {path: text for path, content in self._db.execute(
             "SELECT path, content FROM files WHERE status = 'unsupported' "
-            "AND content IS NOT NULL ORDER BY path")}
+            "AND content IS NOT NULL ORDER BY path")
+            if not is_template(path) or CONFIG_RE.search(path) and _is_page(path, _text(content))
+            for text in [_text(content)]}
         return modules, settings
 
     def script_imports(self) -> list[tuple[str, str, str, int, int]]:

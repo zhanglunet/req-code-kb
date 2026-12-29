@@ -515,6 +515,10 @@ class FastAPI(unittest.TestCase):
         self.assertEqual(data["unread"], ["app/broken.py"])
 
 
+PERMISSIONS = {"auth_user", "auth_permission", "auth_group", "auth_group_permissions", "auth_user_groups",
+               "auth_user_user_permissions"}
+
+
 class DjangoAlone(unittest.TestCase):
     """What Django does by itself, and what its settings say."""
 
@@ -531,18 +535,125 @@ class DjangoAlone(unittest.TestCase):
 
     def ran(self, views: str, url: str = "views.view", settings: str = "", **files: str) -> dict:
         """The tables of the one endpoint: how they are used for certain."""
-        data = self.data(views, url, settings, **files)
+        return self.tables(self.data(views, url, settings, **files))
+
+    def tables(self, data: dict) -> dict:
         self.assertEqual(len({r["url"] for r in data["routes"]}), 1)
         return {(r["method"], name): sorted(t["how"]) if t["sure"] else [] for r in data["routes"]
                 for name, t in chain.tables_of(data, r).items() if t["how"] != {"mention"}}
 
-    def data(self, views: str, url: str, settings: str, **files: str) -> dict:
+    def data(self, views: str, url: str, settings: str, templates: dict | None = None, **files: str) -> dict:
         return chain.chains_of({
             "shop/__init__.py": "", "shop/models.py": self.MODELS, "shop/settings.py": self.SETTINGS + settings,
             "shop/urls.py": ("from django.urls import path\nfrom django.contrib.auth.decorators import login_required\n"
                              f"from shop import views\nurlpatterns = [path('a/', {url})]\n"),
             "shop/views.py": "from shop.models import *\nfrom shop.models import Shop, Item, Log, Tag\n" + views,
-            **{f"shop/{name}.py": text for name, text in files.items()}})
+            **{f"shop/{name}.py": text for name, text in files.items()}},
+            templates={f"shop/templates/{name}": text for name, text in (templates or {}).items()})
+
+    def shown(self, views: str, templates: dict, url: str = "views.view", settings: str = "", **files: str) -> set:
+        """The tables that the one endpoint uses for certain."""
+        return {name for (_, name), how in self.tables(
+            self.data("from django.shortcuts import render\n" + views, url, settings, templates, **files)).items() if how}
+
+    def test_templates(self):
+        view = "def view(request): return render(request, 'a.html', {'shop': Shop(), 'tags': [Tag()]})\n"
+        items = "{{ shop.items.all }}"
+        for templates, tables in (
+                ({"a.html": items}, {"shop_item"}),
+                ({"a.html": "{# " + items + " #}{% comment %}" + items + "{% endcomment %}{{ other.items.all }}"}, set()),
+                ({"a.html": "{% for i in shop.items.all %}{{ i.note_set.count }}{% endfor %}"}, {"shop_item", "shop_note"}),
+                ({"a.html": "{% if perms.shop.add_item and shop %}x{% endif %}"}, PERMISSIONS),
+                ({"a.html": "{% with s=shop %}{{ s.items.first }}{% endwith %}{{ s.tags.all }}"}, {"shop_item"}),
+                ({"a.html": "{% include 'b.html' %}", "b.html": items}, {"shop_item"}),
+                ({"a.html": "{% include 'b.html' with one=shop %}", "b.html": "{{ one.items.count }}"}, {"shop_item"}),
+                ({"a.html": "{% extends 'b.html' %}{% block x %}" + items + "{% endblock %}",
+                  "b.html": "{% block x %}{{ shop.tags.all }}{% endblock %}"}, {"shop_item"}),
+                ({"a.html": "{% extends 'b.html' %}{% block x %}{{ block.super }}{% endblock %}",
+                  "b.html": "{% block x %}" + items + "{% endblock %}"}, {"shop_item"}),
+                ({"a.html": "{% extends 'b.html' %}{% block y %}" + items + "{% endblock %}",
+                  "b.html": "{% block x %}{% endblock %}"}, set()),
+                ({"a.html": "{% include 'a.html' %}" + items}, {"shop_item"}),
+                ({"a.html": "{% if shop.items.all %}{% endfor %}{% block %}{{ | }}{% for %}{{ shop..x }}"}, {"shop_item"}),
+                ({"c.html": items}, set())):
+            with self.subTest(templates):
+                self.assertEqual(self.shown(view, templates), tables)
+
+    def test_what_a_template_calls(self):
+        view = "def view(request):\n    context = {}\n    context['shop'] = Shop()\n    return render(request, 'a.html', context)\n"
+        tags = ("from django import template\nfrom shop.models import Log, Tag, Item\nregister = template.Library()\n"
+                "@register.simple_tag\ndef logs(shop): return Log.objects.all().count()\n"
+                "@register.filter(name='tagged')\ndef other(shop): return Tag.objects.exists()\n"
+                "@register.inclusion_tag('b.html', takes_context=True)\n"
+                "def box(context, one): return {'inner': one}\n")
+        models = self.MODELS + ("class Named(models.Model):\n    def __str__(self): return Log.objects.get().x\n"
+                                "    def one(self): return Tag.objects.get()\n")
+        for text, tables in (("{% logs shop %}", {"shop_log"}), ("{{ shop|tagged }}", {"shop_tag"}),
+                             ("{% box shop %}", {"shop_item"}), ("{{ named }}", {"shop_log"}),
+                             ("{{ named.one }}", {"shop_tag"}), ("logs tagged", set())):
+            with self.subTest(text):
+                self.assertEqual(self.shown(
+                    view.replace("{}", "{'named': Named()}"), {"a.html": text, "b.html": "{{ inner.items.all }}"},
+                    models=models, tags=tags), tables)
+
+    def test_templates_of_views(self):
+        start = "from django.views.generic import DetailView, ListView, TemplateView\nclass V("
+        for view, name, text in (
+                ("DetailView):\n    model = Shop\n", "shop/shop_detail.html", "{{ shop.items.all }}"),
+                ("DetailView):\n    model = Shop\n    template_name = 'x.html'\n", "x.html", "{{ object.items.all }}"),
+                ("ListView):\n    model = Shop\n", "shop/shop_list.html",
+                 "{% for one in shop_list %}{{ one.items.all }}{% endfor %}"),
+                ("TemplateView):\n    template_name = 'x.html'\n    def get_context_data(self, **kwargs):\n"
+                 "        context = super().get_context_data(**kwargs)\n        context['a'] = Shop()\n"
+                 "        return context\n", "x.html", "{{ a.items.all }}"),
+                ("TemplateView):\n    template_name = 'x.html'\n    def mine(self): return Item.objects.get()\n",
+                 "x.html", "{{ view.mine }}")):
+            with self.subTest(view):
+                self.assertIn("shop_item", self.shown(start + view, {name: text}, "views.V.as_view()"))
+
+    def test_the_order_of_classes(self):
+        """``super()`` goes on with the next class of the view, not with
+        those above the one that says it."""
+        for super_ in ("super()", "super(Mine, self)", "super(V, self)"):
+            with self.subTest(super_):
+                own = "    def dispatch(self, request): return super(V, self).dispatch(request)\n"
+                self.assertLessEqual(PERMISSIONS, self.shown(
+                    "from django.views.generic import CreateView\nfrom django.views.generic.edit import ModelFormMixin\n"
+                    "from django.contrib.auth.mixins import PermissionRequiredMixin\n"
+                    "class Mine(ModelFormMixin):\n    def dispatch(self, request):\n"
+                    f"        return {super_.replace('V', 'Mine')}.dispatch(request)\n"
+                    "class V(Mine, PermissionRequiredMixin, CreateView):\n    model = Shop\n"
+                    + (own if "V" in super_ else "    title = ''\n"), {}, "views.V.as_view()"))
+
+    def test_a_new_row_is_not_read(self):
+        """Something that both kinds of views share asks for the row."""
+        for view, tables in (("CreateView", set()), ("UpdateView", {"shop_shop"})):
+            with self.subTest(view):
+                self.assertEqual({name for (method, name) in self.ran(
+                    "from django.views.generic import CreateView, UpdateView\n"
+                    "from django.views.generic.edit import ModelFormMixin\nclass Mine(ModelFormMixin):\n"
+                    "    def dispatch(self, request):\n        self.get_object()\n"
+                    "        return super().dispatch(request)\n"
+                    f"class V(Mine, {view}):\n    model = Shop\n    fields = ['name']\n", "views.V.as_view()")
+                    if method == "GET"}, tables)
+
+    def test_a_backend_that_finds_the_user(self):
+        for base, own, tables in (
+                ("", "get_user", {"shop_log"}), ("(ModelBackend)", "get_user", {"shop_log"}),
+                ("(ModelBackend)", "other", {"auth_user"})):
+            with self.subTest(base + own):
+                self.assertEqual({name for _, name in self.ran(
+                    "def view(request): return request.user.email\n",
+                    settings="AUTHENTICATION_BACKENDS = ['shop.back.Mine']\n",
+                    back="from django.contrib.auth.backends import ModelBackend\nfrom shop.models import Log\n"
+                         f"class Mine{base}:\n    def {own}(self, user_id): return Log.objects.get()\n")}, tables)
+
+    def test_a_form_checks_before_it_saves(self):
+        self.assertEqual(self.ran(
+            "from django import forms\nclass F(forms.ModelForm):\n    class Meta:\n        model = Shop\n"
+            "        fields = ['name']\n    def clean(self): Log.objects.get()\n"
+            "def view(request): F(request.POST).save()\n"),
+            {("ANY", "shop_log"): ["read"], ("ANY", "shop_shop"): ["write"]})
 
     def test_the_user_of_a_request(self):
         user = {("ANY", "auth_user"): ["read"]}
@@ -649,7 +760,7 @@ class DjangoAlone(unittest.TestCase):
         self.assertEqual(ran["POST", "shop_log"], ["read"])
         self.assertIn("write", ran["POST", "shop_shop"])
         self.assertEqual(ran["GET", "shop_item"], ["read"])
-        self.assertEqual(self.ran(views, "views.Other.as_view()")["POST", "shop_shop"], ["read"])
+        self.assertNotIn("write", self.ran(views, "views.Other.as_view()")["POST", "shop_shop"])
         written = views.replace("    item =", "    tags = forms.ModelMultipleChoiceField(queryset=Tag.objects)\n    item =")
         self.assertIn("write", self.ran(written)["ANY", "shop_shop_tags"])
         ran = self.ran(views)
