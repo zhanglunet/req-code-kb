@@ -42,7 +42,7 @@ HERO_FIGURE = (
 
 SECTIONS = (
     ("why", "为什么"), ("overview", "三张图"), ("features", "能做什么"), ("demo", "真实输出"),
-    ("scenarios", "场景"), ("languages", "语言和框架"), ("accuracy", "准不准"), ("rules", "使用规则"),
+    ("ontology", "业务名称"), ("scenarios", "场景"), ("languages", "语言和框架"), ("accuracy", "准不准"), ("rules", "使用规则"),
     ("install", "安装"), ("use", "让 AI 接入"), ("compare", "和搜索对比"), ("faq", "常见问题"),
     ("catalog", "知识页"), ("feedback", "反馈"),
 )
@@ -120,6 +120,15 @@ def _features() -> str:
         + _tile("给智能体", "req", "让 AI 查已上线的版本",
                 "把一个上线版本导出成一个文件，再用只读的 MCP 服务提供查询。文件里不含源码。",
                 "reqkb export · reqkb mcp")
+        + _tile("业务名称", "req", "说“订单”就能查",
+                "项目里有本体（ontology/ 目录）时，直接按业务对象查表、接口、代码和需求。",
+                "reqkb impact 订单")
+        + _tile("本体初稿", "code", "从代码生成本体初稿",
+                "从模型和建表语句写出对象、属性、取值和关系，并列出要人确认的地方。",
+                "reqkb ontology --out ontology-draft")
+        + _tile("AI 技能", "req", "让 AI 工具自己去查",
+                "装进 Claude Code、Cursor 或 Codex，用平常的话提问就行。",
+                "npx reqkb install")
         + '</div><p class="sub after">全部命令和判断规则见<a href="docs/index.html">使用文档</a>。</p></section>')
 
 
@@ -135,6 +144,70 @@ def _demo(demo: dict) -> str:
         "在线演示：自己查</a>"
         '<a class="btn btn-secondary" href="demo/chain.html">打开它的调用链网页</a>'
         '<a class="btn btn-secondary" href="demo/map.html">打开它的图谱网页</a></div></section>')
+
+
+ONTOLOGY_COMMANDS = """\
+# 1. 从代码写出初稿，不连数据库
+reqkb ontology --out ontology-draft
+
+# 2. 照着 ontology-draft/review.md 删掉技术表，补上业务名称：
+#    在 mappings.json 里给对象加 "label": "动态"
+
+# 3. 改名为 ontology/ 放进项目，然后按业务名称查
+reqkb impact 动态
+reqkb chain 动态
+reqkb trace --out map.html --chain chain.html   # 两个网页也会写上业务名称"""
+
+# Cut from the draft for microblog; the label is what a person adds.
+ONTOLOGY_FILES = """\
+// model.json：有哪些对象，各有什么属性和关系
+"Post": {
+  "attributes": {"body": {"type": "string"}, "timestamp": {"type": "datetime"}, …},
+  "relations": {"user": "User"}
+}
+
+// mappings.json：对象存在哪张表，业务上叫什么（label 由人补上）
+"Post": {"label": "动态", "table": "post", "fields": {"user": "user_id"}}"""
+
+# Part of the real output on microblog, with "动态" as the label of Post.
+ONTOLOGY_OUTPUT = """\
+业务对象 动态（Post）
+存在表 post「动态」（模型 Post，app/models.py:287）
+直接读写它的代码：6 处
+  app/main/routes.py:54  explore（读）
+  …
+读写它的接口：10 个
+  GET /explore  [读]
+  …"""
+
+
+def _ontology() -> str:
+    return (
+        '<section>' + _head("ontology", "按业务名称查，从代码生成本体初稿",
+                            "业务人员说“动态”，代码里是 post 表。项目里有 ontology/ 目录时，两边就接得起来。"
+                            "还没有的话，先从代码生成初稿，再请人确认。")
+        + "<h3>长什么样</h3><p>一个文件夹，里面是 JSON 文本文件，格式由 ontology-core 规定。最要紧的是两个，以 microblog 的“动态”为例，有删节：</p>"
+        + f"<pre><code>{html.escape(ONTOLOGY_FILES)}</code></pre>"
+        '<p class="sub after">初稿里还有 <code>manifest.json</code>（名称和版本）、<code>aliases.json</code>（别的叫法）、'
+        "<code>capabilities.json</code>（对外提供的操作）、<code>probes.json</code>（验收问题），"
+        "以及给人看的 <code>review.md</code>（要确认的地方和代码出处）。</p>"
+        + "<h3>怎么生成</h3>"
+        + f"<pre><code>{html.escape(ONTOLOGY_COMMANDS)}</code></pre>"
+        + "<h3>怎么调用</h3>"
+        + _table(("谁来用", "怎么用"), [
+            ("人，在命令行", "<code>reqkb impact 动态</code>、<code>reqkb chain 动态</code>"),
+            ("人，在网页", "<code>reqkb trace</code> 生成的两个网页，表名旁边写着业务名称"),
+            ("AI 助手", "装好技能后直接问“改动态会影响谁？”"),
+            ("脚本和程序", "<code>reqkb impact 动态 --json</code>，<code>kind</code> 是 <code>object</code>"),
+            ("MCP", "还不支持，只能按表名查"),
+        ])
+        + '<p class="sub after">在公开项目 microblog 上查“动态”的真实输出，有删节：</p>'
+        + f'<pre><code><span class="c">$ reqkb impact 动态</span>\n{html.escape(ONTOLOGY_OUTPUT)}</code></pre>'
+        '<p class="sub after"><b>初稿要先删再补。</b>代码用到的每张表都会列出来，其中很多不是业务对象。'
+        "没有声明外键、只从联表查询看出来的关系会标“待确认”。"
+        "真实的对应关系不要放进公开仓库，可以放在别处，用 <code>--ontology</code> 指明。</p>"
+        '<div class="hero-actions after"><a class="btn btn-secondary" href="docs/ontology.html">'
+        "文件格式、规则和限制</a></div></section>")
 
 
 def _scenarios() -> str:
@@ -306,6 +379,6 @@ def _feedback() -> str:
 
 
 def developers_html(*, prompt: str, catalog: str, demo: dict) -> str:
-    page = "".join((_hero(), _why(), figures_html(), _features(), _demo(demo), _scenarios(), _languages(),
+    page = "".join((_hero(), _why(), figures_html(), _features(), _demo(demo), _ontology(), _scenarios(), _languages(),
                     _accuracy(), _rules(), _install(), _use(prompt), _compare(), _faq(), catalog, _feedback()))
     return re.sub(r'href="(?!https?:|#)', 'href="../', page)

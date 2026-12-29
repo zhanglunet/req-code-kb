@@ -661,6 +661,9 @@ blockquote p { margin: 0; }
 .ask-panel pre { white-space: pre-wrap; margin: 0; }
 .use-steps { margin: 14px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.7; color: var(--muted); }
 .use-steps li + li { margin-top: 12px; }
+.object-card dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 14px 0 0; font-size: 15px; }
+.object-card dt { color: var(--muted); }
+.object-card dd { margin: 0; }
 .use-steps b { display: block; color: var(--ink); }
 .use-steps pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font-size: 13px; }
 .ask-panel h3 { margin: 22px 0 8px; font-size: 15px; }
@@ -669,6 +672,52 @@ blockquote p { margin: 0; }
 @media (max-width: 900px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .fig-people { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 620px) { .g2, .g4 { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------- Map of business objects */
+.omap { margin-top: 18px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.omap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.omap-modes { display: inline-flex; padding: 3px; background: var(--surface-subtle); border: 1px solid var(--line); border-radius: var(--radius-pill); }
+.omap-modes button { min-height: 34px; padding: 0 16px; font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-pill); cursor: pointer; }
+.omap-modes button[aria-pressed="true"] { color: var(--bg); background: var(--ink); font-weight: 600; }
+.omap-tip { margin: 0; font-size: 13px; color: var(--muted); }
+.omap[data-view="flat"] .omap-tip span { display: none; }
+.omap-stage { position: relative; margin-top: 12px; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.omap[data-view="3d"] .omap-stage { touch-action: pan-y; cursor: grab; }
+.omap[data-view="3d"] .omap-stage:active { cursor: grabbing; }
+.omap-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.omap-req, .omap-plane-req, .omap-name-req { --c: var(--purple); --s: var(--purple-soft); }
+.omap-object, .omap-plane-object, .omap-name-object { --c: var(--accent); --s: var(--accent-soft); }
+.omap-table, .omap-plane-table, .omap-name-table { --c: var(--green); --s: var(--green-soft); }
+.omap-page, .omap-plane-page, .omap-name-page { --c: var(--blue); --s: var(--blue-soft); }
+.omap-plane { fill: var(--s); fill-opacity: 0.5; stroke: var(--c); stroke-opacity: 0.45; }
+.omap-line { stroke: var(--muted); stroke-opacity: 0.35; stroke-width: 1; }
+.omap-same { stroke-dasharray: 4 4; }
+.omap-chosen .omap-line { stroke-opacity: 0.07; }
+.omap-chosen .omap-line.on { stroke: var(--ink); stroke-opacity: 0.75; stroke-width: 1.8; }
+.omap-name { position: absolute; left: 0; top: 0; width: 100px; font-size: 12px; line-height: 1.4; color: var(--muted); pointer-events: none; }
+.omap-name b { display: block; font-size: 14px; color: var(--c); }
+.omap-node { position: absolute; left: 0; top: 0; padding: 4px 10px; font: inherit; font-size: 13px; line-height: 1.5; white-space: nowrap; color: var(--ink); background: var(--surface); border: 1px solid var(--c); border-radius: var(--radius-pill); cursor: pointer; }
+.omap-node:hover { background: var(--s); }
+.omap-object { font-size: 15px; font-weight: 700; background: var(--s); }
+.omap-table { font-family: var(--font-mono); font-size: 12px; }
+.omap-chosen .omap-node:not(.on) { opacity: 0.28; }
+.omap-node[aria-pressed="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.omap-about { min-height: 172px; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.omap-about h3 { margin: 0 0 8px; font-size: 16px; color: var(--ink); }
+.omap-about dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+.omap-about dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .omap { padding: 12px 10px; }
+  .omap-name { width: auto; white-space: nowrap; }
+  .omap-name b { display: inline; margin-right: 6px; }
+  .omap-node { padding: 3px 8px; font-size: 12px; }
+  .omap-object { font-size: 14px; }
+  /* No room for every name in space: those not chosen are dots. */
+  .omap[data-view="3d"] .omap-req:not(.on), .omap[data-view="3d"] .omap-page:not(.on) { width: 14px; height: 14px; padding: 0; font-size: 0; background: var(--c); }
+  .omap[data-view="3d"] .omap-req:not(.on)::after, .omap[data-view="3d"] .omap-page:not(.on)::after { content: ""; position: absolute; inset: -9px; }
+  .omap[data-view="3d"] .omap-node.on { font-size: 11px; padding: 2px 6px; }
+  .omap[data-view="3d"] .omap-object.on { font-size: 13px; }
+}
 
 /* ---------------------------------------------------------- Evaluation */
 .page-evaluation { --chart: #2a78b5; }

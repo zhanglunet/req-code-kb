@@ -97,6 +97,7 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
 | `home.py` | 首页：写给业务人员，场景、例子、要准备什么、怎么用 |
+| `object_map.py`、`templates/object-map.js` | 首页最前面的三维图。关系从 `demo/microblog/answers.json` 算，中文名称写在 `demo/microblog/objects.json` |
 | `developers.py` | 开发人员页：功能、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
 | `graph/`、`knowledge.py` | 开源代码知识图谱的数据，由 `tools/site_graph.py` 生成；以及生成网页的代码 |
 | `evaluation.py` | 评测页：每个项目的分数、说错的数量、每轮的变化 |

@@ -819,6 +819,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '</div></div></section>'
     )
 
+    shutil.copy(ROOT / "templates" / "object-map.js", out_dir / "assets" / "object-map.js")
     (out_dir / "developers").mkdir()
     for url, root, title, description, content in (
         ("index.html", "", "首页",
@@ -830,7 +831,8 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     ):
         (out_dir / url).write_text(render_template(
             "base.html", title=title, description=description, body_class="page-home", root=root,
-            content=content, generated=generated, mermaid=""), encoding="utf-8")
+            content=content, generated=generated,
+            mermaid="" if root else '<script src="assets/object-map.js" defer></script>'), encoding="utf-8")
     sitemap = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
