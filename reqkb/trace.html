@@ -57,6 +57,26 @@ li details { margin: 0; font-size: 13px; } li summary { margin: 0; }
 .node small { display: block; font-size: 12px; } .node.me { background: var(--soft); }
 blockquote { white-space: pre-line; margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: 13px; }
 details { margin-top: 12px; } summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+.omap { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 10px 0 18px; }
+.omap .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; color: var(--muted); }
+.omap button, .omap select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; cursor: pointer; max-width: 100%; }
+.omap .bar button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.omap :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stage { position: relative; overflow: hidden; margin: 10px 0; user-select: none; -webkit-user-select: none; }
+.solid .stage { touch-action: pan-y; cursor: grab; }
+.stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.l0 { --s: #8b5cf6; } .l1 { --s: #d97706; } .l2 { --s: #16875a; } .l3 { --s: #2f6fde; }
+.stage polygon { fill: var(--s); fill-opacity: .1; stroke: var(--s); stroke-opacity: .5; }
+.stage line { stroke: var(--muted); stroke-opacity: .25; } .stage line.lit { stroke: var(--ink); stroke-opacity: .7; stroke-width: 1.6; }
+.stage line.same { stroke-dasharray: 4 4; }
+.stage .layer { position: absolute; left: 0; top: 0; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.layer::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--s); margin-right: 6px; }
+.stage .dot { position: absolute; left: 0; top: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; padding: 3px 10px; color: var(--ink); background: var(--card); border: 1px solid var(--s); border-radius: 14px; }
+.stage .dot.l1 { font-weight: 700; } .stage .dot.l2, .stage .dot.l3 { font-family: var(--mono); font-size: 12px; }
+.stage .dot:not(.lit) { opacity: .6; } .stage .dot:hover { opacity: 1; text-decoration: none; background: var(--soft); }
+.stage .dot[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.solid.many .dot:not(.lit) { width: 14px; height: 14px; padding: 0; font-size: 0; background: var(--s); }
+@media (max-width: 640px) { .omap { padding: 12px 10px; } .stage .dot { max-width: 138px; padding: 2px 8px; font-size: 12px; } .stage .dot.l2, .stage .dot.l3 { font-size: 11px; } }
 </style>
 </head>
 <body>
@@ -228,6 +248,7 @@ function mapPage() {
     off ? el("p", {class: "note"}, `${all.length} 条需求里，${off} 条的代码写好了，但按导入关系看，运行程序时走不到。`) : "",
     missed ? el("p", {class: "note"}, `${all.length} 条需求里，${missed} 条的代码没有分析，不知道有没有接进程序。${UNREAD}`) : "",
     legend(all),
+    objectMap(),
     tableOverview(),
     W ? el("h2", null, "每项能力的需求") : "",
     el("div", {class: "cards"}, O.capabilities.map(c => {
@@ -350,6 +371,170 @@ function tableOverview() {
     graph([{title: "业务能力", nodes}, {title: "数据表", nodes: [...tables].sort().map(tableNode)}], edges, "minmax(0,1fr) minmax(0,1fr)")];
 }
 
+// --- business objects, in space or flat ---
+const LAYERS = ["需求", "业务对象", "数据表", W && W.noun === "接口" ? "接口" : "页面和接口"];
+const OBJECTS = W ? (D.ontology?.objects || []).filter(o => o.table) : [];
+const seen = {solid: true, turn: -.4, tilt: .42, mix: 1, chosen: null, moved: false};  // kept from page to page
+function objectMap() {
+  if (!OBJECTS.length) return "";
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const label = o => o.label || o.name, lost = D.ontology.objects.filter(o => !o.table);
+  const changedBy = t => [...reqs.values()].filter(r => W.requirements[r.key]?.tables.some(x => x.changed && x.name === t));
+  const usedBy = t => [...handlers].filter(([, all]) => all.some(r => t in r.tables)).map(([id]) => id);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), about = el("div", {"aria-live": "polite"});
+  svg.setAttribute("aria-hidden", "true");
+  const shape = (tag, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", tag); s.setAttribute("class", cls); return s; };
+  const names = LAYERS.map((name, i) => el("div", {class: "layer l" + i}, name)), planes = LAYERS.map((_, i) => shape("polygon", "l" + i));
+  const stage = el("div", {class: "stage"}, svg, names);
+  const pick = el("select", {"aria-label": "选一个业务对象"}, OBJECTS.map(o => el("option", {value: o.type}, label(o))));
+  const modes = [[true, "三维"], [false, "平面"]].map(([solid, name]) => { const b = el("button", {type: "button"}, name); b.solid = solid; return b; });
+  const tip = el("span", null, "左右拖动可以转。");
+  const root = el("div", {class: "omap"}, el("div", {class: "bar"}, modes, pick, tip), stage, about);
+  const mostUsed = () => OBJECTS.map(o => [usedBy(o.table).length, o]).reduce((a, b) => b[0] > a[0] ? b : a)[1];
+  let nodes = [], lines = [], plan = [], W0 = 0, H = 0, moving = 0, down = null, dragged = false;
+
+  const press = (node, act) => { node.addEventListener("click", act); return node; };
+  function build() {
+    const chosen = OBJECTS.find(o => o.type === seen.chosen) || mostUsed(), narrow = W0 < 640, most = narrow ? 4 : 8;
+    seen.chosen = pick.value = chosen.type;
+    nodes.forEach(n => n.el.remove());
+    nodes = []; lines = [];
+    const add = (layer, id, lit, dot) => { dot.classList.add("dot", "l" + layer); dot.classList.toggle("lit", lit); stage.append(dot); const n = {layer, id, el: dot}; nodes.push(n); return n; };
+    const join = (a, b, lit) => lines.push({a, b, el: shape("line", (lit ? "lit" : "") + (a.layer === b.layer ? " same" : ""))});
+    const button = (text, o) => press(el("button", {type: "button", title: text, "aria-label": text}, text), () => { seen.chosen = o.type; build(); });
+    const near = new Set(OBJECTS.filter(o => chosen.related.includes(o.type) || o.related.includes(chosen.type)).map(o => o.type));
+    const across = Math.ceil(Math.sqrt(OBJECTS.length * (narrow ? 1 : 1.5))), deep = Math.ceil(OBJECTS.length / across), at = new Map(), held = new Map();
+    OBJECTS.forEach((o, i) => {
+      const own = o === chosen, n = add(1, o.type, own || near.has(o.type), button(label(o), o)), row = Math.floor(i / across);
+      n.el.setAttribute("aria-pressed", own);
+      n.x = across > 1 ? ((i % across + (row % 2 ? .5 : 0)) / (across - (deep > 1 ? .5 : 1))) * 1.6 - .8 : 0;
+      n.z = deep > 1 ? .8 - row / (deep - 1) * 1.6 : 0;
+      at.set(o.type, n);
+      if (!held.has(o.table)) held.set(o.table, Object.assign(add(2, o.table, false, button(o.table, o)), {x: n.x, z: n.z}));
+      if (o.table === chosen.table) held.get(o.table).el.classList.add("lit");
+      join(n, held.get(o.table), own);
+    });
+    for (const o of OBJECTS) for (const to of o.related) if (at.has(to) && to !== o.type) join(at.get(o.type), at.get(to), o === chosen || to === chosen.type);
+    const by = changedBy(chosen.table), used = usedBy(chosen.table);
+    const spread = (own, layer, make, from) => own.slice(0, most).forEach((id, i, all) => {
+      const cols = Math.min(all.length, narrow ? 2 : 4), rows = Math.ceil(all.length / cols), row = Math.floor(i / cols), n = add(layer, id, true, make(id));
+      n.x = cols > 1 ? i % cols / (cols - 1) * 1.5 - .75 + (row % 2 ? .1 : -.1) : 0;
+      n.z = rows > 1 ? .6 - row / (rows - 1) * 1.2 : 0;
+      n.el.setAttribute("draggable", "false");
+      join(from, n, true);
+    });
+    spread(by, 0, r => el("a", {href: reqHref(r.key), title: `${r.name}　${aim(r)}`}, aim(r)), at.get(chosen.type));
+    spread(used, 3, id => { const r = handlers.get(id)[0], text = urlText(r.url); return el(D.chain_page ? "a" : "span", {href: D.chain_page ? D.chain_page + "#" + encodeURIComponent("r" + r.i) : null, title: text}, brief(text)); }, held.get(chosen.table));
+    svg.replaceChildren(...[...planes].reverse(), ...lines.map(l => l.el));
+    root.classList.toggle("many", OBJECTS.length > (narrow ? 5 : 12));
+    const rest = (all, what) => all.length > most ? small(`图上只画了 ${most} ${what}。`) : "";
+    about.replaceChildren(el("h3", null, `${label(chosen)}${chosen.label ? `（${chosen.name}）` : ""}`),
+      el("p", null, "存在表 ", chainLink("t" + chosen.table, chosen.table), "。", chosen.aliases.length ? `也叫 ${chosen.aliases.join("、")}。` : "",
+        near.size ? `和${OBJECTS.filter(o => near.has(o.type)).map(o => `“${label(o)}”`).join("、")}有关。` : ""),
+      el("p", null, `改过它的需求：${by.length} 条。`, rest(by, "条"), " ", by.slice(0, 40).map(r => tag(r.key)), by.length > 40 ? "等" : ""),
+      el("p", null, `用到它的${NOUN}：${used.length} 个。`, rest(used, "个"), used.length > most && D.chain_page ? el("a", {href: D.chain_page + "#" + encodeURIComponent("t" + chosen.table)}, "看全部") : ""));
+    arrange();
+  }
+
+  // Flat: a band for each layer, with as many rows as the names need.
+  function arrange() {
+    root.classList.remove("solid");
+    nodes.forEach(n => { n.w = n.el.offsetWidth; });
+    root.classList.toggle("solid", seen.solid);
+    let top = 0;
+    plan = LAYERS.map((_, layer) => {
+      const start = top;
+      let x = 14, y = top + 50;
+      for (const n of nodes.filter(n => n.layer === layer)) {
+        if (x + n.w > W0 - 14 && x > 14) { x = 14; y += 38; }
+        n.fx = x + n.w / 2; n.fy = y; x += n.w + 10;
+      }
+      top = y + 24 + 26;
+      return [[1, start + 1], [W0 - 1, start + 1], [W0 - 1, y + 24], [1, y + 24]];
+    });
+    H = seen.solid ? (W0 < 640 ? 500 : 640) : top - 26;
+    stage.style.height = H + "px";
+    tip.hidden = !seen.solid;
+    modes.forEach(b => b.setAttribute("aria-pressed", b.solid === seen.solid));
+    place();
+  }
+  const CORNERS = [[-1.06, 1.06], [1.06, 1.06], [1.06, -1.06], [-1.06, -1.06]];
+  function space(x, layer, z) {
+    const narrow = W0 < 640, {turn, tilt} = seen, X = x * (narrow ? W0 * .36 : Math.min(W0 * .36, 400)), Y = (layer - 1.5) * 160, Z = z * -140;
+    const x1 = X * Math.cos(turn) + Z * Math.sin(turn), z1 = Z * Math.cos(turn) - X * Math.sin(turn);
+    const s = 1300 / (1300 + Y * Math.sin(tilt) + z1 * Math.cos(tilt));
+    return [x1 * s, (Y * Math.cos(tilt) - z1 * Math.sin(tilt)) * s, s];
+  }
+  function place() {
+    // However it is turned, all four layers stay inside the stage.
+    const all = LAYERS.flatMap((_, l) => CORNERS.map(c => space(c[0], l, c[1]))), xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], side = W0 < 640 ? 24 : 70;
+    const k = Math.min(1, (W0 - 2 * side) / (x1 - x0), (H - 50) / (y1 - y0));
+    const to = (x, layer, z) => { const p = space(x, layer, z); return [W0 / 2 + k * (p[0] - (x0 + x1) / 2), (H + 16) / 2 + k * (p[1] - (y0 + y1) / 2), p[2]]; };
+    const mid = (a, b) => a + (b - a) * seen.mix;
+    LAYERS.forEach((_, layer) => {
+      const corners = CORNERS.map(c => to(c[0], layer, c[1])), low = corners.reduce((a, b) => b[0] < a[0] ? b : a);
+      planes[layer].setAttribute("points", corners.map((p, i) => `${mid(plan[layer][i][0], p[0])},${mid(plan[layer][i][1], p[1])}`).join(" "));
+      names[layer].style.transform = `translate(${mid(14, Math.max(2, low[0] - side + 4))}px,${mid(plan[layer][0][1] + 6, low[1] - 34)}px)`;
+    });
+    for (const n of nodes) {
+      const p = to(n.x, n.layer, n.z), half = seen.solid ? Math.min(n.w, n.el.offsetWidth) / 2 + 2 : 0;
+      n.px = mid(n.fx, Math.max(half, Math.min(W0 - half, p[0]))); n.py = mid(n.fy, p[1]);
+      n.el.style.transform = `translate(-50%,-50%) translate(${n.px}px,${n.py}px)`;
+      n.el.style.zIndex = Math.round(p[2] * 100) + (n.el.classList.contains("lit") ? 200 : 0);
+    }
+    for (const {a, b, el: line} of lines) for (const [name, value] of [["x1", a.px], ["y1", a.py], ["x2", b.px], ["y2", b.py]]) line.setAttribute(name, value);
+  }
+  function animate(time, step) {
+    cancelAnimationFrame(moving);
+    if (calm) { step(1); place(); return; }
+    let start = null;
+    const tick = now => { start ??= now; const part = Math.min(1, (now - start) / time); step(part); place(); if (part < 1 && root.isConnected) moving = requestAnimationFrame(tick); };
+    moving = requestAnimationFrame(tick);
+  }
+  modes.forEach(b => press(b, () => {
+    if (b.solid === seen.solid) return;
+    seen.solid = b.solid;
+    arrange();
+    const from = seen.mix, to = b.solid ? 1 : 0;
+    animate(500, part => { seen.mix = from + (to - from) * (1 - (1 - part) ** 3); });
+  }));
+  pick.addEventListener("change", () => { seen.chosen = pick.value; build(); });
+  // touch-action is pan-y: a finger that moves up or down scrolls the page.
+  stage.addEventListener("pointerdown", e => { dragged = false; if (seen.solid && e.button === 0) down = {x: e.clientX, y: e.clientY, id: e.pointerId}; });
+  stage.addEventListener("pointermove", e => {
+    if (!down || e.pointerId !== down.id) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (!dragged) { if (Math.abs(dx) + Math.abs(dy) < 6) return; dragged = seen.moved = true; stage.setPointerCapture(e.pointerId); cancelAnimationFrame(moving); seen.mix = 1; }
+    seen.turn += dx * .006;
+    if (e.pointerType !== "touch") seen.tilt = Math.max(.12, Math.min(.95, seen.tilt + dy * .004));
+    down.x = e.clientX; down.y = e.clientY;
+    place();
+  });
+  const end = () => { down = null; setTimeout(() => { dragged = false; }); };
+  ["pointerup", "pointercancel"].forEach(name => stage.addEventListener(name, end));
+  stage.addEventListener("pointerleave", () => { if (!dragged) down = null; });
+  stage.addEventListener("click", e => { if (dragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+  stage.addEventListener("dragstart", e => e.preventDefault());
+
+  root.draw = () => {
+    if (stage.clientWidth === W0) return;
+    W0 = stage.clientWidth;
+    seen.mix = seen.solid ? 1 : 0;
+    build();
+    // One slow turn at first, to show that it has depth.
+    if (seen.solid && !seen.moved && !calm) { seen.moved = true; const from = seen.turn; animate(4000, part => { seen.turn = from + Math.sin(part * Math.PI * 2) * .35; }); }
+  };
+  return [el("h2", null, "业务对象"), el("p", {class: "muted"}, "选一个业务对象，看它存在哪张表、哪些需求改过它、谁在用。"), root,
+    lost.length ? el("p", {class: "muted"}, `另有 ${lost.length} 个业务对象没有对上表，没有画出来：${some(lost.map(label), 20)}。`) : ""];
+}
+// The end of an address tells more than its start.
+const brief = url => {
+  const at = url.indexOf(" ") + 1, parts = url.slice(at).split("/");
+  return parts.length > 3 && url.length - at > 22 ? `${url.slice(0, at)}…/${parts.filter((p, i) => p || i < parts.length - 1).slice(-2).join("/")}` : url;
+};
+const aim = r => O ? goal(r) : r.title;
+
 function webOfRequirement(key) {
   if (!W) return "";
   const w = W.requirements[key];
@@ -432,6 +617,7 @@ function homePage() {
   return [el("h1", null, "需求改了哪些代码"),
     el("p", {class: "muted"}, `${D.repo.replace("https://github.com/", "")}，截至 ${D.date} 的 `, out("/commit/" + D.commit, D.commit.slice(0, 7)),
       `。${all.length} 条需求，来自 ${named} 个能对上编号的提交。另有 `, link("#/none", `${D.commits.length - named} 个提交没写编号`), "，对不上需求。"),
+    (m => m ? [m, el("h2", null, "全部需求")] : "")(O ? "" : objectMap()),
     all.length ? list(all.map(r => reqRow(r))) : el("p", {class: "note"}, "提交里没有找到需求编号。可以用 --id 指定编号的写法。"),
     D.predicted.length ? [el("h2", null, "还没有提交的需求"), el("p", {class: "note"}, "下面的文件是预测，多数可能不用改。"),
       list(D.predicted.map(p => li(row([p.name], `预测 ${p.files.length} 个文件`),
@@ -463,7 +649,7 @@ function searchPage(text) {
   return [el("h1", null, `“${text}”`), found.length ? found : el("p", null, "没找到。换个词，或者只输编号里的数字。")];
 }
 
-const draw = () => main.querySelectorAll(".graph").forEach(g => g.draw());
+const draw = () => main.querySelectorAll(".graph, .omap").forEach(g => g.draw());
 function show() {
   const [, page, ...rest] = location.hash.split("/"), text = box.value.trim();
   const arg = rest[0] ? decodeURIComponent(rest[0]) : "";
