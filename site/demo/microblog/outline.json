@@ -1,0 +1,37 @@
+{
+  "id": "Chapter \\d+",
+  "entries": {"microblog.py": "微博网站"},
+  "capabilities": [
+    {"id": "account", "name": "账号和登录", "about": "注册、登录、找回密码和个人主页"},
+    {"id": "posts", "name": "动态和关注", "about": "发动态、看动态、关注别人、搜索和翻译"},
+    {"id": "message", "name": "私信和导出", "about": "给别人发私信，把自己的动态导出来"},
+    {"id": "look", "name": "页面和语言", "about": "页面外观、时间显示和多种语言"},
+    {"id": "open", "name": "对外接口", "about": "让手机应用等其他程序也能用这个网站"},
+    {"id": "base", "name": "搭建和上线", "about": "搭起网站、保存数据、处理错误、部署到服务器"}
+  ],
+  "requirements": {
+    "Chapter 1": {"capability": "base", "goal": "搭起一个能打开的空网站"},
+    "Chapter 2": {"capability": "look", "goal": "所有页面共用一套外观"},
+    "Chapter 3": {"capability": "account", "goal": "让用户能填写登录表单"},
+    "Chapter 4": {"capability": "base", "goal": "把用户和动态长期保存下来"},
+    "Chapter 5": {"capability": "account", "goal": "让用户能注册、登录和退出"},
+    "Chapter 6": {"capability": "account", "goal": "每个用户有自己的主页和头像，能改简介"},
+    "Chapter 7": {"capability": "base", "goal": "出错时给用户友好的提示，并通知管理员"},
+    "Chapter 8": {"capability": "posts", "goal": "让用户能关注别人，只看关注的人的动态"},
+    "Chapter 9": {"capability": "posts", "goal": "让用户能发动态，动态多了可以翻页看"},
+    "Chapter 10": {"capability": "account", "goal": "忘记密码时，可以用邮件重设"},
+    "Chapter 11": {"capability": "look", "goal": "把页面做得更好看"},
+    "Chapter 12": {"capability": "look", "goal": "按用户所在的时区显示时间"},
+    "Chapter 13": {"capability": "look", "goal": "页面能显示成不同的语言"},
+    "Chapter 14": {"capability": "posts", "goal": "看不懂的动态可以当场翻译"},
+    "Chapter 15": {"capability": "base", "goal": "整理代码的结构，方便以后加功能"},
+    "Chapter 16": {"capability": "posts", "goal": "用关键词搜索动态"},
+    "Chapter 17": {"capability": "base", "goal": "把网站部署到 Linux 服务器"},
+    "Chapter 18": {"capability": "base", "goal": "把网站部署到 Heroku 云平台"},
+    "Chapter 19": {"capability": "base", "goal": "把网站打包成容器，方便部署"},
+    "Chapter 20": {"capability": "posts", "goal": "鼠标停在名字上，就能看到这个人的简介"},
+    "Chapter 21": {"capability": "message", "goal": "让用户能互发私信，有新消息时提醒"},
+    "Chapter 22": {"capability": "message", "goal": "用户可以导出自己的全部动态，在后台慢慢处理"},
+    "Chapter 23": {"capability": "open", "goal": "让其他程序也能读写用户信息"}
+  }
+}

@@ -1,4 +1,4 @@
-"""The homepage's three figures: what a change touches, how to set up and
+"""The developer page's three figures: what a change touches, how to set up and
 use reqkb, and how it works inside. Plain HTML, laid out in style.css, so
 they reflow on a phone and follow the theme."""
 

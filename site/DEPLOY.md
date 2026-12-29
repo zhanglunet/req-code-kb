@@ -1,4 +1,4 @@
-# 部署方案：req-code-kb 知识库网站 → Cloudflare Pages
+# 部署方案：码需知（req-code-kb）网站 → Cloudflare Pages
 
 > 当前站点由 Cloudflare Pages 自动部署，地址为 https://req-code-kb.pages.dev。
 > 下文保留首次部署时的 A/B 方案。
@@ -6,7 +6,7 @@
 ## 站点名称与域名（#16）
 
 - **保留现有域名。** 继续使用 `req-code-kb.pages.dev`。现有链接可直接访问，当前没有自定义域名或 DNS 迁移需求。
-- **保留现有站名。** 继续用「需求代码知识库」。这个名称说明知识库由需求驱动，也与当前首页标题一致。
+- **站名。** 简称「码需知」，全称「需求代码知识库」，英文名 reqkb（Requirement Code Knowledge Base），2026-12-29 定。命令名和仓库名不变。
 
 2026-11-28 核对首页返回 HTTP 200，页面主标题为「需求代码知识库」。
 

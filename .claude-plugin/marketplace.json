@@ -1,6 +1,6 @@
 {
   "name": "req-code-kb",
-  "description": "reqkb：需求和代码互查",
+  "description": "码需知 reqkb（需求代码知识库）：需求和代码互查",
   "owner": {"name": "zhanglunet"},
   "plugins": [
     {

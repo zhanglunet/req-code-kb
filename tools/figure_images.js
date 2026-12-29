@@ -1,4 +1,4 @@
-// Pictures of the homepage's figures (site/figures.py) for the README and
+// Pictures of the developer page's figures (site/figures.py) for the README and
 // docs/, light and dark. Run again after changing a figure:
 //
 //   python3 site/sitegen.py --out /tmp/site
@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const NAMES = ['problem', 'usage', 'inside'];
 
 (async () => {
-  const page_url = pathToFileURL(path.resolve(process.argv[2], 'index.html')).href;
+  const page_url = pathToFileURL(path.resolve(process.argv[2], 'developers', 'index.html')).href;
   const out = path.join(__dirname, '..', 'docs', 'images');
   const browser = await chromium.launch();
   for (const theme of ['light', 'dark']) {

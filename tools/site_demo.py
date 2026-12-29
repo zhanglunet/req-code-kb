@@ -112,7 +112,9 @@ def ask_project(project: dict, repo: Path) -> None:
     (out / "answers.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if project.get("map"):
-        reqkb("trace", "--out", str(out / "map.html"), "--chain", str(out / "chain.html"))
+        # outline.json says in plain words what each requirement is for.
+        reqkb("trace", "--map", str(out / "outline.json"),
+              "--out", str(out / "map.html"), "--chain", str(out / "chain.html"))
     else:
         reqkb("chain", "--out", str(out / "chain.html"))
     (out / "LICENSE.txt").write_text(
