@@ -22,7 +22,7 @@ reqkb = "reqkb.cli:main"
 packages = ["reqkb"]
 
 [tool.setuptools.package-data]
-reqkb = ["chain.html", "trace.html"]
+reqkb = ["chain.html", "confirm.html", "trace.html"]
 
 [tool.setuptools.dynamic]
 optional-dependencies.languages = {file = ["requirements-treesitter.txt"]}

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | `reqkb-impact` | 改代码前查影响 | “改 `save` 这个函数会影响谁？”“这个文件是为哪些需求写的？” |
 | `reqkb-chain` | 从接口或表查调用链 | “`POST /posts` 会写哪些表？”“哪些接口在用 `post` 表？” |
+| `reqkb-ontology` | 从代码生成本体初稿，用大白话请业务人员确认 | “给这个项目建本体，问我就行，我不懂技术” |
 | `reqkb-setup` | 给项目接入图谱 | “给这个项目接入 reqkb” |
 
 ## 安装
@@ -51,7 +52,7 @@ codex plugin add reqkb@req-code-kb
 
 每个工具选一种方式就行，都装会出现两份一样的技能。
 
-**手动安装**：把 [`plugins/reqkb/skills`](../plugins/reqkb/skills) 里的三个文件夹复制到项目的 `.claude/skills/`（Claude Code）或 `.agents/skills/`（Cursor 和 Codex）。
+**手动安装**：把 [`plugins/reqkb/skills`](../plugins/reqkb/skills) 里的四个文件夹复制到项目的 `.claude/skills/`（Claude Code）或 `.agents/skills/`（Cursor 和 Codex）。
 
 **Claude 网页端**：从 [Releases](https://github.com/zhanglunet/req-code-kb/releases/latest) 下载 zip，在技能页逐个上传。网页端读不到你电脑上的代码，要先让它能访问仓库。
 

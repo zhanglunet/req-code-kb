@@ -29,7 +29,9 @@ reqkb impact PRD-31 --json                     # 需求
 - 项目里有 `ontology/manifest.json` 时，用户说的业务对象可以直接查：`reqkb impact 订单 --json`。`kind` 为 `object`，`table` 是它的表和读写表的接口、需求，
   `code` 是直接读写它的函数。`table` 为空时看 `problem`，再用文本搜索。见[按业务对象查](https://github.com/zhanglunet/req-code-kb/blob/main/docs/ontology.md)。
 - 用户要建本体，或项目里还没有 `ontology/`：`reqkb ontology --out ontology-draft` 从代码写出初稿。里面的 `review.md` 列出了代码定不了的地方，
-  要逐条查业务资料或问用户，查不到就保留“待确认”，不要自己编。见[从代码生成初稿](https://github.com/zhanglunet/req-code-kb/blob/main/docs/ontology.md#从代码生成初稿)。
+  要逐条查业务资料或问用户，查不到就保留“待确认”，不要自己编。
+  用户不懂技术时，一次问一个大白话的问题；或者在 `confirm.json` 里补上中文建议，运行 `reqkb confirm ontology-draft` 生成网页给业务人员填，
+  再用 `--answers` 写回。见[从代码生成初稿](https://github.com/zhanglunet/req-code-kb/blob/main/docs/ontology.md#从代码生成初稿)。
 - 查的是最近一次提交，你还没提交的改动不在里面。
 - **没列出来不等于没有，而且漏掉时不一定有提示。** 只能说“reqkb 没有查到”，不能说“没有”“没用到”或“不受影响”：
   - 接口查不到，用文本搜索路由地址，再打开处理它的代码看。

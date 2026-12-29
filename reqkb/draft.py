@@ -14,6 +14,7 @@ import re
 from collections import defaultdict
 from collections.abc import Collection
 
+from . import confirm
 from .atoms import SnapshotError
 from .chain import MENTION, OPERATIONS, WRITE, _snake, noun, reach, tables_of
 from .ddl import INTEGER, NUMBER, STRING, Made, Schema
@@ -22,7 +23,7 @@ from .interfaces import DYNAMIC
 
 CORE_VERSION = "0.4.0"
 OPEN = "待确认"
-REVIEW = "review.md"
+REVIEW = confirm.REVIEW
 # The concepts of ontology-core 0.4.0; no entity may have the same name.
 _CORE = {"Agent", "Capability", "Contract", "Decision", "Document", "Evidence", "Meeting", "Organization",
          "Permission", "Person", "Project", "Task"}
@@ -240,7 +241,8 @@ def _entity(made: Made, types: dict[str, str], known: dict | None, relations: di
         if link := relations.get(column.name):
             name = re.sub(r"_?(?:id|ID|Id)$", "", column.name) or column.name
             name = column.name if name in taken or name in made.columns and name != column.name else name
-            found["relations"].append(place | link | {"name": name, "to": types.get(link["table"], "")})
+            found["relations"].append(place | link | {
+                "name": name, "to": types.get(link["table"], ""), "type": column.kind})
         elif made.key == [column.name]:
             continue
         else:
@@ -249,7 +251,10 @@ def _entity(made: Made, types: dict[str, str], known: dict | None, relations: di
                 "name": name, "type": column.kind, "written": column.written, "enum": column.enum,
                 "meanings": column.meanings, "unique": column.unique})
             if to := _guess(tables, made, column.name):
-                found["guesses"].append(place | {"table": to, "to": types.get(to, "")})
+                link = re.sub(r"_?(?:id|ID|Id)$", "", column.name)
+                found["guesses"].append(place | {
+                    "table": to, "to": types.get(to, ""), "type": column.kind,
+                    "name": column.name if link in made.columns else link})
         taken.add(name)
     for name, table, path, line in made.many:
         if name not in taken:
@@ -262,7 +267,8 @@ def _entity(made: Made, types: dict[str, str], known: dict | None, relations: di
 # --- the files ------------------------------------------------------------------------
 
 def files(found: dict, manifest: dict | None = None) -> dict[str, str]:
-    """The six files of ontology-core, and what is left to settle."""
+    """The six files of ontology-core, and what is left to settle: for
+    those who read code, and as questions for those who do not."""
     model, mappings = {}, {}
     for one in found["entities"]:
         core = one["type"].startswith("core:")
@@ -282,7 +288,7 @@ def files(found: dict, manifest: dict | None = None) -> dict[str, str]:
         if fields:
             mapping["fields"] = fields
         mappings[one["type"]] = mapping
-    made = "由 reqkb 从代码生成的初稿，还没有经过人确认。要确认的都列在 review.md。"
+    made = "由 reqkb 从代码生成的初稿。哪些确认过、哪些还没有，看 review.md。"
     documents = {
         "manifest.json": {"namespace": found["namespace"], "core_version": CORE_VERSION, "owner": OPEN,
                           "data_scope": {"visibility": OPEN}} | (manifest or {}),
@@ -292,8 +298,10 @@ def files(found: dict, manifest: dict | None = None) -> dict[str, str]:
         "aliases.json": {"aliases": {}},
         "probes.json": {"probes": [{"question": f"{OPEN}：写 3 到 5 个建好以后必须答得对的问题",
                                     "expect": f"{OPEN}：由业务人员给出答案"}]}}
+    asked = confirm.questions(found)
     return {name: json.dumps(document, ensure_ascii=False, indent=2) + "\n"
-            for name, document in documents.items()} | {REVIEW: review(found)}
+            for name, document in (documents | {confirm.QUESTIONS: asked}).items()} | {
+                REVIEW: review(found), confirm.PAGE_FILE: confirm.page(asked)}
 
 
 def _model(one: dict) -> dict:
@@ -313,7 +321,7 @@ def _model(one: dict) -> dict:
         if r["to"]:
             relations[r["name"]] = r["to"]
             if r["why"] == JOINED:
-                notes.append(f"关系 {r['name']} 是从联表查询看出来的，{OPEN}。")
+                notes.append(confirm.joined_note(r["name"]))
     found: dict = {"extends": one["extends"]} if one["extends"] else {}
     if one["says"]:
         notes.insert(0, one["says"])
@@ -387,7 +395,9 @@ def review(found: dict) -> str:
              f"从提交 `{found['commit'][:7]}` 的代码生成，有 {len(entities)} 个候选对象，按直接读写它的函数从多到少排。"
              "只读了代码，没有连数据库，也没有经过人确认。", "",
              "**先删再改**：只留下业务上真正关心的对象，日志、锁和同步状态这类技术表从 model.json 和 mappings.json 里一起删掉。"
-             "代码里没有的业务概念要自己加。改完用 ontology-core 的 `tools/validate.py` 检查格式；格式通过不等于内容正确。", ""]
+             "代码里没有的业务概念要自己加。",
+             "", f"**请业务人员确认**：把 `{confirm.PAGE_FILE}` 发给业务同事，打开就能填，不用看这份文件。"
+             f"发之前先在 `{confirm.QUESTIONS}` 里补上中文名称，再运行 `reqkb confirm`。", "", "改完用 ontology-core 的 `tools/validate.py` 检查格式；格式通过不等于内容正确。", ""]
     lines += [f"| 对象 | 表 | 直接读写它的函数 | 会用到它的{found['noun']} | 要确认 |", "| --- | --- | --- | --- | --- |"]
     lines += [f"| {title(one)} | `{one['table']}` | {len(one['code'])} | {len(one['entries'])} | {len(questions(one))} |"
               for one in entities]

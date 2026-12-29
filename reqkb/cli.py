@@ -16,6 +16,7 @@ Usage:
     python -m reqkb trace --repo <path-or-URL> --out trace.html
     python -m reqkb impact src/click/testing.py
     python -m reqkb ontology --out ontology-draft
+    python -m reqkb confirm ontology-draft --answers answers.txt
     python -m reqkb export --system shop --release 2027.1 --commit <sha> --out facts.jsonl
     python -m reqkb results --report junit.xml --commit <sha> --runtime "Python 3.13"
     python -m reqkb pending --kb kb
@@ -28,6 +29,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -37,7 +39,7 @@ from datetime import datetime, timezone
 from functools import partial
 from urllib.parse import quote
 
-from . import __version__, byname, capabilities, chain, draft, facts, impact, ontology, pending, schema
+from . import __version__, byname, capabilities, chain, confirm, draft, facts, impact, ontology, pending, schema
 from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
@@ -748,8 +750,54 @@ def cmd_ontology(args) -> int:
         return 0
     print("\n".join(draft.summary(found)))
     print(f"已写入：{args.out}/（先看其中的 {draft.REVIEW}，里面列出了要人确认的地方）")
+    _print_page(args.out, confirm.questions(found))
     print("这是初稿，不是事实。里面有真实的表名，不要放进公开仓库。")
     return 0
+
+
+def _print_page(folder: str, asked: dict) -> None:
+    print(f"给业务人员填的网页：{os.path.join(folder, confirm.PAGE_FILE)}（问 {sum(o['ask'] for o in asked['objects'])} 个对象）")
+    if count := confirm.in_english(asked):
+        print(f"  其中 {count} 个还只有英文名，业务人员可能看不懂。先让 AI 在 {confirm.QUESTIONS} 里补上大白话，"
+              f"再运行 reqkb confirm {shlex.quote(folder)} 重新生成。")
+
+
+def cmd_confirm(args) -> int:
+    def read(name: str) -> str:
+        try:
+            with open(name, encoding="utf-8-sig") as fh:
+                return fh.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SnapshotError(f"读不了 {name}：{exc}") from exc
+
+    documents = confirm.read_documents(lambda name: read(os.path.join(args.folder, name)))
+    asked = confirm.read_questions(read(os.path.join(args.folder, confirm.QUESTIONS)), documents)
+    if not args.answers:
+        _replace(args.folder, {confirm.PAGE_FILE: confirm.page(asked)})
+        _print_page(args.folder, asked)
+        return 0
+    answers = confirm.read_answers(read(args.answers))
+    changed, told = confirm.apply(documents, asked, answers)
+    review = os.path.join(args.folder, confirm.REVIEW)
+    text = confirm.report(told, answers)
+    _replace(args.folder, {name: json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+                           for name, document in changed.items() if document != documents[name]}
+             | {confirm.REVIEW: (read(review) if os.path.exists(review) else "") + text})
+    print(text.strip())
+    print(f"\n已写入 {args.folder}/，这份记录也加在 {confirm.REVIEW} 最后。")
+    return 0
+
+
+def _replace(folder: str, files: dict[str, str]) -> None:
+    """All of them are written before the first takes its place."""
+    try:
+        for name, text in files.items():
+            with open(os.path.join(folder, name + ".new"), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        for name in files:
+            os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
+    except OSError as exc:
+        raise SnapshotError(f"写不了 {folder}：{exc}") from exc
 
 
 def cmd_atoms(args) -> int:
@@ -983,6 +1031,12 @@ def main(argv=None) -> int:
     p_ontology.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
     p_ontology.add_argument("--json", action="store_true", help="另外把初稿和全部依据输出成 JSON")
     p_ontology.set_defaults(func=cmd_ontology, repo_url="")
+
+    p_confirm = sub.add_parser("confirm", help="the page on which people of the business confirm a draft, and their answers")
+    p_confirm.add_argument("folder", help="reqkb ontology 写出的初稿目录")
+    p_confirm.add_argument("--answers", default="", metavar="FILE",
+                           help="业务人员发回的答案，写进初稿。不加时按 confirm.json 重新生成网页")
+    p_confirm.set_defaults(func=cmd_confirm)
 
     p_export = sub.add_parser("export", help="the facts of one release as JSON Lines")
     p_export.add_argument("--system", required=True, help="系统的名字，各个版本要写得一样")
