@@ -91,6 +91,7 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `request` | 页面发出的请求没对上接口 |
 | `entry` | 起点有一部分看不懂，例如没找到处理它的函数 |
 | `declaration` | 一处接口或任务的声明看不懂，没有收录 |
+| `framework` | 用到了还不支持的框架，或者用到了支持的框架却没有找到接口 |
 | `file` | 这个代码文件没有分析 |
 | `language` | 有一种语言没有启用 |
 | `map` | `reqkb.json` 里有一处对不上这个提交 |

@@ -1142,8 +1142,15 @@ class Project:
                 base = self.texts(node.func.value, path, depth)
                 if base and name == "format":
                     return [re.sub(r"\{[^{}]*\}", HOLE, text) for text in base]
+                if base and name in ("removeprefix", "removesuffix") and node.args:
+                    cut = self.texts(node.args[0], path, depth)
+                    return [getattr(text, name)(cut[0]) for text in base] \
+                        if cut and len(cut) == 1 and HOLE not in cut[0] else None
                 if base and name in ("strip", "lower", "upper", "lstrip", "rstrip"):
                     return base
+                if name == "escape" and node.args and any(
+                        v.kind == "ext" and v.name == "re.escape" for v in self.eval(node.func, path)):
+                    return self.texts(node.args[0], path, depth)
             if name in ("text", "dedent", "SQL", "cleandoc", "str") and node.args:
                 return self.texts(node.args[0], path, depth)
             return None

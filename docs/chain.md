@@ -200,6 +200,8 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
 
 - **接口**：看路由声明，把蓝图、`include_router`、`include()` 的前缀拼成完整路径。Django 从 `ROOT_URLCONF` 开始。
   `i18n_patterns` 里的接口前面有语言，写成 `/<dynamic>/`。
+- **Django 的地址列表**：可以写在别的文件里、分几次拼起来，也可以由项目自己的函数返回，例如 `rest_path("users", GET=…, POST=…)`。
+  按方法分给不同函数的（`path(地址, 分发函数, {"GET": …})`），每个方法列成一个接口，分发函数标为“由框架调用”。
 - **Django REST framework**：路由器注册的 `ViewSet`、通用视图和 `@action` 都列成接口。增删改查没有自己写函数时，按框架的做法接着查：
   `queryset` 或 `get_queryset` 读哪张表，序列化器写哪张表，`perform_create`、`validate_xxx`、权限类等由框架调用的方法也算，标为“由框架调用”。
   嵌套的序列化器不一定有数据，它的表算“提到”。自动加的 `.json` 后缀写法不单独列。
@@ -236,7 +238,8 @@ Python：
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。
 - 没有写子类、直接在路由里用的视图，例如 `ListAPIView.as_view(queryset=...)` 和 `LoginView.as_view()`：接口会列出，不查框架替它读写的表。
 - `filterset_class` 查的表，以及 Django 自带的管理后台。
-- 用自己写的函数统一注册的路由。命令行和网页会列出这些声明的位置。
+- 运行时才拼出来的路由，例如循环一份清单、按名字导入的。
+- GraphQL、gRPC、Tornado、aiohttp、Django Ninja 等框架的接口。
 
 TypeScript 和 JavaScript：
 
@@ -260,6 +263,18 @@ TypeScript 和 JavaScript：
 - 存在变量里、后来才改的地址，例如 `ref("")`，当作运行时才知道。
 - 页面里的条件：只有管理员看得到的按钮，也会列在这个页面下。
 
+## 接口可能没找全
+
+有接口声明看不懂、有地址没有接进任何列表，或者用到了还不支持的框架时，每个回答都会带上一句提示，写明有几处、在哪里：
+
+```
+注意：接口可能没找全。有 4 处接口或任务的声明看不懂，没有收录：zerver/lib/integrations.py:386、zproject/urls.py:864 等；用到了 Tornado，还不支持，它的接口没有收录（zerver/tornado/application.py:19）。没列出不等于没有影响，请在源码里搜索确认。
+```
+
+- 命令行的 `chain`、`impact`、`trace`，两个网页的顶部，和 MCP 的回答里都有。
+- `--json` 和 MCP 里是 `incomplete` 字段：`text` 是这句话，`declarations` 是处数和前 5 个位置，`frameworks` 是不支持的框架。没有要提示的，命令行的 JSON 里是空值，MCP 里没有这个字段。`chain --json` 的 `unclear` 有全部位置。
+- 没有提示也不代表一定找全了：完全认不出来的写法，不会有提示。不支持的框架只查 Python。
+
 ## 准确程度
 
 ### 接口
@@ -281,6 +296,18 @@ TypeScript 和 JavaScript：
   `/search` 只标了“提到”。`/api/tokens` 的 2 个和 `/api/users` 等 3 个列表接口有表没查全，结果里标了“查不到去向”。
 - healthchecks 抽查了两批。第一批 12 个用来改进规则；改完后另抽 14 个，表都对，有 1 处读被标成“提到”，已修正。
 - mealie 只看了少量接口。它的查询大多经过一个通用仓库类，所以多数表只能标“提到”。
+
+2026-12-29 又在两个大项目上核对了地址。答案由 Django 自己加载项目的 `urls.py` 得到，其他代码用替身代替，所以只核对地址，没有核对函数和表：
+
+| 项目 | 以前找到的接口 | 现在 | Django 加载出的地址 | 其中找到的 | 用时 |
+| --- | --- | --- | --- | --- | --- |
+| [sentry](https://github.com/getsentry/sentry) | 0 | 1,332 | 965 | 965 | 约 4 分钟 |
+| [zulip](https://github.com/zulip/zulip) | 37 | 715 | 396 | 396 | 约 1 分钟 |
+
+- 一个地址有几种方法时算几个接口，所以接口比地址多。
+- 另外列出的地址，多数要打开某项设置才有，例如调试页面和付费功能，没有逐个核对。
+- zulip 的第三方消息接入地址在运行时才拼出来，没有收录，会提示。
+- [saleor](https://github.com/saleor/saleor) 主要用 GraphQL，只找到 9 个接口，会提示不支持。
 
 ### 接口以外的起点
 

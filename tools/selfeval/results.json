@@ -90,9 +90,9 @@
  },
  "linkding": {
   "routes": {
-   "found": 57,
+   "found": 58,
    "real": 59,
-   "wrong": 0
+   "wrong": 1
   },
   "tables": {
    "maybe": 18,
@@ -116,10 +116,10 @@
    "real": 490,
    "said doubtful": 8,
    "said seen": 469,
-   "said untested": 151,
+   "said untested": 152,
    "sure": 469
   },
-  "seconds": 19
+  "seconds": 12
  },
  "CTFd": {
   "routes": {
@@ -320,36 +320,36 @@
  },
  "Django-CRM": {
   "routes": {
-   "found": 342,
+   "found": 347,
    "real": 347,
    "wrong": 0
   },
   "tables": {
-   "maybe": 708,
-   "missed": 1788,
-   "missed silently": 90,
-   "own maybe": 708,
-   "own missed": 1788,
+   "maybe": 719,
+   "missed": 1723,
+   "missed silently": 13,
+   "own maybe": 719,
+   "own missed": 1723,
    "own real": 4905,
-   "own sure": 2409,
+   "own sure": 2463,
    "real": 4905,
-   "said doubtful": 114,
-   "said seen": 2656,
-   "said untested": 8883,
-   "sure": 2409,
-   "writes found": 669,
+   "said doubtful": 116,
+   "said seen": 2713,
+   "said untested": 9090,
+   "sure": 2463,
+   "writes found": 680,
    "writes real": 1506
   },
   "calls": {
    "maybe": 9,
-   "missed": 410,
+   "missed": 407,
    "real": 5267,
    "said doubtful": 9,
-   "said seen": 4449,
+   "said seen": 4472,
    "said untested": 272,
-   "sure": 4848
+   "sure": 4851
   },
-  "seconds": 119
+  "seconds": 70
  },
  "karakeep": {
   "calls": {

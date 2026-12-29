@@ -625,6 +625,8 @@ def cmd_trace(args) -> int:
         if names := impact.not_enabled((p for p, f in data["files"].items() if f["unread"]),
                                        data["languages"]):
             print(impact.how_to_enable(names))
+    if missed := data["incomplete"]:
+        print(f"注意：{missed['text']}")
     print(f"已写入：{args.out}（用浏览器打开）")
     if args.chain:
         print(f"已写入：{args.chain}（两个网页放在一起，可以互相跳转）" if beside
@@ -718,9 +720,12 @@ def cmd_chain(args) -> int:
         answer = chain.look_up(data, args.q)
         if args.json:
             print(json.dumps({"repo": data["repo"], "commit": data["commit"]}
-                             | chain.details(data, answer), ensure_ascii=False, indent=2))
+                             | chain.details(data, answer) | {"incomplete": data["incomplete"]},
+                             ensure_ascii=False, indent=2))
         else:
             print(chain.render(data, answer), end="")
+            if missed := data["incomplete"]:
+                print(f"注意：{missed['text']}")
     elif args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:

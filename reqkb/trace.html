@@ -84,6 +84,7 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--accent); m
   <input id="q" type="search" placeholder="搜需求编号、标题、文件名或函数名" aria-label="搜索">
   <nav id="nav"></nav>
 </div></header>
+<div class="wrap"><p id="missed" class="note" hidden></p></div>
 <main class="wrap" id="main"></main>
 <script id="data" type="application/json">/*DATA*/null</script>
 <script>
@@ -666,6 +667,7 @@ function show() {
 box.addEventListener("input", show);
 addEventListener("resize", draw);
 document.addEventListener("click", e => { const a = e.target.closest("a[href^='#']"); if (a) { box.value = ""; if (a.hash === location.hash) show(); } });
+if (D.incomplete) { const missed = document.getElementById("missed"); missed.textContent = D.incomplete.text; missed.hidden = false; }
 addEventListener("hashchange", () => { box.value = ""; show(); });
 show();
 </script>
