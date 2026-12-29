@@ -34,7 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "graph"
 # Commits of these projects name the pull request or issue they belong to.
 ID = r"#\d+"
-KINDS = ("file", "entry", "code", "table", "requirement")
+# In this order, a new version of reqkb changes few of the numbers: files and
+# requirements stay as they are, and what is new in the code has no name of
+# its own and comes last there. Git then keeps only the difference.
+KINDS = ("file", "requirement", "code", "table", "entry")
 EDGES = ("runs", "calls", "uses", "reads", "writes", "alters", "mentions", "changed")
 BASIS = {"certain": 1, "possible": 0}
 MANIFEST = re.compile(r"(?:^|/)(?:pyproject\.toml|Pipfile|requirements[^/]*\.txt|package\.json)$")
@@ -131,7 +134,7 @@ def pack(project: dict, rows: list[dict]) -> dict:
                for r in rows if r["type"] == "unknown" and r["reason"] != "file"]
     return {"name": project["name"], "url": project["url"].removesuffix(".git"), "commit": header["commit"],
             "date": header["commit_date"], "languages": header["languages"], "counts": header["counts"],
-            "ways": ways, **lists, "edges": edges, "unknown": unknown}
+            "ways": ways, **{kind: lists[kind] for kind in KINDS}, "edges": edges, "unknown": unknown}
 
 
 def _number_of_same(row: dict) -> list[int]:

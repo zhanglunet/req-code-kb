@@ -6,7 +6,7 @@
    #/concept/user. */
 (function () {
   'use strict';
-  var KINDS = ['file', 'entry', 'code', 'table', 'requirement'];
+  var KINDS = ['file', 'requirement', 'code', 'table', 'entry'];  // as they are numbered
   var LABEL = { entry: '接口和任务', table: '数据表', code: '函数和类', requirement: 'PR / issue', file: '文件', library: '依赖库' };
   var ONE = { entry: '接口', table: '数据表', code: '函数或类', requirement: 'PR 或 issue', file: '文件', library: '依赖库', concept: '同名的表' };
   var ENTRY = { page: '页面', task: '后台任务', schedule: '定时任务', message: '消息', command: '命令' };
@@ -347,17 +347,22 @@
       function of(kind) { return inside.filter(function (n) { return n.kind === kind; }).sort(function (a, b) { return a.line - b.line; }).map(function (n) { return { node: n, sure: true }; }); }
       var prs = neighbours(only(['changed'], node.into), 'from');
       return [
-        node.row[1] ? null : el('p', 'muted', '没有分析这个文件的调用关系。'),
-        section('接口和任务', of('entry'), plain), section('数据表', of('table'), plain), section('函数和类', of('code'), plain),
+        node.row[1] || inside.length ? null : el('p', 'muted', '没有分析这个文件的调用关系。'),
+        section('接口和任务', of('entry'), plain), section('数据表', of('table'), plain), section(isTemplate(node) ? '模板里的部分' : '函数和类', of('code'), plain),
         section('改过它的 PR 和 issue', prs, plain)
       ];
     }
   };
+  function isTemplate(node) { return /\.(?:html?|txt|xml)$/.test(node.project.path(node.file)); }
+  function kindOf(node) {
+    if (node.kind === 'entry' && !node.row[1]) return ENTRY[node.row[2]] || node.row[2];
+    return node.kind === 'code' && isTemplate(node) ? '模板' : ONE[node.kind];
+  }
   function showNode(project, kind, key) {
     var node = project.byKey[kind + '/' + key];
     if (!node) return missing('这个图谱里没有“' + key + '”。项目更新后，名字可能变了。');
     trail([[project.name, address(project.name)], [LABEL[kind], address(project.name, kind)], [short(node.name, 40)]]);
-    var head = el('header', 'kg-head', el('p', 'kg-kind', dot(kind), ONE[kind] === '接口' && !node.row[1] ? ENTRY[node.row[2]] || node.row[2] : ONE[kind]),
+    var head = el('header', 'kg-head', el('p', 'kg-kind', dot(kind), kindOf(node)),
       el('h2', 'kg-name', kind === 'requirement' ? node.name + ' ' + node.row[1] : node.name));
     var about = el('p', 'muted');
     if (kind === 'requirement') {
