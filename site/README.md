@@ -90,6 +90,9 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 
 提交标题里用 `#123` 写明 PR 或 issue 的项目，才有 PR 到代码的关系。许可证认不出时会报错，先确认能公开，再在 `site_graph.py` 的 `LICENSES` 里加上。
 
+每个项目的首页有一张三维图（`templates/layer-map.js` 画，`graph.js` 的 `picture()` 决定画什么），默认只画牵连最广的十来张表。
+`graph/names/<项目>.json` 给每张表写中文业务名和一句说明，有这个文件的项目多一层“业务对象”。这些名字是 AI 写的，没有经过项目方确认，网页上会说明。重新生成图谱后，表有增减，测试会提示补上。
+
 ## 评测页
 
 `evaluation.py` 在生成时读 `tools/selfeval/` 里的最新分数（`results.json`）和每轮的分数（`history.json`），不用改网页。
@@ -112,7 +115,7 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 | `templates/base.html` | 页面骨架 |
 | `templates/style.css` | 全站样式（浅色/深色主题与响应式排版） |
 | `templates/demo.html`、`templates/demo.js` | 在线演示的页面和查询 |
-| `templates/graph.html`、`graph.js`、`graph.css` | 知识图谱的页面、查询和画图 |
+| `templates/graph.html`、`graph.js`、`layer-map.js`、`graph.css` | 知识图谱的页面、查询和画图 |
 | `templates/app.js` | 轻量交互增强（主题切换、Mermaid 主题同步、实时筛选、目录高亮） |
 | `assets/mermaid.min.js` | Mermaid v10.9.1（本地化，页面离线也能画调用链图） |
 | `dist/` | 生成产物：`index.html`、每来源一目录、每需求一页、`sitemap.xml` |

@@ -19,8 +19,14 @@ NO_FRAMEWORK = {"", "自己判断路径", "package.json", "HTML"}
 def load() -> list[dict]:
     names = [p["name"] for path in (ROOT.parent / "tools" / "selfeval" / "repos.json", DATA / "more.json")
              for p in json.loads(path.read_text(encoding="utf-8"))]
-    return [json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
-            for name in names if (DATA / f"{name}.json").exists()]
+    projects = [json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
+                for name in names if (DATA / f"{name}.json").exists()]
+    for project in projects:
+        # Business names that AI wrote for the tables: {table: [name, what it is]}
+        path = DATA / "names" / f"{project['name']}.json"
+        if path.exists():
+            project["names"] = json.loads(path.read_text(encoding="utf-8"))
+    return projects
 
 
 def concept(table: list) -> str:
@@ -41,7 +47,7 @@ def index(projects: list[dict]) -> dict:
             "frameworks": [name for name, _ in Counter(e[3] for e in p["entry"]).most_common()
                            if name not in NO_FRAMEWORK]} for p in projects],
         "entry": [[n, *e[:4], e[7]] for n, p in enumerate(projects) for e in p["entry"]],
-        "table": [[n, t[0], t[1], concept(t)] for n, p in enumerate(projects) for t in p["table"]
+        "table": [[n, t[0], t[1], concept(t), *p.get("names", {}).get(t[0], [])[:1]] for n, p in enumerate(projects) for t in p["table"]
                   if t[0] != "<dynamic>"],
         "library": [[*key, uses] for key, uses in sorted(libraries.items())],
     }
@@ -62,7 +68,7 @@ def build_graph(out_dir: Path, generated: str, render: Callable[..., str]) -> di
         (out / f"{project['name']}.json").write_text(_dump(project), encoding="utf-8")
     found = index(projects)
     (out / "index.json").write_text(_dump(found), encoding="utf-8")
-    for name in ("graph.js", "graph.css"):
+    for name in ("graph.js", "layer-map.js", "graph.css"):
         shutil.copy(ROOT / "templates" / name, out_dir / "assets" / name)
     size = sum(p.stat().st_size for p in out.glob("*.json"))
     total = Counter()
@@ -80,7 +86,7 @@ def build_graph(out_dir: Path, generated: str, render: Callable[..., str]) -> di
         body_class="page-graph", root="../",
         content=render("graph.html", rows=rows, projects=str(len(projects)), megabytes=str(round(size / 1e6)),
                        **{k: f"{total[k]:,}" for k in ("entry", "code", "table", "requirement", "relations")}),
-        generated=generated, mermaid='<script src="../assets/graph.js" defer></script>'), encoding="utf-8")
+        generated=generated, mermaid='<script src="../assets/layer-map.js" defer></script><script src="../assets/graph.js" defer></script>'), encoding="utf-8")
     return {"projects": len(projects), **total}
 
 

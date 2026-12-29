@@ -81,6 +81,23 @@ class Site(unittest.TestCase):
                         for place in places[0] if places else ():
                             self.assertLess(place[0] if isinstance(place, list) else 0, files)
                 self.assertTrue(data["entry"] and data["license"][0])
+        self.assertEqual(page.count('id="kg-view"'), 1)
+        self.assertLess(page.index("layer-map.js"), page.index("graph.js"))
+
+    def test_business_names_in_the_graph(self):
+        """Each table of these projects has one name, and none is left over."""
+        found = {path.stem: json.loads(path.read_text(encoding="utf-8"))
+                 for path in (ROOT / "site" / "graph" / "names").glob("*.json")}
+        self.assertLessEqual({"healthchecks", "linkding", "mealie"}, set(found))
+        index = json.loads((self.out / "graph" / "index.json").read_text(encoding="utf-8"))
+        for name, names in found.items():
+            with self.subTest(project=name):
+                data = json.loads((self.out / "graph" / f"{name}.json").read_text(encoding="utf-8"))
+                self.assertEqual(data["names"], names)
+                self.assertEqual(set(names), {t[0] for t in data["table"] if t[0] != "<dynamic>"})
+                self.assertTrue(all(len(n) == 2 and all(n) for n in names.values()))
+                self.assertEqual(len({n[0] for n in names.values()}), len(names))
+        self.assertIn("监控任务", [t[4] for t in index["table"] if len(t) > 4])
 
     def test_facts_in_the_smaller_form(self):
         at = {"at": ["app.py:3"], "basis": "certain"}

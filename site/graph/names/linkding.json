@@ -1,0 +1,15 @@
+{
+  "auth_user": ["用户", "登录系统的人"],
+  "bookmarks_globalsettings": ["全站设置", "对所有人生效的设置，例如没登录时先看到哪一页"],
+  "bookmarks_bookmark": ["书签", "收藏的一个网址，带标题、说明、笔记，以及是否未读、归档、分享"],
+  "bookmarks_apitoken": ["接口令牌", "让浏览器插件或别的程序代替用户存取书签的密钥"],
+  "bookmarks_tag": ["标签", "给书签分类用的词"],
+  "bookmarks_bookmarkbundle": ["书签组合", "存下来的一组筛选条件，点一下就能看到符合的书签"],
+  "bookmarks_toast": ["提示消息", "显示给用户看的一条提示，看过可以关掉"],
+  "bookmarks_bookmark_tags": ["书签贴了哪些标签", "书签和标签的对应关系"],
+  "bookmarks_bookmarkasset": ["书签附件", "随书签保存的文件，例如网页快照或上传的文件"],
+  "bookmarks_userprofile": ["个人设置", "一个用户的偏好：主题、怎么显示书签、要不要分享、自动打标签的规则"],
+  "bookmarks_feedtoken": ["订阅令牌", "用 RSS 阅读器订阅自己的书签时用的密钥"],
+  "background_task": ["旧的后台任务", "旧版本排队执行的任务，升级时从这里搬走"],
+  "sqlite_master": ["数据库目录", "SQLite 自带的目录，记着库里有哪些表"]
+}
