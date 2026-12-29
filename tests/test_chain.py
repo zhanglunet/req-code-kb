@@ -726,6 +726,25 @@ class DjangoAlone(unittest.TestCase):
                 ran = self.ran("def view(request): Shop().delete()\n", models=models)  # and its items
                 self.assertEqual(ran["ANY", expected], ["write"])
 
+    def test_no_history_when_nothing_is_saved(self):
+        for body, written in (("pass", False), ("super().save()", True)):
+            with self.subTest(body):
+                models = "from simple_history.models import HistoricalRecords\n" + self.MODELS.replace(
+                    "class Log(models.Model): pass", "class Log(models.Model):\n    history = HistoricalRecords()\n"
+                    f"    def save(self): {body}\n")
+                ran = self.ran("def view(request): Log.objects.create()\n", models=models)
+                self.assertEqual(("ANY", "shop_historicallog") in ran, written)
+
+    def test_a_named_table_that_joins(self):
+        models = self.MODELS.replace("ManyToManyField(Tag)", "ManyToManyField(Tag, db_table='links')")
+        for body in ("Shop().tags.clear()", "Tag().shop_set.clear()", "Shop().delete()", "F(request.POST).save()"):
+            with self.subTest(body):
+                ran = self.ran("from django import forms\nclass F(forms.ModelForm):\n    class Meta:\n"
+                               "        model = Shop\n        fields = ['tags']\n"
+                               f"def view(request): {body}\n", models=models)
+                self.assertIn("write", ran["ANY", "links"])
+                self.assertNotIn(("ANY", "shop_shop_tags"), ran)
+
     def test_a_history_of_users(self):
         models = ("from simple_history.models import HistoricalRecords\n"
                   "from django.contrib.auth.models import AbstractUser\n") + self.MODELS + (
@@ -820,6 +839,16 @@ class DjangoAlone(unittest.TestCase):
                     "        s.is_valid()\n        s.save()\n        return s.data\n", "views.View.as_view()")
                 self.assertEqual("write" in ran["POST", "shop_shop_tags"], written)
                 self.assertIn("read", ran["POST", "shop_shop_tags"])
+        ran = self.ran(  # nor can it write rows of a model of its own
+            "from rest_framework import serializers\nfrom rest_framework.views import APIView\n"
+            "class S(serializers.ModelSerializer):\n    class Meta:\n        model = Shop\n"
+            "        fields = ['tags']\n"
+            "class View(APIView):\n    def post(self, request):\n        s = S(data=request.data)\n"
+            "        s.is_valid()\n        s.save()\n        return s.data\n", "views.View.as_view()",
+            models=self.MODELS.replace("ManyToManyField(Tag)", "ManyToManyField(Tag, through='Link')")
+            + "class Link(models.Model):\n    shop = models.ForeignKey(Shop, models.CASCADE)\n"
+              "    tag = models.ForeignKey(Tag, models.CASCADE)\n")
+        self.assertEqual(ran["POST", "shop_link"], ["read"])
 
 
 class Django(unittest.TestCase):

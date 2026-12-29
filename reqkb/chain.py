@@ -384,8 +384,9 @@ class _Reader:
                     or not view and one.field in own and (name not in writes or not isinstance(
                         call := own[one.field][0], ast.Call) or _says(call, "read_only")):
                 continue
-            if not form and name not in tells and one.field not in own and self._only_read(meta, one.field):
-                continue
+            if not form and name not in tells and one.field not in own and (
+                    self._only_read(meta, one.field) or any(k.arg == "through" for k in one.call.keywords)):
+                continue  # rows of a model of its own are not written along
             many = one.kind == "ManyToManyField"
             if name in asks or name in tells and many:
                 self._use(step, 0, READ, self.models[one.to].name)
@@ -399,7 +400,15 @@ class _Reader:
         if through is not None:
             return {self.models[key].name for key in self.project.model_named(through, one.path, one.model)
                     if key in self.models}
-        return {f"{self.models[one.model].name}_{one.field}"} if one.model in self.models else set()
+        return {self._joined_by(one.call, one.path, one.model, one.field)} if one.model in self.models else set()
+
+    def _joined_by(self, call: ast.Call, path: str, model: Key, field_: str) -> str:
+        """The table Django makes for a ManyToManyField."""
+        named = next((k.value for k in call.keywords if k.arg == "db_table"), None)
+        if named is None or isinstance(named, ast.Constant) and named.value is None:
+            return f"{self.models[model].name}_{field_}"
+        texts = self.project.texts(named, path)
+        return texts[0].replace(HOLE, DYNAMIC) if texts else DYNAMIC
 
     def _cleaned(self, key: Key, name: str, step: Step) -> None:
         """``clean_<field>``, and the rows a field may choose from."""
@@ -547,14 +556,14 @@ class _Reader:
     def _written(self, step: Step, line: int, value: Value, model: Key, name: str) -> None:
         """What Django does along with writing rows of a model."""
         name = name.removeprefix("a")
-        if name in ("save", "delete", "create", "get_or_create", "update_or_create", "create_user", "create_superuser"):
-            self._recorded(step, line, model)
-        if name in ("create", "get_or_create", "update_or_create", "create_user", "create_superuser"):
+        makes = name in ("create", "get_or_create", "update_or_create", "create_user", "create_superuser")
+        if makes:
             if model[0] in self.project.files and (own := self.project.method(model, "save")):
                 self._lead(step, self.project.bind(Value("instance", *value.key), own), line, FRAMEWORK)
-                return  # which goes on to the one of Django
-            self._told(step, line, model, ("pre_save", "post_save"))
-        elif name == "save":
+                return  # which goes on to the one of Django, or does not
+        if makes or name in ("save", "delete"):
+            self._recorded(step, line, model)
+        if makes or name == "save":
             self._told(step, line, model, ("pre_save", "post_save"))
         elif name == "delete":
             self._told(step, line, model, ("pre_delete", "post_delete"))
@@ -588,7 +597,7 @@ class _Reader:
                 table = self.models[one.model].name
                 if one.kind == "ManyToManyField":
                     if gone in (one.model, one.to) and not any(k.arg == "through" for k in one.call.keywords):
-                        self._use(step, line, WRITE, f"{table}_{one.field}")
+                        self._use(step, line, WRITE, self._joined_by(one.call, one.path, one.model, one.field))
                     continue  # else rows of a model of its own
                 if one.to != gone:
                     continue
@@ -845,7 +854,7 @@ class _Reader:
                             found |= {table for v in self.project.member(owner[0], named.id)
                                       if (table := self.made_table(v))}
                     elif kind == "ManyToManyField":
-                        found.add(f"{self.models[model].name}_{node.attr}")
+                        found.add(self._joined_by(given, owner[0], model, node.attr))
         return found
 
     def _joined_from(self, key: Key, name: str) -> set[str]:
@@ -854,10 +863,9 @@ class _Reader:
         for other, table in self.models.items():
             if other[0] in self.project.files and table.model.lower() == name:
                 for field, given in self.project.class_of(other).attributes.items():
-                    if any(isinstance(call, ast.Call) and tail(call.func) == "ManyToManyField"
-                           and call.args and key in self.project.model_named(
-                               call.args[0], other[0], other) for call, _ in given):
-                        found.add(f"{table.name}_{field}")
+                    found |= {self._joined_by(call, other[0], other, field) for call, _ in given
+                              if isinstance(call, ast.Call) and tail(call.func) == "ManyToManyField"
+                              and call.args and key in self.project.model_named(call.args[0], other[0], other)}
         return found
 
     def _is_django(self, key: Key) -> bool:
