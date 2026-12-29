@@ -7,12 +7,15 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import import_module
 
+from .javaread import JAVA_METHODS, JAVA_TYPES
+
 
 EXTENSIONS = {
     "javascript": (".js", ".jsx", ".mjs", ".cjs"),
     "typescript": (".ts", ".tsx", ".mts", ".cts", ".vue"),
     "bash": (".sh", ".bash"),
     "sql": (".sql",),
+    "java": (".java",),
 }
 MODULE = "<module>"
 SCRIPTS = ("javascript", "typescript")  # read by the same rules
@@ -69,7 +72,7 @@ class ParsedCode:
     import_sites: list[tuple[str, None, int]] = field(default_factory=list)
     # index into definitions -> the SQL table or view created there
     tables: dict[int, "SqlTable"] = field(default_factory=dict)
-    # Of JavaScript and TypeScript: the syntax tree's root, and the index of
+    # Of JavaScript, TypeScript and Java: the syntax tree's root, and the index of
     # the definition each defining node made, by the node's id.
     root: object = None
     defined: dict[int, int] = field(default_factory=dict)
@@ -309,7 +312,25 @@ def _sql_action(node, source: bytes) -> tuple[str, str]:
     return "", ""
 
 
+def _java_definition(node, source: bytes) -> str:
+    if node.type in JAVA_TYPES or node.type in JAVA_METHODS:
+        return _text(node.child_by_field_name("name"), source)
+    return ""
+
+
+def _java_action(node, source: bytes) -> tuple[str, str]:
+    if node.type == "import_declaration":
+        return "", _text(node, source).removeprefix("import").strip().rstrip(";").removeprefix("static ").strip()
+    if node.type == "method_invocation":
+        return _text(node.child_by_field_name("name"), source), ""
+    if node.type == "object_creation_expression":
+        made = node.child_by_field_name("type")
+        return re.sub(r"<.*", "", _text(made, source), flags=re.S).rpartition(".")[2], ""
+    return "", ""
+
+
 _VISITORS = {
+    "java": (_java_definition, _java_action),
     "javascript": (_js_definition, _js_action),
     "typescript": (_js_definition, _js_action),
     "bash": (_bash_definition, _bash_action),
@@ -317,7 +338,8 @@ _VISITORS = {
 }
 
 
-_CALL_NODES = {"call_expression", "new_expression", "command", "invocation"}
+_CALL_NODES = {"call_expression", "new_expression", "command", "invocation", "method_invocation",
+               "object_creation_expression"}
 
 
 _VUE_SCRIPT_RE = re.compile(r"^<script\b([^>]*)>(.*?)</script\s*>", re.S | re.M)
@@ -337,7 +359,8 @@ def vue_scripts(text: str) -> tuple[str, str]:
 
 def _call_line(node, language: str) -> int:
     """Where the name called stands; a chain may start lines above it."""
-    called = node.child_by_field_name("function") if language in SCRIPTS else None
+    called = node.child_by_field_name("function") if language in SCRIPTS else \
+        node.child_by_field_name("name") if node.type == "method_invocation" else None
     return (node.start_point if called is None else called.end_point).row + 1
 
 
@@ -354,7 +377,8 @@ def parse_code(text: str, language: str, path: str = "") -> ParsedCode:
     definition, action = _VISITORS[language]
     result = ParsedCode(has_error=root.has_error)
     is_script = language in SCRIPTS
-    if is_script:
+    has_tree = is_script or language == "java"
+    if has_tree:
         result.root = root
     # The scope is the definition around; the prefix names the objects
     # in it as well.
@@ -371,8 +395,9 @@ def parse_code(text: str, language: str, path: str = "") -> ParsedCode:
             owner = len(result.definitions)
             result.definitions.append(
                 (scope, js_definition(node, source)[1] if is_script
+                 else (JAVA_TYPES | JAVA_METHODS)[node.type] if language == "java"
                  else value.type if value else node.type, start, end))
-            if is_script:
+            if has_tree:
                 result.defined[node.id] = owner
             if language == "sql" and (table := _sql_table(node, source)):
                 result.tables[owner] = table

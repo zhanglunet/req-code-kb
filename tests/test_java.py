@@ -1,0 +1,372 @@
+"""From the endpoints of Spring programs to their tables."""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(__file__)]
+
+from test_trace import Repo
+
+from reqkb import chain
+from reqkb.atoms import Snapshot, build_snapshot
+from reqkb.cli import main
+from reqkb.javaread import read_java
+from reqkb.javaroutes import joined
+from reqkb.javatables import read_mapper, read_settings
+from reqkb.treesitter import OptionalLanguageError, load_language, parse_code
+
+try:
+    load_language("java")
+    HAS_PARSER = True
+except OptionalLanguageError:
+    HAS_PARSER = False
+
+SRC = "src/main/java/shop/"
+WEB = "import org.springframework.web.bind.annotation.*;\n"
+JPA = "import jakarta.persistence.*;\n"
+DATA = "import org.springframework.data.jpa.repository.*;\n"
+BATIS = "import org.apache.ibatis.annotations.*;\n"
+PLUS = "import com.baomidou.mybatisplus.annotation.*;\nimport com.baomidou.mybatisplus.core.mapper.BaseMapper;\n" \
+       "import com.baomidou.mybatisplus.extension.service.*;\nimport com.baomidou.mybatisplus.extension.service.impl.*;\n"
+
+
+class Texts(unittest.TestCase):
+    def test_paths(self):
+        for parts, expected in ((("/api/", "users/", "{id:\\d+}"), "/api/users/{id}"), (("", "/"), "/"),
+                                (("/files", "/**"), "/files/{path:path}"), (("/a/{*rest}",), "/a/{rest:path}"),
+                                (("/a/*/b",), "/a/{param}/b"), (("/x/{n:[a-z]{2}}",), "/x/{n}")):
+            with self.subTest(parts):
+                self.assertEqual(joined(*parts), expected)
+                self.assertEqual(joined(joined(*parts)), expected)
+
+    def test_settings(self):
+        self.assertEqual(read_settings("server:\n  # port\n  port: 80 # one\n  servlet:\n    context-path: '/shop'\n"
+                                       "a.b: c\n---\nserver:\n  port: 90\n", "application.yml"),
+                         {"server.port": "80", "server.servlet.context-path": "/shop", "a.b": "c"})
+        self.assertEqual(read_settings("# x\nserver.port = 80\na:b\n", "application.properties"),
+                         {"server.port": "80", "a": "b"})
+
+    def test_a_mapper(self):
+        space, found = read_mapper(
+            '<?xml version="1.0"?>\n<!DOCTYPE mapper>\n<mapper namespace="a.B">\n'
+            '  <resultMap id="r" type="X"><collection property="y" select="ys"/></resultMap>\n'
+            '  <sql id="c">id</sql>\n  <!-- <select id="old">select 1 from gone</select> -->\n'
+            '  <select id="one" resultMap="r">\n    select <include refid="c"/> from t\n'
+            '    <where><if test="x &gt; 1">and a &lt; #{a}</if></where>\n  </select>\n</mapper>\n', "b.xml")
+        self.assertEqual((space, [(s.kind, s.name, s.line, s.end) for s in found]),
+                         ("a.B", [("sql", "c", 5, 5), ("select", "one", 7, 10)]))
+        self.assertEqual(found[1].selects, [(4, "ys")])
+        self.assertNotIn("gone", found[1].sql)
+
+
+@unittest.skipUnless(HAS_PARSER, "install requirements-treesitter.txt")
+class Chains(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.root.mkdir()
+        self.repo = Repo(self.root)
+        self.db = str(Path(tmp.name) / "index.sqlite")
+
+    def chains(self, files: dict[str, str]) -> dict[str, dict[str, str]]:
+        """Method and path -> tables, with r, w or m and "?" if unsure. A
+        name without a directory is a class of the package shop."""
+        self.repo.commit("x", {name if "/" in name else f"{SRC}{name}.java":
+                               text if "/" in name else f"package shop;\n{text}" for name, text in files.items()})
+        build_snapshot(str(self.root), self.db, languages=["java"])
+        with Snapshot(self.db) as snapshot:
+            self.data = chain.build_chains(snapshot)
+        return {f"{r['method']} {r['url']}": {
+            name: "".join(sorted(h[0] for h in t["how"])) + ("" if t["sure"] else "?")
+            for name, t in chain.tables_of(self.data, r).items()} for r in self.data["routes"]}
+
+    def route(self, start: str) -> dict:
+        return next(r for r in self.data["routes"] if f"{r['method']} {r['url']}" == start)
+
+    def steps(self, start: str) -> dict[str, bool]:
+        """What an endpoint reaches, and whether for certain."""
+        return {self.data["steps"][at]["name"]: way.sure
+                for at, way in chain.reach(self.data, self.route(start)).items()}
+
+    def ask(self, *args: str) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main([*args, "--repo", str(self.root), "--db", self.db, "--language", "java"])
+        return out.getvalue()
+
+    def test_reading_a_file(self):
+        parsed = parse_code(
+            'package a;\nclass T<A> {\n  String s = """\n    select 1\n      x""";\n'
+            '  void m(int... n) {\n    int x = 1;\n    run(x -> x, y -> { return y; });\n    x++;\n  }\n'
+            '  enum E { P; void k() {} }\n  record R(int a) {}\n}\n', "java", "T.java")
+        module = read_java(parsed.root, parsed.defined)
+        self.assertEqual([t["name"] for t in module.types], ["T", "T.E", "T.R"])
+        self.assertIn(["s", "select 1\n  x"], module.nodes)
+        # The x of the lambda is not the one of the method.
+        self.assertEqual([local[1] for local in module.locals], ["p", "e", "lp", "lp"])
+        self.assertEqual([d[0] for d in parsed.definitions], ["T", "T.m", "T.E", "T.E.k", "T.R"])
+
+    def test_endpoints(self):
+        found = self.chains({
+            "src/main/resources/application.yml": "server:\n  servlet:\n    context-path: /shop\napi:\n  v: v2\n",
+            "Paths": "class Paths { static final String ITEMS = \"/items\"; }\n",
+            "ItemController": WEB + "@RestController @RequestMapping(\"/${api.v}\" + Paths.ITEMS)\n"
+                "public class ItemController {\n"
+                "  @GetMapping public String all() { return \"\"; }\n"
+                "  @GetMapping({\"/{id:\\\\d+}\", \"/by/{name}\"}) public String one() { return \"\"; }\n"
+                "  @RequestMapping(value = \"/any\") public String any() { return \"\"; }\n"
+                "  @RequestMapping(path = \"/two\", method = {RequestMethod.PUT, RequestMethod.POST})\n"
+                "  public String two() { return \"\"; }\n"
+                "  // @GetMapping(\"/gone\")\n  public String none() { return \"\"; }\n}\n",
+            "BaseController": WEB + "abstract class BaseController<T> {\n"
+                "  @GetMapping(\"/list\") public T list() { return load(); }\n  abstract T load();\n}\n",
+            "AController": WEB + "@Controller @RequestMapping(\"/a\") class AController extends BaseController<String> {\n"
+                "  String load() { return \"\"; }\n}\n",
+            "src/test/java/shop/FakeController.java": "package shop;\n" + WEB
+                + "@RestController class FakeController { @GetMapping(\"/fake\") String f() { return null; } }\n"})
+        self.assertEqual(sorted(found), [
+            "ANY /shop/v2/items/any", "GET /shop/a/list", "GET /shop/v2/items", "GET /shop/v2/items/by/{name}",
+            "GET /shop/v2/items/{id}", "POST /shop/v2/items/two", "PUT /shop/v2/items/two"])
+        self.assertEqual(self.steps("GET /shop/a/list"), {"BaseController.list": True, "AController.load": True})
+        self.assertIsNone(self.data["incomplete"])
+
+    def test_services_and_jpa(self):
+        found = self.chains({
+            "Order": JPA + "@Entity @Table(name = \"orders\") public class Order {\n  @Id Long id;\n"
+                "  @ManyToOne Customer buyer;\n"
+                "  @OneToMany(cascade = CascadeType.ALL, mappedBy = \"order\") List<OrderLine> lines;\n"
+                "  public List<OrderLine> getLines() { return lines; }\n}\n",
+            "Customer": JPA + "@Entity public class Customer { @Id Long id; @ManyToOne(fetch = FetchType.LAZY) Region region; }\n",
+            "Region": JPA + "@Entity public class Region { @Id Long id; String name; }\n",
+            "OrderLine": JPA + "@Entity public class OrderLine { @Id Long id;\n"
+                "  @ManyToOne(fetch = FetchType.LAZY) Order order; }\n",
+            "OrderRepository": DATA + "public interface OrderRepository extends JpaRepository<Order, Long> {\n"
+                "  List<Order> findByBuyerId(Long id);\n  long countByBuyerId(Long id);\n"
+                "  @Query(\"select o from Order o join o.lines l where o.buyer.region.name = ?1\")\n"
+                "  List<Order> near(String name);\n"
+                "  @Modifying @Query(value = \"update orders set x = 1\", nativeQuery = true) void mark();\n}\n",
+            "OrderService": "public interface OrderService { Order get(Long id); void save(Order o); int lines(Long id); }\n",
+            "OrderServiceImpl": "import org.springframework.stereotype.Service;\n@Service @RequiredArgsConstructor\n"
+                "public class OrderServiceImpl implements OrderService {\n  private final OrderRepository orders;\n"
+                "  public Order get(Long id) { return orders.findById(id).orElseThrow(); }\n"
+                "  public void save(Order o) { orders.save(o); }\n"
+                "  public int lines(Long id) { return get(id).getLines().size(); }\n}\n",
+            "OrderController": WEB + "@RestController public class OrderController {\n"
+                "  @Autowired private OrderService service;\n  @Autowired OrderRepository orders;\n"
+                "  @GetMapping(\"/{id}\") Order get(Long id) { return service.get(id); }\n"
+                "  @PostMapping(\"/\") void save(Order o) { service.save(o); }\n"
+                "  @GetMapping(\"/{id}/lines\") int lines(Long id) { return service.lines(id); }\n"
+                "  @GetMapping(\"/count\") long count(Long id) { return orders.countByBuyerId(id); }\n"
+                "  @GetMapping(\"/near\") Object near(String n) { return orders.near(n); }\n"
+                "  @PostMapping(\"/mark\") void mark() { orders.mark(); }\n}\n"})
+        self.assertEqual(found, {
+            "GET /{id}": {"orders": "r", "customer": "r"}, "POST /": {"orders": "w", "order_line": "m"},
+            "GET /{id}/lines": {"orders": "r", "customer": "r", "order_line": "m"}, "GET /count": {"orders": "r"},
+            "GET /near": {"orders": "r", "order_line": "r", "customer": "r", "region": "r"}, "POST /mark": {"orders": "w"}})
+        self.assertEqual(self.steps("GET /{id}"), {
+            "OrderController.get": True, "OrderService.get": True, "OrderServiceImpl.get": True})
+        self.assertEqual(self.data["tables"]["customer"]["derived"], True)
+        self.assertEqual(self.data["tables"]["orders"]["model"], "Order")
+
+    def test_mybatis(self):
+        found = self.chains({
+            "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"
+                "  @Select({\"select * from users u\", \"left join depts d on d.id = u.dept\"}) List<User> all();\n"
+                "  @Delete(\"<script>delete from users <where> id = #{id}</where></script>\") int drop(Long id);\n"
+                "  @SelectProvider(type = Texts.class, method = \"find\") List<User> find(String n);\n"
+                "  void lost();\n}\n",
+            "User": "public class User { Long id; }\n",
+            "Texts": "public class Texts { public String find(String n) {\n"
+                "  return new SQL() {{ SELECT(\"*\"); FROM(\"users u\"); LEFT_OUTER_JOIN(\"logins l on l.u = u.id\"); }}.toString(); } }\n",
+            "src/main/resources/mapper/UserMapper.xml":
+                "<?xml version=\"1.0\"?>\n<mapper namespace=\"shop.UserMapper\">\n"
+                "  <resultMap id=\"r\" type=\"User\">\n    <collection property=\"roles\" select=\"roles\"/>\n  </resultMap>\n"
+                "  <sql id=\"from\">from users_${year} u</sql>\n"
+                "  <select id=\"one\" resultMap=\"r\">\n    select * <include refid=\"from\"/> join posts p on p.u = u.id\n"
+                "    <where><if test=\"id != null\">u.id &lt; #{id}</if></where>\n  </select>\n"
+                "  <select id=\"roles\">select * from roles</select>\n</mapper>\n",
+            "UserController": WEB + "@RestController public class UserController {\n  @Resource UserMapper users;\n"
+                "  @GetMapping(\"/one\") User one() { return users.one(1L); }\n"
+                "  @GetMapping(\"/all\") Object all() { return users.all(); }\n"
+                "  @DeleteMapping(\"/drop\") void drop() { users.drop(1L); }\n"
+                "  @GetMapping(\"/find\") Object find() { return users.find(\"\"); }\n"
+                "  @GetMapping(\"/lost\") void lost() { users.lost(); }\n}\n"})
+        self.assertEqual(found, {
+            "GET /one": {"<dynamic>": "r", "posts": "r", "roles": "r"}, "GET /all": {"users": "r", "depts": "r"},
+            "DELETE /drop": {"users": "w"}, "GET /find": {"users": "r", "logins": "r"}, "GET /lost": {}})
+        steps = {(s["name"], s["path"].rpartition(".")[2]): s for s in self.data["steps"]}
+        self.assertEqual([s["line"] for s in steps["UserMapper.one", "xml"]["sql"]], [7])
+        self.assertIn("u.id < ?", steps["UserMapper.one", "xml"]["sql"][0]["text"])
+        self.assertEqual([u["what"] for u in steps["UserMapper.lost", "java"]["unknown"]],
+                         ["UserMapper.lost（没有找到它的 SQL）"])
+
+    def test_mybatis_plus_and_type_parameters(self):
+        found = self.chains({
+            "src/main/resources/application.yml": "mybatis-plus:\n  global-config:\n    db-config:\n      table-prefix: t_\n",
+            "Item": PLUS + "public class Item { Long id; }\n",
+            "Tag": PLUS + "@TableName(\"tags\") public class Tag { Long id; }\n",
+            "BaseMapperX": PLUS + "public interface BaseMapperX<T> extends BaseMapper<T> {\n"
+                "  default T first() { return selectList(null).get(0); }\n}\n",
+            "ItemMapper": "public interface ItemMapper extends BaseMapperX<Item> {}\n",
+            "TagMapper": "public interface TagMapper extends BaseMapperX<Tag> {}\n",
+            "ItemService": PLUS + "public class ItemService extends ServiceImpl<ItemMapper, Item> {\n"
+                "  public Item first() { return baseMapper.first(); }\n"
+                "  public void drop() { lambdaUpdate().eq(Item::getId, 1).remove(); }\n}\n",
+            "Crud": PLUS + "abstract class Crud<T, M extends BaseMapperX<T>> {\n  @Autowired protected M mapper;\n"
+                "  @GetMapping(\"/first\") public T first() { return mapper.first(); }\n"
+                "  @PostMapping(\"/\") public void add(T one) { mapper.insert(one); }\n}\n",
+            "ItemController": WEB + "@RestController @RequestMapping(\"/items\")\n"
+                "class ItemController extends Crud<Item, ItemMapper> {\n  @Autowired ItemService items;\n"
+                "  @GetMapping(\"/all\") Object all() { return items.list(); }\n"
+                "  @DeleteMapping(\"/\") void drop() { items.drop(); }\n}\n",
+            "TagController": WEB + "@RestController @RequestMapping(\"/tags\")\n"
+                "class TagController extends Crud<Tag, TagMapper> {}\n"})
+        self.assertEqual(found, {
+            "GET /items/first": {"t_item": "r"}, "POST /items": {"t_item": "w"}, "GET /items/all": {"t_item": "r"},
+            "DELETE /items": {"t_item": "w"}, "GET /tags/first": {"tags": "r"}, "POST /tags": {"tags": "w"}})
+
+    def test_one_of_several_classes(self):
+        sender = "import org.springframework.stereotype.*;\n"
+        store = "  JdbcTemplate jdbc;\n  public void send() { jdbc.update(\"insert into %s (x) values (1)\"); }\n}\n"
+        found = self.chains({
+            "Sender": "public interface Sender { void send(); }\n",
+            "MailSender": sender + "@Component public class MailSender implements Sender {\n" + store % "mails",
+            "SmsSender": sender + "@Component(\"sms\") public class SmsSender implements Sender {\n" + store % "texts",
+            "src/test/java/shop/NoSender.java": "package shop;\npublic class NoSender implements Sender { public void send() {} }\n",
+            "AController": WEB + "@RestController public class AController {\n  @Autowired List<Sender> all;\n"
+                "  @Autowired @Qualifier(\"sms\") Sender one;\n  @Resource Sender mailSender;\n"
+                "  @PostMapping(\"/all\") void all() { all.forEach(s -> s.send()); }\n"
+                "  @PostMapping(\"/sms\") void sms() { one.send(); }\n"
+                "  @PostMapping(\"/mail\") void mail() { mailSender.send(); }\n}\n"})
+        self.assertEqual(found, {"POST /all": {"mails": "w?", "texts": "w?"}, "POST /sms": {"texts": "w"},
+                                 "POST /mail": {"mails": "w"}})
+
+    def test_sql_in_code(self):
+        found = self.chains({
+            "Names": "class Names { static final String LOG = \"audit\" + \"_log\"; }\n",
+            "AController": WEB + "@RestController public class AController {\n  JdbcTemplate jdbc; EntityManager em;\n"
+                "  static final String ONE = \"\"\"\n    select * from a\n    join b on b.id = a.id\"\"\";\n"
+                "  @GetMapping(\"/one\") Object one() { log.info(\"delete from nothing\"); return jdbc.queryForList(ONE); }\n"
+                "  @GetMapping(\"/two\") Object two(boolean x) {\n"
+                "    StringBuilder sql = new StringBuilder(\"select * from \").append(Names.LOG);\n"
+                "    if (x) sql.append(\" join c on 1 = 1\");\n    return jdbc.queryForList(sql.toString()); }\n"
+                "  @GetMapping(\"/three\") Object three(String t) { return jdbc.queryForList(\"select 1 from \" + t); }\n"
+                "  @PostMapping(\"/four\") void four(Thing t) { em.persist(t); }\n"
+                "  @GetMapping(\"/five\") Object five() { return em.createQuery(\"from Thing t\").getResultList(); }\n}\n",
+            "Thing": JPA + "@Entity public class Thing { @Id Long id; }\n"})
+        self.assertEqual(found, {
+            "GET /one": {"a": "r", "b": "r"}, "GET /two": {"audit_log": "r", "c": "r"}, "GET /three": {"<dynamic>": "r"},
+            "POST /four": {"thing": "w"}, "GET /five": {"thing": "r"}})
+
+    def test_what_else_starts_code(self):
+        found = self.chains({
+            "src/main/resources/application.properties": "jobs.cron=0 0 3 * * ?\ntopic=orders\n",
+            "Jobs": "import org.springframework.scheduling.annotation.*;\n@Component public class Jobs {\n"
+                "  JdbcTemplate jdbc;\n"
+                "  @Scheduled(cron = \"${jobs.cron}\") public void clean() { jdbc.update(\"delete from old\"); }\n"
+                "  @Scheduled(fixedRate = 5000) public void tick() {}\n"
+                "  @KafkaListener(topics = {\"${topic}\", \"refunds\"}) public void take(String m) { jdbc.update(\"update stock set n = 1\"); }\n"
+                "  @EventListener public void on(Placed e) { jdbc.update(\"insert into seen (x) values (1)\"); }\n"
+                "  @Async public void later() { jdbc.update(\"insert into late (x) values (1)\"); }\n}\n",
+            "Placed": "public record Placed(Long id) {}\n",
+            "AController": WEB + "@RestController public class AController {\n  ApplicationEventPublisher events; Jobs jobs;\n"
+                "  @PostMapping(\"/\") void place() { events.publishEvent(new Placed(1L)); jobs.later(); }\n}\n"})
+        self.assertEqual(found, {"定时 Jobs.clean": {"old": "w"}, "定时 Jobs.tick": {}, "消息 Jobs.take": {"stock": "w"},
+                                 "POST /": {"seen": "w", "late": "w"}})
+        self.assertEqual([self.route(s)["trigger"] for s in ("定时 Jobs.clean", "定时 Jobs.tick", "消息 Jobs.take")],
+                         ['cron = "0 0 3 * * ?"', "fixedRate = 5000", "orders、refunds"])
+        handler = self.data["steps"][self.route("POST /")["handler"]]
+        self.assertEqual({c["way"] for c in handler["calls"]}, {chain.FRAMEWORK, chain.ASYNC})
+
+    def test_from_one_service_to_another(self):
+        found = self.chains({
+            "a/src/main/java/a/StockClient.java": "package a;\nimport org.springframework.cloud.openfeign.FeignClient;\n"
+                + WEB + "@FeignClient(name = \"stock\", path = \"/stock\") public interface StockClient {\n"
+                "  @GetMapping(\"/{id}\") int left(@PathVariable(\"id\") Long id);\n"
+                "  @PostMapping(\"/gone\") void gone();\n}\n",
+            "a/src/main/java/a/AController.java": "package a;\n" + WEB + "@RestController class AController {\n"
+                "  StockClient stock;\n  @GetMapping(\"/a\") int a() { stock.gone(); return stock.left(1L); }\n}\n",
+            "b/src/main/java/b/StockController.java": "package b;\n" + WEB
+                + "@RestController @RequestMapping(\"/stock\") class StockController {\n  JdbcTemplate jdbc;\n"
+                "  @GetMapping(\"/{item}\") int left(Long item) { return jdbc.queryForObject(\"select n from stock\", Integer.class); }\n}\n"})
+        self.assertEqual(found, {"GET /a": {"stock": "r"}, "GET /stock/{item}": {"stock": "r"}})
+        self.assertEqual([u["what"] for s in self.data["steps"] for u in s["unknown"]],
+                         ["POST /stock/gone（请求别的服务，这个仓库里没有找到这个接口）"])
+
+    def test_what_may_be_missing(self):
+        self.chains({
+            "AController": WEB + "import made.PetsApi;\n@RestController public class AController implements PetsApi {\n"
+                "  public String pets() { return \"\"; }\n}\n",
+            "Rest": "import jakarta.ws.rs.GET;\npublic class Rest { @GET public String x() { return \"\"; } }\n"})
+        text = self.data["incomplete"]["text"]
+        self.assertIn("AController.java:4", text)
+        self.assertIn("JAX-RS", text)
+        self.assertIn("用到了 Spring，但没有找到接口", text)
+
+    def test_calls_not_known(self):
+        self.chains({
+            "Order": "public class Order { public int total() { return sum(); } int sum() { return 1; } }\n",
+            "AController": WEB + "@RestController public class AController {\n"
+                "  @GetMapping(\"/\") int a(Object o, Missing m) { var x = find(); m.total(); return x.total(); }\n"
+                "  @GetMapping(\"/b\") int b(List<Order> all) { return all.stream().filter(o -> o.total() > 1)\n"
+                "    .map(o -> o).findFirst().get().total(); }\n}\n"})
+        self.assertEqual(self.steps("GET /b"), {"AController.b": True, "Order.total": True, "Order.sum": True})
+        self.assertEqual([u["what"] for u in self.data["steps"][self.route("GET /")["handler"]]["unknown"]], ["….total"])
+
+    def test_questions(self):
+        self.repo.commit("PRD-1 orders", {
+            "pom.xml": "<project/>\n",
+            SRC + "Repo.java": "package shop;\npublic class Repo {\n  JdbcTemplate jdbc;\n"
+                "  public void add() { jdbc.update(\"insert into orders (x) values (1)\"); }\n}\n",
+            SRC + "Service.java": "package shop;\npublic interface Service { void add(); }\n",
+            SRC + "ServiceImpl.java": "package shop;\n/**\n * Keeps orders.\n *\n * @author x\n */\n@Service\n"
+                "public class ServiceImpl implements Service {\n  Repo repo;\n  public void add() { repo.add(); }\n}\n",
+            SRC + "Unused.java": "package shop;\npublic class Unused { void x() {} }\n",
+            SRC + "AController.java": "package shop;\n" + WEB + "@RestController public class AController {\n"
+                "  Service service;\n  @PostMapping(\"/orders\") void add() { service.add(); }\n}\n",
+            "src/test/java/shop/RepoTest.java": "package shop;\nclass RepoTest { @Test void adds() { new Repo().add(); } }\n",
+            "reqkb.json": json.dumps({"languages": ["java"], "entries": {}, "capabilities": [{"id": "c", "name": "C", "about": "x"}],
+                                      "requirements": {"PRD-1": {"goal": "g", "capability": "c"}}})})
+        answer = json.loads(self.ask("impact", SRC + "Repo.java", "--json"))
+        self.assertEqual([u["path"] for u in answer["used_by"]["code"]], [SRC + "ServiceImpl.java"])
+        self.assertEqual([u["path"] for u in answer["used_by"]["tests"]], ["src/test/java/shop/RepoTest.java"])
+        self.assertEqual([(e["method"], e["url"]) for e in answer["endpoints"]], [("POST", "/orders")])
+        self.assertEqual(answer["state"], "on")
+        self.assertEqual(json.loads(self.ask("impact", SRC + "Unused.java", "--json"))["state"], "off")
+        answer = json.loads(self.ask("impact", SRC + "ServiceImpl.java", "--json"))
+        self.assertEqual((answer["about"], answer["state"]), ("Keeps orders.", "on"))
+        self.assertIn("写表 orders", self.ask("chain", "POST /orders"))
+        self.assertIn("POST /orders", self.ask("impact", "PRD-1"))
+
+    def test_reusing_what_was_read(self):
+        self.chains({"AController": WEB + "@RestController public class AController {\n  Repo repo;\n"
+                     "  @GetMapping(\"/\") void a() { repo.a(); }\n}\n",
+                     "Repo": "public class Repo { JdbcTemplate j; void a() { j.update(\"delete from a\"); } }\n"})
+        files = {SRC + "Repo.java": "package shop;\npublic class Repo { JdbcTemplate j; void a() { j.update(\"delete from b\"); } }\n"}
+        self.repo.commit("y", files)
+        self.assertEqual(build_snapshot(str(self.root), self.db, languages=["java"]), {"read": 1, "reused": 1})
+        with Snapshot(self.db) as snapshot:
+            again = chain.build_chains(snapshot)
+        build_snapshot(str(self.root), self.db, languages=["java"], reuse=False)
+        with Snapshot(self.db) as snapshot:
+            self.assertEqual(chain.build_chains(snapshot), again)
+        self.assertEqual(list(again["tables"]), ["b"])
+
+    def test_not_enabled(self):
+        self.repo.commit("x", {SRC + "A.java": "package shop;\nclass A {}\n"})
+        build_snapshot(str(self.root), self.db)
+        with Snapshot(self.db) as snapshot:
+            data = chain.build_chains(snapshot)
+        self.assertEqual(data["not_enabled"], ["java"])
+        self.assertIn("--language java", chain.summary(data))
+
+
+if __name__ == "__main__":
+    unittest.main()

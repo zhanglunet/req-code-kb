@@ -19,7 +19,7 @@ STATES = {"on": "接进了程序", "alone": "只能单独运行", "off": "写好
           "apart": "代码在程序包外面，不知道怎么运行", "unread": "代码没有分析，不知道有没有接进程序",
           "nil": "不含程序代码"}
 LIMIT = "只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。"
-UNREAD = "只分析能解析的 Python、JavaScript 和 TypeScript 文件，别的文件请用文本搜索确认谁在用。"
+UNREAD = "只分析能解析的 Python、Java、JavaScript 和 TypeScript 文件，别的文件请用文本搜索确认谁在用。"
 WEB_LIMIT = "接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。"
 BY_NAME = "“可能”的只是名字相同，看不出是不是它，请打开这些行确认。"
 _MOST = 20  # shown per list
@@ -278,7 +278,7 @@ def _object(found: dict) -> dict:
 
 def not_enabled(paths: Iterable[str], languages: Collection[str]) -> list[str]:
     """Languages that would tell who uses these files."""
-    return [name for name in SCRIPTS if name not in languages
+    return [name for name in (*SCRIPTS, "java") if name not in languages
             and any(path.endswith(EXTENSIONS[name]) for path in paths)]
 
 

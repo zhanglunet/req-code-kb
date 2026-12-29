@@ -40,7 +40,7 @@ class Answers(Released):
                        self.release.impact("nowhere")):
             self.assertEqual((answer["system"], answer["release"], answer["commit"]),
                              ("shop", "1.0", self.released))
-            self.assertEqual(answer["not_told"], {"file": 1, "map": 1})
+            self.assertEqual(answer["not_told"], {"file": 1, "language": 1, "map": 1})
 
     def test_from_an_endpoint_down(self):
         answer = self.release.chain("GET /posts")

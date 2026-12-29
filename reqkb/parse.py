@@ -266,7 +266,7 @@ class FileInfo:
             start, end = bounds
         if end - start + 1 > max_lines:
             text = "\n".join(self.lines[start - 1:start + max_lines - 1])
-            marker = {"javascript": "//", "typescript": "//", "sql": "--"}.get(self.language, "#")
+            marker = {"javascript": "//", "typescript": "//", "java": "//", "sql": "--"}.get(self.language, "#")
             text += f"\n{marker} ... (truncated to 60 lines)"
             return start, start + max_lines - 1, text
         return start, end, "\n".join(self.lines[start - 1:end])

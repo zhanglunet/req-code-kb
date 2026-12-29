@@ -33,6 +33,8 @@ from datetime import datetime, timezone
 
 from . import __version__
 from .interfaces import find_interfaces
+from .javalinks import link_java
+from .javaread import JavaModule, is_setting, read_java
 from .names import Names
 from .parse import (
     _INVALID_SOURCE_ERRORS,
@@ -56,7 +58,7 @@ from .tsproject import CONFIG_RE, Places, TsProject, link_modules, read_config
 from .tsread import TsModule, read_module
 from .words import FileWords, is_test_path, pack, unpack
 
-FORMAT_VERSION = 15
+FORMAT_VERSION = 16
 LOCK_TIMEOUT = 5.0  # seconds to wait for another reqkb process
 TURN_TIMEOUT = 600.0  # the same where that one analyses a whole repository
 _APPLICATION_ID = 0x72716B62  # "rqkb": marks the file as ours to replace
@@ -344,6 +346,11 @@ def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
             record.module = read_module(parsed)
         except RecursionError:
             record.mark("error", "too-complex")
+    elif record.language == "java":
+        try:
+            record.module = read_java(parsed.root, parsed.defined)
+        except RecursionError:
+            record.mark("error", "too-complex")
     if parsed.has_error and record.status == "ok":
         record.mark("error", "partial-parse")
     for index, (qualname, node_type, start, end) in enumerate(parsed.definitions):
@@ -358,12 +365,12 @@ def _tree_sitter_atoms(record: FileRecord, text: str) -> None:
         if record.language == "sql":
             type_ = "statement" if re.fullmatch(r"statement_\d+_\d+", name) else "object"
         else:
-            type_ = node_type if is_script else "function"
+            type_ = node_type if is_script or record.language == "java" else "function"
         record.atoms.append(Atom(IMPLEMENTATION, type_, name, qualname, start, end,
                                  missing=["signature"]))
     record.calls = parsed.call_sites
     record.imports = parsed.import_sites
-    if MODULE in parsed.ranges or record.module and any(
+    if MODULE in parsed.ranges or is_script and record.module and any(
             unit["owner"] is None and unit["uses"] for unit in record.module.units):
         index = _add_script(record, MODULE, *parsed.ranges.get(MODULE, (1, len(_lines(text)))))
         record.calls = [(index if owner is None else owner, name, line)
@@ -470,6 +477,12 @@ def scan_commit(repo: str, commit: str, languages: Iterable[str] = (),
             if record.reason == "file-type" and is_template(record.path) and record.size <= MAX_MD_BYTES:
                 text = decode_text(blobs.read(record.blob))[0]
                 record.content = zlib.compress(text.encode("utf-8", "surrogatepass"))
+        if "java" in enabled:
+            for record in records:
+                if record.reason == "file-type" and is_setting(record.path) and record.size <= MAX_CODE_BYTES:
+                    text = decode_text(blobs.read(record.blob))[0]
+                    if not record.path.endswith(".xml") or "<mapper" in text:
+                        record.content = zlib.compress(text.encode("utf-8", "surrogatepass"))
         if configs is not None:
             _read_configs({r.path: r for r in records if r.reason == "file-type"
                            and r.size <= MAX_MD_BYTES}, blobs, configs)
@@ -601,8 +614,10 @@ def _write(connection: sqlite3.Connection, info: dict, records: list[FileRecord]
     script_links, script_explained = link_modules(project, {
         r.path: len(r.atoms) - 1 for r in records if isinstance(r.module, TsModule)
         and r.atoms and r.atoms[-1].name == MODULE})
-    links |= script_links
+    java_links, java_explained = link_java({r.path: r.module for r in records if isinstance(r.module, JavaModule)})
+    links |= script_links | java_links
     explained += script_explained
+    explained += java_explained
     for (path, index), found in links.items():
         if by_path[path].atoms[index].kind != TEST:
             continue
@@ -991,9 +1006,24 @@ class Snapshot:
         settings = {path: text for path, content in self._db.execute(
             "SELECT path, content FROM files WHERE status = 'unsupported' "
             "AND content IS NOT NULL ORDER BY path")
-            if not is_template(path) or CONFIG_RE.search(path) and _is_page(path, _text(content))
+            if not (is_template(path) or is_setting(path)) or CONFIG_RE.search(path) and _is_page(path, _text(content))
             for text in [_text(content)]}
         return modules, settings
+
+    def java(self) -> tuple[dict[str, JavaModule], dict[str, str]]:
+        """What was read from the Java files; then the text of the settings
+        and the XML of mappers."""
+        modules = {}
+        for path, kept in self._db.execute(
+                "SELECT path, result FROM files JOIN kept USING (path) WHERE language = 'java' "
+                "AND status IN ('ok', 'error') ORDER BY path"):
+            record = FileRecord(path, "", None)
+            load(record, kept)
+            if record.module:
+                modules[path] = record.module
+        return modules, {path: _text(content) for path, content in self._db.execute(
+            "SELECT path, content FROM files WHERE status = 'unsupported' AND content IS NOT NULL ORDER BY path")
+            if is_setting(path)}
 
     def script_imports(self) -> list[tuple[str, str, str, int, int]]:
         """Of JavaScript and TypeScript: importing file, imported file,
