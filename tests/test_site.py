@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [os.path.join(ROOT, "site"), os.path.join(ROOT, "tools")]
 
 import evaluation
+import developers
 import home
 import site_graph
 import sitegen
@@ -132,9 +133,20 @@ class Site(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertIn(f"\n  {name}（", answer)
 
+    def test_the_tables_with_business_names(self):
+        items = json.loads((ROOT / "site" / "demo" / "microblog" / "answers.json")
+                           .read_text(encoding="utf-8"))["items"]
+        answers = {item["name"]: item["impact"]["text"] for item in items if item["kind"] == "table"}
+        for table, count, _, _ in home.OBJECTS:
+            with self.subTest(table=table):
+                self.assertIn(f"读写它的接口：{count} 个\n", answers[table])
+        routes = developers.ONTOLOGY_OUTPUT.partition("读写它的接口")[2].splitlines()
+        for line in [f"读写它的接口{routes[0]}", routes[1]]:
+            self.assertIn(line + "\n", answers["post"])
+
     def test_no_commands_on_the_home_page(self):
         page = (self.out / "index.html").read_text(encoding="utf-8")
-        self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace)|--\w+ ")
+        self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace|ontology)|--\w+ ")
 
     def test_the_scores(self):
         page = (self.out / "evaluation" / "index.html").read_text(encoding="utf-8")

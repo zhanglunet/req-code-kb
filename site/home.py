@@ -24,7 +24,18 @@ EXAMPLE = (
     (("followers", "post", "user"), "保存着的三类数据：关注关系、动态、用户", "以前已经关注的，要不要重新征求同意？"),
 )
 
-SECTIONS = (("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("when", "什么时候用"), ("prepare", "要准备什么"),
+# The draft reqkb writes for the same project: the table, how many entry points
+# use it, the business name and whether to keep it (both decided by a person).
+OBJECTS = (
+    ("user", 27, "用户", "留下"),
+    ("post", 10, "动态", "留下"),
+    ("followers", 7, "关注关系", "留下"),
+    ("notification", 4, "消息提醒", "留下"),
+    ("message", 3, "私信", "留下"),
+    ("task", 1, "后台任务的进度", "删掉，这是技术记录"),
+)
+
+SECTIONS = (("use", "怎么用"), ("what", "是做什么的"), ("example", "看一个例子"), ("names", "用业务名称查"), ("when", "什么时候用"), ("prepare", "要准备什么"),
             ("steps", "每一步谁来做"), ("ask", "可以直接问的话"), ("limits", "能信到什么程度"), ("words", "名词解释"),
             ("faq", "常见问题"))
 
@@ -142,6 +153,30 @@ def _example() -> str:
         '<p class="sub after">点图片打开，先点一项业务能力，再点一条需求，看它连着什么。</p></section>')
 
 
+def _names() -> str:
+    steps = [("从代码写出初稿", "列出系统里存了哪几类数据", "开发或 AI"),
+             ("删掉不关心的", "日志、进度这类技术记录", "业务和开发一起"),
+             ("起名字，确认意思", "平时怎么叫就怎么写", "业务"),
+             ("直接说业务名称", "例如“改动态会影响谁”", "业务")]
+    ask = ("请用码需知（reqkb）从这个项目的代码生成一份本体初稿，放在 ontology-draft 文件夹。\n"
+           "先挑出日志这类技术内容，问我能不能删。再用业务的话逐个问我：平时叫什么，意思对不对。\n"
+           "查不到的写“待确认”，不要自己编。先不要提交。")
+    return (
+        '<section class="figs ask-panel">' + _head(
+            "names", "用业务名称查",
+            "你说“动态”，代码里写的是 post。给系统配一份业务名称对照表（行话叫“本体”），以后说业务名称就能查。")
+        + '<figure class="fig"><p class="fig-head">对照表不用从零写：代码出初稿，人来确认</p>' + _steps(steps)
+        + '<p class="fig-note">前三步做一次，以后系统新增了数据再补。</p></figure>'
+        + "<h3>例子：前面那个微博网站的初稿</h3>"
+        + _table(("代码里的名字", "业务上叫什么（人来填）", "要不要留（人来定）", "多少个页面或接口在用"),
+                 [(f"<code>{table}</code>", name, keep, str(count)) for table, count, name, keep in OBJECTS])
+        + '<p class="sub after">第一列和最后一列是码需知查出来的，中间两列是人填的。填好以后，说“动态”就能查到那 10 个页面和接口。</p>'
+        + f"<h3>把这段话发给 AI 助手</h3><pre><code>{ask}</code></pre>"
+        '<p class="sub after"><b>初稿不等于事实。</b>它只看得到存进数据库的东西，业务规则和代码里没有的概念要人来补。'
+        "真实系统的对照表是内部信息，不要放到公开的地方。"
+        '<a href="docs/ontology.html">详细说明</a> · <a href="developers/index.html#ontology">给开发人员的命令</a></p></section>')
+
+
 def _when() -> str:
     return (
         "<section>" + _head("when", "什么时候用", "只要是在一个已经有的系统上改东西，动手之前都可以查一下。")
@@ -243,6 +278,7 @@ def _words() -> str:
             ("数据表", "系统里存放一类数据的地方，像一张 Excel 表，例如用户表、订单表"),
             ("起点", "一件事从哪里开始：有人点了按钮、到了定时的时间，或者别的系统来要数据"),
             ("图谱", "把需求、功能和数据连起来的一张图，也就是上面说的结果网页"),
+            ("本体", "一份业务名称对照表：业务上有哪些东西，各叫什么，在系统里存在哪里"),
         ]) + "</section>")
 
 
@@ -275,4 +311,4 @@ def _next() -> str:
 
 
 def home_html(prompt: str) -> str:
-    return "".join((_hero(), _use(prompt), _what(), _example(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))
+    return "".join((_hero(), _use(prompt), _what(), _example(), _names(), _when(), _prepare(), _how(), _ask(), _limits(), _words(), _faq(), _next()))
