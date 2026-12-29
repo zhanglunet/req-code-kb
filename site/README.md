@@ -60,6 +60,26 @@ python tools/site_demo.py /tmp/demo             # 全部
 python tools/site_demo.py /tmp/demo linkding    # 只重跑一个
 ```
 
+## 开源代码知识图谱
+
+`graph/` 里是各个开源项目的图谱，每个项目一个文件，由 `reqkb export` 的结果压缩而成，不含源码。网页是 `/graph/`，在浏览器里查，没有服务器。
+项目清单是自我评测的 `tools/selfeval/repos.json`，加上 `graph/more.json`。
+
+reqkb 的分析变了以后，重新生成并提交。需要 Python 3.14 和 `requirements-treesitter.txt`，全部项目约 10 到 20 分钟，也可以只写几个项目名：
+
+```bash
+python tools/site_graph.py /tmp/graph-repos
+python tools/site_graph.py /tmp/graph-repos healthchecks linkding
+```
+
+加一个项目：在 `graph/more.json` 里加一条，写法和 `repos.json` 一样，再用它的名字运行一次。
+
+```json
+[{"name": "shop", "url": "https://github.com/example/shop", "commit": "<完整提交号>", "languages": ["typescript"]}]
+```
+
+提交标题里用 `#123` 写明 PR 或 issue 的项目，才有 PR 到代码的关系。许可证认不出时会报错，先确认能公开，再在 `site_graph.py` 的 `LICENSES` 里加上。
+
 ## 评测页
 
 `evaluation.py` 在生成时读 `tools/selfeval/` 里的最新分数（`results.json`）和每轮的分数（`history.json`），不用改网页。
@@ -71,6 +91,7 @@ python tools/site_demo.py /tmp/demo linkding    # 只重跑一个
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
 | `home.py` | 首页内容：功能、场景、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
+| `graph/`、`knowledge.py` | 开源代码知识图谱的数据，由 `tools/site_graph.py` 生成；以及生成网页的代码 |
 | `evaluation.py` | 评测页：每个项目的分数、说错的数量、每轮的变化 |
 | `demo/` | 在线演示的项目清单和数据，由 `tools/site_demo.py` 生成 |
 | `figures.py` | 首页的三张图：解决什么问题、怎么用、里面怎么工作 |
@@ -78,6 +99,7 @@ python tools/site_demo.py /tmp/demo linkding    # 只重跑一个
 | `templates/base.html` | 页面骨架 |
 | `templates/style.css` | 全站样式（浅色/深色主题与响应式排版） |
 | `templates/demo.html`、`templates/demo.js` | 在线演示的页面和查询 |
+| `templates/graph.html`、`graph.js`、`graph.css` | 知识图谱的页面、查询和画图 |
 | `templates/app.js` | 轻量交互增强（主题切换、Mermaid 主题同步、实时筛选、目录高亮） |
 | `assets/mermaid.min.js` | Mermaid v10.9.1（本地化，页面离线也能画调用链图） |
 | `dist/` | 生成产物：`index.html`、每来源一目录、每需求一页、`sitemap.xml` |

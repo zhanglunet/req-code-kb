@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 
 from evaluation import evaluation_html
 from home import home_html
+from knowledge import build_graph
 
 ROOT = Path(__file__).resolve().parent
 CJK = r"\u4e00-\u9fff"
@@ -565,6 +566,9 @@ def build_demo(out_dir: Path, generated: str) -> tuple[dict, list[str]]:
         pages = [("chain.html", "调用链网页")] + [("map.html", "图谱网页")] * project.get("map", False)
         for name, _ in pages:
             shutil.copy(stored / name, out / name)
+        links = list(pages)
+        if (ROOT / "graph" / f"{project['id']}.json").exists():
+            links.append((f"{root}graph/index.html#/{project['id']}", "全量图谱"))
         licence = f"LICENSE-{project['id']}.txt"
         shutil.copy(stored / "LICENSE.txt", out / licence)
         demo = json.loads((stored / "answers.json").read_text(encoding="utf-8"))
@@ -587,7 +591,7 @@ def build_demo(out_dir: Path, generated: str) -> tuple[dict, list[str]]:
                     f'<span>{html.escape(other["short"])}</span></a>' for n, other in enumerate(projects)),
                 steps="".join(f'<li><button type="button" data-ask="{asks(command, what)}">{html.escape(text)}</button></li>'
                               for text, command, what in project["steps"]),
-                pages=" · ".join(f'<a href="{name}">{text}</a>' for name, text in pages),
+                pages=" · ".join(f'<a href="{name}">{text}</a>' for name, text in links),
                 placeholder=html.escape(project["placeholder"]), pattern=html.escape(project["pattern"]),
                 copyright=html.escape(project["copyright"]), licence=licence, licence_name=project["license"],
                 commit=demo["commit"][:7], made_with=demo["made_with"], count=f"{len(demo['items']):,}",
@@ -620,6 +624,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     shutil.copy(ROOT / "templates" / "app.js", out_dir / "assets" / "app.js")
 
     doc_urls = build_docs(out_dir, generated)
+    build_graph(out_dir, generated, render_template)
     demo, demo_urls = build_demo(out_dir, generated)
     build_evaluation(out_dir, generated)
 
@@ -827,7 +832,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, *demo_urls, "evaluation/", *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages
