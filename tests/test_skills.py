@@ -5,13 +5,16 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "reqkb"
 sys.path.insert(0, str(ROOT / "tools"))
 
+import package_skills
 import skill_docs
 
 SKILLS = sorted((PLUGIN / "skills").glob("*/SKILL.md"))
@@ -74,6 +77,33 @@ class Skills(unittest.TestCase):
         self.assertNotIn("version", plugin)
         guide = (ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
         self.assertIn(f"/plugin install {plugin['name']}@{market['name']}\n", guide)
+
+    def test_other_tools_have_the_same_plugin(self):
+        def read(path):
+            return json.loads((ROOT / path).read_text(encoding="utf-8"))
+
+        claude = read("plugins/reqkb/.claude-plugin/plugin.json")
+        for tool in ("cursor", "codex"):
+            with self.subTest(tool=tool):
+                plugin = read(f"plugins/reqkb/.{tool}-plugin/plugin.json")
+                self.assertEqual({key: plugin.get(key) for key in claude}, claude)
+                self.assertNotIn("version", plugin)
+                self.assertEqual((PLUGIN / plugin["skills"]).resolve(), PLUGIN / "skills")
+        cursor, = read(".cursor-plugin/marketplace.json")["plugins"]
+        codex, = read(".agents/plugins/marketplace.json")["plugins"]
+        self.assertEqual({cursor["name"], codex["name"]}, {claude["name"]})
+        for source in (cursor["source"], codex["source"]["path"]):
+            self.assertEqual((ROOT / source).resolve(), PLUGIN)
+
+    def test_archives_for_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            made = package_skills.pack(Path(tmp))
+            self.assertEqual([p.stem for p in made], [p.parent.name for p in SKILLS])
+            for path in made:
+                with zipfile.ZipFile(path) as archive:
+                    names = set(archive.namelist())
+                self.assertIn(f"{path.stem}/SKILL.md", names)
+                self.assertEqual({name.split("/")[0] for name in names}, {path.stem})
 
 
 if __name__ == "__main__":

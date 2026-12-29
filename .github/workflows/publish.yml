@@ -1,0 +1,115 @@
+name: publish
+
+# Run by hand from the Actions page. See docs/publishing.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the version is the number of commits
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build and check
+        id: build
+        env:
+          REQKB_RELEASE: "1"
+        run: |
+          version="0.2.$(git rev-list --count HEAD)"
+          python -m pip install -q build twine
+          python -m build
+          python -m twine check --strict dist/*
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q dist/*.whl
+          [ "$(cd "$RUNNER_TEMP" && venv/bin/reqkb --version)" = "reqkb $version" ]
+          python tools/package_skills.py skills
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python
+          path: dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skills
+          path: skills/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write  # PyPI checks who runs this, so no token is stored
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true  # so that a run that failed later can be run again
+
+  npm:
+    needs: [build, pypi]  # `npx reqkb install` installs the command from PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish
+        working-directory: npm
+        run: |
+          # npm only trusts this workflow once the package exists.
+          if ! npm view reqkb version; then
+            echo "::warning::npm 上还没有 reqkb，这次没有发布到 npm。先照 docs/publishing.md 手动发第一版"
+            exit 0
+          fi
+          if [ -n "$(npm view "reqkb@$VERSION" version)" ]; then
+            echo "$VERSION is already on npm"
+            exit 0
+          fi
+          npm version "$VERSION" --no-git-tag-version
+          npm publish
+
+  release:
+    needs: [build, pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: skills
+          path: skills/
+      - name: Put the skill archives on the release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
+              --notes "安装说明见 docs/skills.md。下面的 zip 是给 Claude 网页端上传用的技能。"
+          gh release upload "$TAG" skills/*.zip --clobber

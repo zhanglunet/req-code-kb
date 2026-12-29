@@ -207,13 +207,14 @@ reqkb trace --out map.html --chain chain.html    # 两个网页，互相跳转
   - `ListView`、`CreateView` 等通用视图读写的表；表单的 `clean_xxx`、可选的行和 `save()`；`Feed` 订阅源。
   - 用到登录用户时读的用户表，包括 `request.user`、`login_required`、`LoginRequiredMixin`；`has_perm` 读的权限表；`authenticate`、`login`。会话表不列。
   - `settings.py` 里写的中间件、模板变量函数（`context_processors`）、登录方式、用户模型，以及 Django REST framework 的默认登录、权限、限流和过滤。几份设置文件合在一起看，不区分开发和生产。
-  - 模板：`templates` 文件夹里的 `.html`、`.txt` 等文件。`extends`、`block`、`include`、项目自己的标签和过滤器都接着查，模板里的名字按渲染它的函数或视图给的值来认，例如 `{{ plan.meals.all }}` 和 `perms.shop.add_item`。`{% if %}` 的两边都算。
+  - 模板：`templates` 文件夹里的 `.html`、`.txt` 等文件。`extends`、`block`、`include`、项目自己的标签和过滤器都接着查，模板里的名字按渲染它的函数或视图给的值来认，例如 `{{ plan.meals.all }}` 和 `perms.shop.add_item`。`{% if %}` 的两边都算。标了 `alters_data`、`do_not_call_in_templates` 的方法，模板不会调用，不算。
   - 删除时跟着删除或修改的其他表（`on_delete`）、多对多的中间表，保存和删除时触发的信号函数，`simple_history` 的历史表。跟着删的表只在真有相关数据时才会写。
-- **函数**：按导入、类型标注、赋值和返回值找到被调用的函数。FastAPI 的 `Depends` 和装饰器也算。
+- **函数**：按导入、类型标注、赋值和返回值找到被调用的函数。FastAPI 的 `Depends` 和装饰器也算，包括写在控制器类里和它的父类里的、路由器子类自带的，以及由函数返回的（`dependencies=[need("admin")]`）。`with` 得到的对象按 `Generator[...]` 等返回标注来认。
 - **SQL**：只看传给 `execute`、`text`、`raw` 等调用的文字，从中找出表名。
 - **ORM**：认 SQLAlchemy、Flask-SQLAlchemy、SQLModel 和 Django ORM 的模型，包括多对多的中间表。
 - **通用仓库类**：`Repository(session, User)` 这种把模型交给构造函数的类，以及子类用 `model = User` 指定模型的，按每个对象自己的模型查表。同一个函数因此可能出现几次，每次对应不同的表。对象经过容器或配置再取出来时认不出。
-- **关系的加载**：`joinedload` 算确定读，`selectinload` 只在有数据时才查，算“提到”。
+- **关系的加载**：`joinedload` 算确定读，`selectinload` 只在有数据时才查，算“提到”。模型里写了 `lazy="joined"`、`lazy="selectin"` 等的关系，查整行时同样处理；只查个数或某几列时不算，查询自己用 `lazyload`、`selectinload` 等改了加载方式时以查询为准。连接两边的中间表（`secondary`）一起算。
+- **父子表**：SQLAlchemy 和 Django 的子类有自己的表时，读写子类也会用到父类的表。SQLAlchemy 的批量更新和删除只算子类自己的表。写了 `concrete` 的除外，它的整行都在自己的表里。
   代码没有写表名时，按框架的默认规则推出，例如 Django 的 `应用名_模型名`。
 
 ## 查不到的
@@ -228,6 +229,8 @@ Python：
 - 第三方包自己读写的表，例如发站内通知的包。
 - 运行时才决定模型的查询，例如 `apps.get_model(名字)`。
 - Django 模板里，第三方包的模板和标签，`templates` 文件夹以外的模板，以及 `{% extends 变量 %}`、`{% include 变量 %}` 这种看不出名字的。交给项目自己的标签和过滤器的值，也要写了类型标注才认得，和普通函数的参数一样。Jinja2 等其他模板引擎触发的查询。
+- 把数据库对象转成返回格式时，框架逐个字段读取而触发的查询，例如 Pydantic 的 `model_validate(行)`。
+- 子模板改写了父模板 `{% with %}`、`{% for %}` 里面的 `block` 时，外层给的名字。
 - 数据库自己的触发器、视图和级联删除。
 - `getattr`、字符串拼出来的函数名，以及没有类型标注的参数。项目里有同名方法时会标为“查不到去向”。
 - 写在单独 `.sql` 文件里的查询，以及 Peewee、Tortoise、PyPika 等其他库。

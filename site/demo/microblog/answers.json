@@ -1,6 +1,6 @@
 {
  "commit": "a975ef64864354867c88e0ed3a17ba7d17dca752",
- "made_with": "172c3f8",
+ "made_with": "9de0efb",
  "overview": "35 个接口、3 个命令，其中 31 个查到了数据表；经过 58 个函数，涉及 6 张表。\n标出了 13 条相关需求。\n有 38 个起点符合：\n  GET /  → post（读、写），user（读）\n  POST /  → post（读、写），user（读）\n  DELETE /api/tokens\n  POST /api/tokens\n  GET /api/users  → user（读）\n  POST /api/users  → followers（读），post（读），user（读、写）\n  GET /api/users/<int:id>  → followers（读），post（读），user（读）\n  PUT /api/users/<int:id>  → followers（读），post（读），user（读、写）\n  GET /api/users/<int:id>/followers  → followers（读），user（读）\n  GET /api/users/<int:id>/following  → followers（读），user（读）\n  GET /auth/login  → user（读）\n  POST /auth/login  → user（读）\n  GET /auth/logout\n  GET /auth/register  → user（写）\n  POST /auth/register  → user（写）\n  GET /auth/reset_password/<token>  → user（读、写）\n  POST /auth/reset_password/<token>  → user（读、写）\n  GET /auth/reset_password_request  → user（读）\n  POST /auth/reset_password_request  → user（读）\n  GET /edit_profile  → user（写）\n  POST /edit_profile  → user（写）\n  GET /explore  → post（读）\n  GET /export_posts  → task（读、写）\n  POST /follow/<username>  → followers（读、写），user（读）\n  GET /index  → post（读、写），user（读）\n  POST /index  → post（读、写），user（读）\n  GET /messages  → message（读），notification（写），user（写）\n  GET /notifications  → notification（读）\n  GET /search  → post（提到）\n  GET /send_message/<recipient>  → message（读、写），notification（写），user（读）\n  POST /send_message/<recipient>  → message（读、写），notification（写），user（读）\n  POST /translate\n  POST /unfollow/<username>  → followers（读、写），user（读）\n  GET /user/<username>  → post（读），user（读）\n  GET /user/<username>/popup  → user（读）\n  命令 flask translate compile\n  命令 flask translate init\n  命令 flask translate update",
  "items": [
   {
@@ -9,7 +9,7 @@
    "title": "Hello, World!",
    "impact": {
     "what": "CHAPTER 1",
-    "text": "CHAPTER 1  Hello, World!\n改了 4 个文件：\n  .flaskenv\n  app/__init__.py\n  app/routes.py（现在已没有）\n  microblog.py\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 1  Hello, World!\n改了 4 个文件：\n  .flaskenv\n  app/__init__.py\n  app/routes.py（现在已没有）\n  microblog.py\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -18,7 +18,7 @@
    "title": "Templates",
    "impact": {
     "what": "CHAPTER 2",
-    "text": "CHAPTER 2  Templates\n改了 3 个文件：\n  app/routes.py（现在已没有）\n  app/templates/base.html\n  app/templates/index.html\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 2  Templates\n改了 3 个文件：\n  app/routes.py（现在已没有）\n  app/templates/base.html\n  app/templates/index.html\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -27,7 +27,7 @@
    "title": "Web Forms",
    "impact": {
     "what": "CHAPTER 3",
-    "text": "CHAPTER 3  Web Forms\n改了 6 个文件：\n  app/__init__.py\n  app/auth/forms.py：LoginForm\n  app/routes.py（现在已没有）\n  app/templates/auth/login.html\n  app/templates/base.html\n  config.py：Config\n有关的需求：\n  CHAPTER 15 → CHAPTER 3：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm）  [CHAPTER 15]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 3  Web Forms\n改了 6 个文件：\n  app/__init__.py\n  app/auth/forms.py：LoginForm\n  app/routes.py（现在已没有）\n  app/templates/auth/login.html\n  app/templates/base.html\n  config.py：Config\n有关的需求：\n  CHAPTER 15 → CHAPTER 3：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm）  [CHAPTER 15]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -36,7 +36,7 @@
    "title": "Database",
    "impact": {
     "what": "CHAPTER 4",
-    "text": "CHAPTER 4  Database\n改了 10 个文件：\n  app/__init__.py\n  app/models.py：User、User.__repr__、Post、Post.__repr__\n  config.py：Config\n  microblog.py：make_shell_context\n  migrations/README\n  migrations/alembic.ini\n  migrations/env.py：run_migrations_offline、run_migrations_online、run_migrations_online.process_revision_directives\n  migrations/script.py.mako\n  migrations/versions/780739b227a7_posts_table.py：upgrade、downgrade\n  migrations/versions/e517276bb1c2_users_table.py：upgrade、downgrade\n有关的需求：\n  CHAPTER 10 → CHAPTER 4：代码用到\n  CHAPTER 15 → CHAPTER 4：代码用到\n  CHAPTER 20 → CHAPTER 4：代码用到\n  CHAPTER 21 → CHAPTER 4：代码用到\n  CHAPTER 4 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 4：代码用到\n  CHAPTER 8 → CHAPTER 4：代码用到\n改过读写代码或模型的表：2 个\n  post（改过模型）\n  user（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：8 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/forms.py（User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Post、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  tests.py（Config、Post、User）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 4  Database\n改了 10 个文件：\n  app/__init__.py\n  app/models.py：User、User.__repr__、Post、Post.__repr__\n  config.py：Config\n  microblog.py：make_shell_context\n  migrations/README\n  migrations/alembic.ini\n  migrations/env.py：run_migrations_offline、run_migrations_online、run_migrations_online.process_revision_directives\n  migrations/script.py.mako\n  migrations/versions/780739b227a7_posts_table.py：upgrade、downgrade\n  migrations/versions/e517276bb1c2_users_table.py：upgrade、downgrade\n有关的需求：\n  CHAPTER 10 → CHAPTER 4：代码用到\n  CHAPTER 15 → CHAPTER 4：代码用到\n  CHAPTER 20 → CHAPTER 4：代码用到\n  CHAPTER 21 → CHAPTER 4：代码用到\n  CHAPTER 4 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 4：代码用到\n  CHAPTER 8 → CHAPTER 4：代码用到\n改过读写代码或模型的表：2 个\n  post（改过模型）\n  user（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：8 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/forms.py（User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Post、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  tests.py（Config、Post、User）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -45,7 +45,7 @@
    "title": "User Logins",
    "impact": {
     "what": "CHAPTER 5",
-    "text": "CHAPTER 5  User Logins\n改了 8 个文件：\n  app/__init__.py\n  app/auth/forms.py：RegistrationForm、RegistrationForm.validate_username、RegistrationForm.validate_email\n  app/models.py：User.set_password、User.check_password、load_user\n  app/routes.py（现在已没有）\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/base.html\n  app/templates/index.html\n有关的需求：\n  CHAPTER 15 → CHAPTER 5：代码用到\n  CHAPTER 23 → CHAPTER 5：代码用到\n  CHAPTER 5 → CHAPTER 21：代码用到\n  CHAPTER 5 → CHAPTER 22：代码用到\n  CHAPTER 5 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 4：代码用到\n  CHAPTER 5 → CHAPTER 6：代码用到\n  CHAPTER 5 → CHAPTER 8：代码用到\n  CHAPTER 8 → CHAPTER 5：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：8 个\n  POST /api/users（经过 User.set_password）\n  GET /auth/login（经过 User.check_password）\n  POST /auth/login（经过 User.check_password）\n  GET /auth/register（经过 User.set_password）\n  POST /auth/register（经过 User.set_password）\n  GET /auth/reset_password/<token>（经过 User.set_password）\n  POST /auth/reset_password/<token>（经过 User.set_password）\n  PUT /api/users/<int:id>（经过 User.set_password）  [不一定走到]\n改过读写代码或模型的表：1 个\n  user（写）\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm、User.check_password、User.set_password）  [CHAPTER 15]\n  tests.py（User.check_password、User.set_password）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 5  User Logins\n改了 8 个文件：\n  app/__init__.py\n  app/auth/forms.py：RegistrationForm、RegistrationForm.validate_username、RegistrationForm.validate_email\n  app/models.py：User.set_password、User.check_password、load_user\n  app/routes.py（现在已没有）\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/base.html\n  app/templates/index.html\n有关的需求：\n  CHAPTER 15 → CHAPTER 5：代码用到\n  CHAPTER 23 → CHAPTER 5：代码用到\n  CHAPTER 5 → CHAPTER 21：代码用到\n  CHAPTER 5 → CHAPTER 22：代码用到\n  CHAPTER 5 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 4：代码用到\n  CHAPTER 5 → CHAPTER 6：代码用到\n  CHAPTER 5 → CHAPTER 8：代码用到\n  CHAPTER 8 → CHAPTER 5：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：8 个\n  POST /api/users（经过 User.set_password）\n  GET /auth/login（经过 User.check_password）\n  POST /auth/login（经过 User.check_password）\n  GET /auth/register（经过 User.set_password）\n  POST /auth/register（经过 User.set_password）\n  GET /auth/reset_password/<token>（经过 User.set_password）\n  POST /auth/reset_password/<token>（经过 User.set_password）\n  PUT /api/users/<int:id>（经过 User.set_password）  [不一定走到]\n改过读写代码或模型的表：1 个\n  user（写）\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm、User.check_password、User.set_password）  [CHAPTER 15]\n  tests.py（User.check_password、User.set_password）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -54,7 +54,7 @@
    "title": "Profile Page and Avatars",
    "impact": {
     "what": "CHAPTER 6",
-    "text": "CHAPTER 6  Profile Page and Avatars\n改了 8 个文件：\n  app/auth/forms.py\n  app/models.py：User、User.avatar\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/edit_profile.html\n  app/templates/user.html\n  migrations/versions/37f06a334dbf_new_fields_in_user_model.py：upgrade、downgrade\n有关的需求：\n  CHAPTER 10 → CHAPTER 6：代码用到\n  CHAPTER 15 → CHAPTER 6：代码用到\n  CHAPTER 20 → CHAPTER 6：代码用到\n  CHAPTER 23 → CHAPTER 6：代码用到\n  CHAPTER 5 → CHAPTER 6：代码用到\n  CHAPTER 8 → CHAPTER 6：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：3 个\n  POST /api/users（经过 User.avatar）\n  GET /api/users/<int:id>（经过 User.avatar）\n  PUT /api/users/<int:id>（经过 User.avatar）\n改过读写代码或模型的表：1 个\n  user（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：8 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Post、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Post、User、User.avatar）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 6  Profile Page and Avatars\n改了 8 个文件：\n  app/auth/forms.py\n  app/models.py：User、User.avatar\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/edit_profile.html\n  app/templates/user.html\n  migrations/versions/37f06a334dbf_new_fields_in_user_model.py：upgrade、downgrade\n有关的需求：\n  CHAPTER 10 → CHAPTER 6：代码用到\n  CHAPTER 15 → CHAPTER 6：代码用到\n  CHAPTER 20 → CHAPTER 6：代码用到\n  CHAPTER 23 → CHAPTER 6：代码用到\n  CHAPTER 5 → CHAPTER 6：代码用到\n  CHAPTER 8 → CHAPTER 6：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：3 个\n  POST /api/users（经过 User.avatar）\n  GET /api/users/<int:id>（经过 User.avatar）\n  PUT /api/users/<int:id>（经过 User.avatar）\n改过读写代码或模型的表：1 个\n  user（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：8 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Post、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Post、User、User.avatar）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -63,7 +63,7 @@
    "title": "Error Handling",
    "impact": {
     "what": "CHAPTER 7",
-    "text": "CHAPTER 7  Error Handling\n改了 8 个文件：\n  .flaskenv\n  app/__init__.py：create_app\n  app/auth/forms.py\n  app/errors.py（现在已没有）\n  app/routes.py（现在已没有）\n  app/templates/errors/404.html\n  app/templates/errors/500.html\n  config.py：Config\n有关的需求：\n  CHAPTER 15 → CHAPTER 7：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：3 个文件\n  app/tasks.py（create_app、db）  [CHAPTER 22]\n  microblog.py（create_app、db）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Config、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 7  Error Handling\n改了 8 个文件：\n  .flaskenv\n  app/__init__.py：create_app\n  app/auth/forms.py\n  app/errors.py（现在已没有）\n  app/routes.py（现在已没有）\n  app/templates/errors/404.html\n  app/templates/errors/500.html\n  config.py：Config\n有关的需求：\n  CHAPTER 15 → CHAPTER 7：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：3 个文件\n  app/tasks.py（create_app、db）  [CHAPTER 22]\n  microblog.py（create_app、db）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Config、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -72,7 +72,7 @@
    "title": "Followers",
    "impact": {
     "what": "CHAPTER 8",
-    "text": "CHAPTER 8  Followers\n改了 6 个文件：\n  app/auth/forms.py\n  app/models.py：User、User.follow、User.unfollow、User.is_following、User.followers_count、User.following_count 等\n  app/routes.py（现在已没有）\n  app/templates/user.html\n  migrations/versions/ae346256b650_followers.py：upgrade、downgrade\n  tests.py：UserModelCase、UserModelCase.setUp、UserModelCase.tearDown、UserModelCase.test_password_hashing、UserModelCase.test_avatar、UserModelCase.test_follow 等\n有关的需求：\n  CHAPTER 10 → CHAPTER 8：代码用到\n  CHAPTER 15 → CHAPTER 8：代码用到\n  CHAPTER 20 → CHAPTER 8：代码用到\n  CHAPTER 23 → CHAPTER 8：代码用到\n  CHAPTER 5 → CHAPTER 8：代码用到\n  CHAPTER 8 → CHAPTER 14：代码用到\n  CHAPTER 8 → CHAPTER 16：代码用到\n  CHAPTER 8 → CHAPTER 23：代码用到\n  CHAPTER 8 → CHAPTER 4：代码用到\n  CHAPTER 8 → CHAPTER 5：代码用到\n  CHAPTER 8 → CHAPTER 6：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：9 个\n  GET /（经过 User.following_posts）\n  POST /（经过 User.following_posts）\n  POST /api/users（经过 User.followers_count、User.following_count）\n  GET /api/users/<int:id>（经过 User.followers_count、User.following_count）\n  PUT /api/users/<int:id>（经过 User.followers_count、User.following_count）\n  POST /follow/<username>（经过 User.follow、User.is_following）\n  GET /index（经过 User.following_posts）\n  POST /index（经过 User.following_posts）\n  POST /unfollow/<username>（经过 User.is_following、User.unfollow）\n改过读写代码或模型的表：3 个\n  followers（读、写）\n  post（读）\n  user（改过模型，读）\n再改它会波及它没改过的这些文件：\n用到它的代码：7 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Post、User、User.follow、User.following_posts 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 8  Followers\n改了 6 个文件：\n  app/auth/forms.py\n  app/models.py：User、User.follow、User.unfollow、User.is_following、User.followers_count、User.following_count 等\n  app/routes.py（现在已没有）\n  app/templates/user.html\n  migrations/versions/ae346256b650_followers.py：upgrade、downgrade\n  tests.py：UserModelCase、UserModelCase.setUp、UserModelCase.tearDown、UserModelCase.test_password_hashing、UserModelCase.test_avatar、UserModelCase.test_follow 等\n有关的需求：\n  CHAPTER 10 → CHAPTER 8：代码用到\n  CHAPTER 15 → CHAPTER 8：代码用到\n  CHAPTER 20 → CHAPTER 8：代码用到\n  CHAPTER 23 → CHAPTER 8：代码用到\n  CHAPTER 5 → CHAPTER 8：代码用到\n  CHAPTER 8 → CHAPTER 14：代码用到\n  CHAPTER 8 → CHAPTER 16：代码用到\n  CHAPTER 8 → CHAPTER 23：代码用到\n  CHAPTER 8 → CHAPTER 4：代码用到\n  CHAPTER 8 → CHAPTER 5：代码用到\n  CHAPTER 8 → CHAPTER 6：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：9 个\n  GET /（经过 User.following_posts）\n  POST /（经过 User.following_posts）\n  POST /api/users（经过 User.followers_count、User.following_count）\n  GET /api/users/<int:id>（经过 User.followers_count、User.following_count）\n  PUT /api/users/<int:id>（经过 User.followers_count、User.following_count）\n  POST /follow/<username>（经过 User.follow、User.is_following）\n  GET /index（经过 User.following_posts）\n  POST /index（经过 User.following_posts）\n  POST /unfollow/<username>（经过 User.is_following、User.unfollow）\n改过读写代码或模型的表：3 个\n  followers（读、写）\n  post（读）\n  user（改过模型，读）\n再改它会波及它没改过的这些文件：\n用到它的代码：7 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Post、User、User.follow、User.following_posts 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -81,7 +81,7 @@
    "title": "Pagination",
    "impact": {
     "what": "CHAPTER 9",
-    "text": "CHAPTER 9  Pagination\n改了 7 个文件：\n  app/auth/forms.py\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/index.html\n  app/templates/user.html\n  config.py：Config\n有关的需求：\n  CHAPTER 15 → CHAPTER 9：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 9  Pagination\n改了 7 个文件：\n  app/auth/forms.py\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/index.html\n  app/templates/user.html\n  config.py：Config\n有关的需求：\n  CHAPTER 15 → CHAPTER 9：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -90,7 +90,7 @@
    "title": "Email Support",
    "impact": {
     "what": "CHAPTER 10",
-    "text": "CHAPTER 10  Email Support\n改了 10 个文件：\n  app/__init__.py\n  app/auth/forms.py：ResetPasswordRequestForm、ResetPasswordForm\n  app/email.py：send_async_email、send_email\n  app/models.py：User.get_reset_password_token、User.verify_reset_password_token\n  app/routes.py（现在已没有）\n  app/templates/auth/login.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  app/templates/email/reset_password.html\n  app/templates/email/reset_password.txt\n有关的需求：\n  CHAPTER 10 → CHAPTER 21：代码用到\n  CHAPTER 10 → CHAPTER 22：代码用到\n  CHAPTER 10 → CHAPTER 23：代码用到\n  CHAPTER 10 → CHAPTER 4：代码用到\n  CHAPTER 10 → CHAPTER 6：代码用到\n  CHAPTER 10 → CHAPTER 8：代码用到\n  CHAPTER 15 → CHAPTER 10：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：4 个\n  GET /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n  POST /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n  GET /auth/reset_password_request（经过 send_async_email、send_email）\n  POST /auth/reset_password_request（经过 send_async_email、send_email）\n改过读写代码或模型的表：1 个\n  user（读）\n再改它会波及它没改过的这些文件：\n用到它的代码：3 个文件\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm、User.verify_reset_password_token）  [CHAPTER 15]\n  app/tasks.py（send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 10  Email Support\n改了 10 个文件：\n  app/__init__.py\n  app/auth/forms.py：ResetPasswordRequestForm、ResetPasswordForm\n  app/email.py：send_async_email、send_email\n  app/models.py：User.get_reset_password_token、User.verify_reset_password_token\n  app/routes.py（现在已没有）\n  app/templates/auth/login.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  app/templates/email/reset_password.html\n  app/templates/email/reset_password.txt\n有关的需求：\n  CHAPTER 10 → CHAPTER 21：代码用到\n  CHAPTER 10 → CHAPTER 22：代码用到\n  CHAPTER 10 → CHAPTER 23：代码用到\n  CHAPTER 10 → CHAPTER 4：代码用到\n  CHAPTER 10 → CHAPTER 6：代码用到\n  CHAPTER 10 → CHAPTER 8：代码用到\n  CHAPTER 15 → CHAPTER 10：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：4 个\n  GET /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n  POST /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n  GET /auth/reset_password_request（经过 send_async_email、send_email）\n  POST /auth/reset_password_request（经过 send_async_email、send_email）\n改过读写代码或模型的表：1 个\n  user（读）\n再改它会波及它没改过的这些文件：\n用到它的代码：3 个文件\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm、User.verify_reset_password_token）  [CHAPTER 15]\n  app/tasks.py（send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -99,7 +99,7 @@
    "title": "Facelift",
    "impact": {
     "what": "CHAPTER 11",
-    "text": "CHAPTER 11  Facelift\n改了 10 个文件：\n  app/templates/_post.html\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  app/templates/base.html\n  app/templates/bootstrap_wtf.html\n  app/templates/edit_profile.html\n  app/templates/index.html\n  app/templates/user.html\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 11  Facelift\n改了 10 个文件：\n  app/templates/_post.html\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  app/templates/base.html\n  app/templates/bootstrap_wtf.html\n  app/templates/edit_profile.html\n  app/templates/index.html\n  app/templates/user.html\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -108,7 +108,7 @@
    "title": "Dates and Times",
    "impact": {
     "what": "CHAPTER 12",
-    "text": "CHAPTER 12  Dates and Times\n改了 4 个文件：\n  app/__init__.py\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/user.html\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 12  Dates and Times\n改了 4 个文件：\n  app/__init__.py\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/user.html\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -117,7 +117,7 @@
    "title": "I18n and L10n",
    "impact": {
     "what": "CHAPTER 13",
-    "text": "CHAPTER 13  I18n and L10n\n改了 20 个文件：\n  app/__init__.py：get_locale\n  app/auth/forms.py：LoginForm、RegistrationForm、RegistrationForm.validate_username、RegistrationForm.validate_email、ResetPasswordRequestForm、ResetPasswordForm\n  app/cli.py：translate、init、update、compile\n  app/email.py\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  app/templates/base.html\n  app/templates/edit_profile.html\n  app/templates/errors/404.html\n  app/templates/errors/500.html\n  app/templates/index.html\n  app/templates/user.html\n  app/translations/es/LC_MESSAGES/messages.po\n  babel.cfg\n  config.py：Config\n  microblog.py\n有关的需求：\n  CHAPTER 15 → CHAPTER 13：代码用到\n改过的起点：3 个\n  命令 flask translate compile（经过 compile、translate）\n  命令 flask translate init（经过 init、translate）\n  命令 flask translate update（经过 translate、update）\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm）  [CHAPTER 15]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 13  I18n and L10n\n改了 20 个文件：\n  app/__init__.py：get_locale\n  app/auth/forms.py：LoginForm、RegistrationForm、RegistrationForm.validate_username、RegistrationForm.validate_email、ResetPasswordRequestForm、ResetPasswordForm\n  app/cli.py：translate、init、update、compile\n  app/email.py\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  app/templates/base.html\n  app/templates/edit_profile.html\n  app/templates/errors/404.html\n  app/templates/errors/500.html\n  app/templates/index.html\n  app/templates/user.html\n  app/translations/es/LC_MESSAGES/messages.po\n  babel.cfg\n  config.py：Config\n  microblog.py\n有关的需求：\n  CHAPTER 15 → CHAPTER 13：代码用到\n改过的起点：3 个\n  命令 flask translate compile（经过 compile、translate）\n  命令 flask translate init（经过 init、translate）\n  命令 flask translate update（经过 translate、update）\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm）  [CHAPTER 15]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -126,7 +126,7 @@
    "title": "Ajax",
    "impact": {
     "what": "CHAPTER 14",
-    "text": "CHAPTER 14  Ajax\n改了 9 个文件：\n  app/models.py：Post\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/base.html\n  app/translate.py：translate\n  app/translations/es/LC_MESSAGES/messages.po\n  config.py：Config\n  migrations/versions/2b017edaa91f_add_language_to_posts.py：upgrade、downgrade\n  app/static/loading.gif\n有关的需求：\n  CHAPTER 15 → CHAPTER 14：代码用到\n  CHAPTER 21 → CHAPTER 14：代码用到\n  CHAPTER 8 → CHAPTER 14：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：1 个\n  POST /translate（经过 translate）\n改过读写代码或模型的表：1 个\n  post（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：5 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/main/routes.py（Message、Notification、Post、User、translate）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Config、Post、User）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 14  Ajax\n改了 9 个文件：\n  app/models.py：Post\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/base.html\n  app/translate.py：translate\n  app/translations/es/LC_MESSAGES/messages.po\n  config.py：Config\n  migrations/versions/2b017edaa91f_add_language_to_posts.py：upgrade、downgrade\n  app/static/loading.gif\n有关的需求：\n  CHAPTER 15 → CHAPTER 14：代码用到\n  CHAPTER 21 → CHAPTER 14：代码用到\n  CHAPTER 8 → CHAPTER 14：代码用到\n没改过接口本身，但改过的函数会被这些接口走到：1 个\n  POST /translate（经过 translate）\n改过读写代码或模型的表：1 个\n  post（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：5 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/main/routes.py（Message、Notification、Post、User、translate）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Config、Post、User）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -135,7 +135,7 @@
    "title": "A Better Application Structure",
    "impact": {
     "what": "CHAPTER 15",
-    "text": "CHAPTER 15  A Better Application Structure\n改了 32 个文件：\n  app/__init__.py：get_locale、create_app\n  app/auth/__init__.py\n  app/auth/email.py：send_password_reset_email\n  app/auth/forms.py\n  app/auth/routes.py：login、logout、register、reset_password_request、reset_password\n  app/cli.py：translate\n  app/email.py：send_email\n  app/errors.py（现在已没有）\n  app/errors/__init__.py\n  app/errors/handlers.py：not_found_error、internal_error\n  app/main/__init__.py\n  app/main/forms.py：EditProfileForm、EditProfileForm.__init__、EditProfileForm.validate_username、EmptyForm、PostForm\n  app/main/routes.py：before_request、index、explore、user、edit_profile、follow 等\n  app/models.py：User.get_reset_password_token、User.verify_reset_password_token\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  另有 12 个，加 --json 看全部\n有关的需求：\n  CHAPTER 15 → CHAPTER 10：代码用到\n  CHAPTER 15 → CHAPTER 13：代码用到\n  CHAPTER 15 → CHAPTER 14：代码用到\n  CHAPTER 15 → CHAPTER 16：代码用到\n  CHAPTER 15 → CHAPTER 17：代码用到\n  CHAPTER 15 → CHAPTER 18：代码用到\n  CHAPTER 15 → CHAPTER 21：代码用到\n  CHAPTER 15 → CHAPTER 22：代码用到\n  CHAPTER 15 → CHAPTER 23：代码用到\n  CHAPTER 15 → CHAPTER 3：代码用到\n  CHAPTER 15 → CHAPTER 4：代码用到\n  CHAPTER 15 → CHAPTER 5：代码用到\n  CHAPTER 15 → CHAPTER 6：代码用到\n  CHAPTER 15 → CHAPTER 7：代码用到\n  CHAPTER 15 → CHAPTER 8：代码用到\n  CHAPTER 15 → CHAPTER 9：代码用到\n  CHAPTER 20 → CHAPTER 15：代码用到\n改过的起点：20 个\n  GET /（经过 index）\n  POST /（经过 index）\n  GET /auth/login（经过 login）\n  POST /auth/login（经过 login）\n  GET /auth/logout（经过 logout）\n  GET /auth/register（经过 register）\n  POST /auth/register（经过 register）\n  GET /auth/reset_password/<token>（经过 User.verify_reset_password_token、reset_password）\n  POST /auth/reset_password/<token>（经过 User.verify_reset_password_token、reset_password）\n  GET /auth/reset_password_request（经过 reset_password_request、send_email、send_password_reset_email）\n  POST /auth/reset_password_request（经过 reset_password_request、send_email、send_password_reset_email）\n  GET /edit_profile（经过 EditProfileForm.__init__、edit_profile）\n  POST /edit_profile（经过 EditProfileForm.__init__、edit_profile）\n  GET /explore（经过 explore）\n  POST /follow/<username>（经过 follow）\n  GET /index（经过 index）\n  POST /index（经过 index）\n  POST /translate（经过 translate、translate_text）\n  POST /unfollow/<username>（经过 unfollow）\n  GET /user/<username>（经过 user）\n没改过起点本身，但改过的函数会被这些起点走到：3 个\n  命令 flask translate compile（经过 translate）\n  命令 flask translate init（经过 translate）\n  命令 flask translate update（经过 translate）\n改过读写代码或模型的表：2 个\n  post（读、写）\n  user（读、写）\n没改过读写代码，只是改过的函数会走到的表：1 个\n  followers（读、写）\n再改它会波及它没改过的这些文件：\n用到它的代码：1 个文件\n  app/tasks.py（create_app、db、send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 15  A Better Application Structure\n改了 32 个文件：\n  app/__init__.py：get_locale、create_app\n  app/auth/__init__.py\n  app/auth/email.py：send_password_reset_email\n  app/auth/forms.py\n  app/auth/routes.py：login、logout、register、reset_password_request、reset_password\n  app/cli.py：translate\n  app/email.py：send_email\n  app/errors.py（现在已没有）\n  app/errors/__init__.py\n  app/errors/handlers.py：not_found_error、internal_error\n  app/main/__init__.py\n  app/main/forms.py：EditProfileForm、EditProfileForm.__init__、EditProfileForm.validate_username、EmptyForm、PostForm\n  app/main/routes.py：before_request、index、explore、user、edit_profile、follow 等\n  app/models.py：User.get_reset_password_token、User.verify_reset_password_token\n  app/routes.py（现在已没有）\n  app/templates/_post.html\n  app/templates/auth/login.html\n  app/templates/auth/register.html\n  app/templates/auth/reset_password.html\n  app/templates/auth/reset_password_request.html\n  另有 12 个，加 --json 看全部\n有关的需求：\n  CHAPTER 15 → CHAPTER 10：代码用到\n  CHAPTER 15 → CHAPTER 13：代码用到\n  CHAPTER 15 → CHAPTER 14：代码用到\n  CHAPTER 15 → CHAPTER 16：代码用到\n  CHAPTER 15 → CHAPTER 17：代码用到\n  CHAPTER 15 → CHAPTER 18：代码用到\n  CHAPTER 15 → CHAPTER 21：代码用到\n  CHAPTER 15 → CHAPTER 22：代码用到\n  CHAPTER 15 → CHAPTER 23：代码用到\n  CHAPTER 15 → CHAPTER 3：代码用到\n  CHAPTER 15 → CHAPTER 4：代码用到\n  CHAPTER 15 → CHAPTER 5：代码用到\n  CHAPTER 15 → CHAPTER 6：代码用到\n  CHAPTER 15 → CHAPTER 7：代码用到\n  CHAPTER 15 → CHAPTER 8：代码用到\n  CHAPTER 15 → CHAPTER 9：代码用到\n  CHAPTER 20 → CHAPTER 15：代码用到\n改过的起点：20 个\n  GET /（经过 index）\n  POST /（经过 index）\n  GET /auth/login（经过 login）\n  POST /auth/login（经过 login）\n  GET /auth/logout（经过 logout）\n  GET /auth/register（经过 register）\n  POST /auth/register（经过 register）\n  GET /auth/reset_password/<token>（经过 User.verify_reset_password_token、reset_password）\n  POST /auth/reset_password/<token>（经过 User.verify_reset_password_token、reset_password）\n  GET /auth/reset_password_request（经过 reset_password_request、send_email、send_password_reset_email）\n  POST /auth/reset_password_request（经过 reset_password_request、send_email、send_password_reset_email）\n  GET /edit_profile（经过 EditProfileForm.__init__、edit_profile）\n  POST /edit_profile（经过 EditProfileForm.__init__、edit_profile）\n  GET /explore（经过 explore）\n  POST /follow/<username>（经过 follow）\n  GET /index（经过 index）\n  POST /index（经过 index）\n  POST /translate（经过 translate、translate_text）\n  POST /unfollow/<username>（经过 unfollow）\n  GET /user/<username>（经过 user）\n没改过起点本身，但改过的函数会被这些起点走到：3 个\n  命令 flask translate compile（经过 translate）\n  命令 flask translate init（经过 translate）\n  命令 flask translate update（经过 translate）\n改过读写代码或模型的表：2 个\n  post（读、写）\n  user（读、写）\n没改过读写代码，只是改过的函数会走到的表：1 个\n  followers（读、写）\n再改它会波及它没改过的这些文件：\n用到它的代码：1 个文件\n  app/tasks.py（create_app、db、send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -144,7 +144,7 @@
    "title": "Full-Text Search",
    "impact": {
     "what": "CHAPTER 16",
-    "text": "CHAPTER 16  Full-Text Search\n改了 11 个文件：\n  app/__init__.py：create_app\n  app/main/forms.py：SearchForm、SearchForm.__init__\n  app/main/routes.py：before_request、search\n  app/models.py：SearchableMixin、SearchableMixin.search、SearchableMixin.before_commit、SearchableMixin.after_commit、SearchableMixin.reindex、Post\n  app/search.py：add_to_index、remove_from_index、query_index\n  app/templates/base.html\n  app/templates/search.html\n  app/translations/es/LC_MESSAGES/messages.po\n  config.py：Config\n  tests.py：TestConfig\n  requirements.txt\n有关的需求：\n  CHAPTER 15 → CHAPTER 16：代码用到\n  CHAPTER 21 → CHAPTER 16：代码用到\n  CHAPTER 22 → CHAPTER 16：代码用到\n  CHAPTER 8 → CHAPTER 16：代码用到\n改过的接口：1 个\n  GET /search（经过 SearchableMixin.search、query_index、search）\n改过读写代码或模型的表：1 个\n  post（改过模型，提到）\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/tasks.py（Post、SearchableMixin、Task、User、create_app、db）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User、create_app 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 16  Full-Text Search\n改了 11 个文件：\n  app/__init__.py：create_app\n  app/main/forms.py：SearchForm、SearchForm.__init__\n  app/main/routes.py：before_request、search\n  app/models.py：SearchableMixin、SearchableMixin.search、SearchableMixin.before_commit、SearchableMixin.after_commit、SearchableMixin.reindex、Post\n  app/search.py：add_to_index、remove_from_index、query_index\n  app/templates/base.html\n  app/templates/search.html\n  app/translations/es/LC_MESSAGES/messages.po\n  config.py：Config\n  tests.py：TestConfig\n  requirements.txt\n有关的需求：\n  CHAPTER 15 → CHAPTER 16：代码用到\n  CHAPTER 21 → CHAPTER 16：代码用到\n  CHAPTER 22 → CHAPTER 16：代码用到\n  CHAPTER 8 → CHAPTER 16：代码用到\n改过的接口：1 个\n  GET /search（经过 SearchableMixin.search、query_index、search）\n改过读写代码或模型的表：1 个\n  post（改过模型，提到）\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/tasks.py（Post、SearchableMixin、Task、User、create_app、db）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User、create_app 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -153,7 +153,7 @@
    "title": "Deployment on Linux",
    "impact": {
     "what": "CHAPTER 17",
-    "text": "CHAPTER 17  Deployment on Linux\n改了 4 个文件：\n  Vagrantfile\n  config.py：Config\n  deployment/nginx/microblog\n  deployment/supervisor/microblog.conf\n有关的需求：\n  CHAPTER 15 → CHAPTER 17：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 17  Deployment on Linux\n改了 4 个文件：\n  Vagrantfile\n  config.py：Config\n  deployment/nginx/microblog\n  deployment/supervisor/microblog.conf\n有关的需求：\n  CHAPTER 15 → CHAPTER 17：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：2 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -162,7 +162,7 @@
    "title": "Deployment on Heroku",
    "impact": {
     "what": "CHAPTER 18",
-    "text": "CHAPTER 18  Deployment on Heroku\n改了 4 个文件：\n  Procfile\n  app/__init__.py：create_app\n  config.py：Config\n  requirements.txt\n有关的需求：\n  CHAPTER 15 → CHAPTER 18：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：3 个文件\n  app/tasks.py（create_app、db）  [CHAPTER 22]\n  microblog.py（create_app、db）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Config、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 18  Deployment on Heroku\n改了 4 个文件：\n  Procfile\n  app/__init__.py：create_app\n  config.py：Config\n  requirements.txt\n有关的需求：\n  CHAPTER 15 → CHAPTER 18：代码用到\n没有查到它涉及的接口、任务、命令和表。\n再改它会波及它没改过的这些文件：\n用到它的代码：3 个文件\n  app/tasks.py（create_app、db）  [CHAPTER 22]\n  microblog.py（create_app、db）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Config、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -180,7 +180,7 @@
    "title": "Some JavaScript Magic",
    "impact": {
     "what": "CHAPTER 20",
-    "text": "CHAPTER 20  Some JavaScript Magic\n改了 4 个文件：\n  app/main/routes.py：user_popup\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/user_popup.html\n有关的需求：\n  CHAPTER 20 → CHAPTER 15：代码用到\n  CHAPTER 20 → CHAPTER 21：代码用到\n  CHAPTER 20 → CHAPTER 22：代码用到\n  CHAPTER 20 → CHAPTER 23：代码用到\n  CHAPTER 20 → CHAPTER 4：代码用到\n  CHAPTER 20 → CHAPTER 6：代码用到\n  CHAPTER 20 → CHAPTER 8：代码用到\n改过的接口：1 个\n  GET /user/<username>/popup（经过 user_popup）\n改过读写代码或模型的表：1 个\n  user（读）\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 20  Some JavaScript Magic\n改了 4 个文件：\n  app/main/routes.py：user_popup\n  app/templates/_post.html\n  app/templates/base.html\n  app/templates/user_popup.html\n有关的需求：\n  CHAPTER 20 → CHAPTER 15：代码用到\n  CHAPTER 20 → CHAPTER 21：代码用到\n  CHAPTER 20 → CHAPTER 22：代码用到\n  CHAPTER 20 → CHAPTER 23：代码用到\n  CHAPTER 20 → CHAPTER 4：代码用到\n  CHAPTER 20 → CHAPTER 6：代码用到\n  CHAPTER 20 → CHAPTER 8：代码用到\n改过的接口：1 个\n  GET /user/<username>/popup（经过 user_popup）\n改过读写代码或模型的表：1 个\n  user（读）\n再改它会波及它没改过的这些文件：\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -189,7 +189,7 @@
    "title": "User Notifications",
    "impact": {
     "what": "CHAPTER 21",
-    "text": "CHAPTER 21  User Notifications\n改了 11 个文件：\n  app/main/forms.py：MessageForm\n  app/main/routes.py：send_message、messages、notifications\n  app/models.py：User、User.unread_message_count、User.add_notification、Message、Message.__repr__、Notification 等\n  app/templates/base.html\n  app/templates/messages.html\n  app/templates/send_message.html\n  app/templates/user.html\n  app/translations/es/LC_MESSAGES/messages.po\n  microblog.py：make_shell_context\n  migrations/versions/d049de007ccf_private_messages.py：upgrade、downgrade\n  migrations/versions/f7ac3d27bb1d_notifications.py：upgrade、downgrade\n有关的需求：\n  CHAPTER 10 → CHAPTER 21：代码用到\n  CHAPTER 15 → CHAPTER 21：代码用到\n  CHAPTER 20 → CHAPTER 21：代码用到\n  CHAPTER 21 → CHAPTER 14：代码用到\n  CHAPTER 21 → CHAPTER 16：代码用到\n  CHAPTER 21 → CHAPTER 23：代码用到\n  CHAPTER 21 → CHAPTER 4：代码用到\n  CHAPTER 22 → CHAPTER 21：代码用到\n  CHAPTER 5 → CHAPTER 21：代码用到\n改过的接口：4 个\n  GET /messages（经过 User.add_notification、messages）\n  GET /notifications（经过 Notification.get_data、notifications）\n  GET /send_message/<recipient>（经过 User.add_notification、User.unread_message_count、send_message）\n  POST /send_message/<recipient>（经过 User.add_notification、User.unread_message_count、send_message）\n改过读写代码或模型的表：3 个\n  message（改过模型，读、写）\n  notification（改过模型，读、写）\n  user（改过模型，读、写）\n再改它会波及它没改过的这些文件：\n用到它的代码：6 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/forms.py（User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  tests.py（Post、User）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 21  User Notifications\n改了 11 个文件：\n  app/main/forms.py：MessageForm\n  app/main/routes.py：send_message、messages、notifications\n  app/models.py：User、User.unread_message_count、User.add_notification、Message、Message.__repr__、Notification 等\n  app/templates/base.html\n  app/templates/messages.html\n  app/templates/send_message.html\n  app/templates/user.html\n  app/translations/es/LC_MESSAGES/messages.po\n  microblog.py：make_shell_context\n  migrations/versions/d049de007ccf_private_messages.py：upgrade、downgrade\n  migrations/versions/f7ac3d27bb1d_notifications.py：upgrade、downgrade\n有关的需求：\n  CHAPTER 10 → CHAPTER 21：代码用到\n  CHAPTER 15 → CHAPTER 21：代码用到\n  CHAPTER 20 → CHAPTER 21：代码用到\n  CHAPTER 21 → CHAPTER 14：代码用到\n  CHAPTER 21 → CHAPTER 16：代码用到\n  CHAPTER 21 → CHAPTER 23：代码用到\n  CHAPTER 21 → CHAPTER 4：代码用到\n  CHAPTER 22 → CHAPTER 21：代码用到\n  CHAPTER 5 → CHAPTER 21：代码用到\n改过的接口：4 个\n  GET /messages（经过 User.add_notification、messages）\n  GET /notifications（经过 Notification.get_data、notifications）\n  GET /send_message/<recipient>（经过 User.add_notification、User.unread_message_count、send_message）\n  POST /send_message/<recipient>（经过 User.add_notification、User.unread_message_count、send_message）\n改过读写代码或模型的表：3 个\n  message（改过模型，读、写）\n  notification（改过模型，读、写）\n  user（改过模型，读、写）\n再改它会波及它没改过的这些文件：\n用到它的代码：6 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/forms.py（User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/tasks.py（Post、Task、User）  [CHAPTER 22]\n  tests.py（Post、User）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -198,7 +198,7 @@
    "title": "Background Jobs",
    "impact": {
     "what": "CHAPTER 22",
-    "text": "CHAPTER 22  Background Jobs\n改了 16 个文件：\n  Procfile\n  app/__init__.py：create_app\n  app/email.py：send_email\n  app/main/routes.py：export_posts\n  app/models.py：User、User.launch_task、User.get_tasks_in_progress、User.get_task_in_progress、Task、Task.get_rq_job 等\n  app/tasks.py：_set_task_progress、export_posts\n  app/templates/base.html\n  app/templates/email/export_posts.html\n  app/templates/user.html\n  app/translations/es/LC_MESSAGES/messages.po\n  config.py：Config\n  deployment/supervisor/microblog-tasks.conf\n  microblog.py：make_shell_context\n  migrations/versions/c81bac34faab_tasks.py：upgrade、downgrade\n  app/templates/email/export_posts.txt\n  requirements.txt\n有关的需求：\n  CHAPTER 10 → CHAPTER 22：代码用到\n  CHAPTER 15 → CHAPTER 22：代码用到\n  CHAPTER 20 → CHAPTER 22：代码用到\n  CHAPTER 22 → CHAPTER 16：代码用到\n  CHAPTER 22 → CHAPTER 21：代码用到\n  CHAPTER 22 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 22：代码用到\n改过的接口：1 个\n  GET /export_posts（经过 User.get_task_in_progress、User.launch_task、export_posts）\n没改过接口本身，但改过的函数会被这些接口走到：2 个\n  GET /auth/reset_password_request（经过 send_email）\n  POST /auth/reset_password_request（经过 send_email）\n改过读写代码或模型的表：2 个\n  task（改过模型，读、写）\n  user（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：7 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/auth/forms.py（User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  tests.py（Config、Post、User、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 22  Background Jobs\n改了 16 个文件：\n  Procfile\n  app/__init__.py：create_app\n  app/email.py：send_email\n  app/main/routes.py：export_posts\n  app/models.py：User、User.launch_task、User.get_tasks_in_progress、User.get_task_in_progress、Task、Task.get_rq_job 等\n  app/tasks.py：_set_task_progress、export_posts\n  app/templates/base.html\n  app/templates/email/export_posts.html\n  app/templates/user.html\n  app/translations/es/LC_MESSAGES/messages.po\n  config.py：Config\n  deployment/supervisor/microblog-tasks.conf\n  microblog.py：make_shell_context\n  migrations/versions/c81bac34faab_tasks.py：upgrade、downgrade\n  app/templates/email/export_posts.txt\n  requirements.txt\n有关的需求：\n  CHAPTER 10 → CHAPTER 22：代码用到\n  CHAPTER 15 → CHAPTER 22：代码用到\n  CHAPTER 20 → CHAPTER 22：代码用到\n  CHAPTER 22 → CHAPTER 16：代码用到\n  CHAPTER 22 → CHAPTER 21：代码用到\n  CHAPTER 22 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 22：代码用到\n改过的接口：1 个\n  GET /export_posts（经过 User.get_task_in_progress、User.launch_task、export_posts）\n没改过接口本身，但改过的函数会被这些接口走到：2 个\n  GET /auth/reset_password_request（经过 send_email）\n  POST /auth/reset_password_request（经过 send_email）\n改过读写代码或模型的表：2 个\n  task（改过模型，读、写）\n  user（改过模型）\n再改它会波及它没改过的这些文件：\n用到它的代码：7 个文件\n  app/api/auth.py（User）  [CHAPTER 23]\n  app/api/users.py（User）  [CHAPTER 23]\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/auth/forms.py（User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（User）  [CHAPTER 15]\n  app/main/forms.py（User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  tests.py（Config、Post、User、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -207,7 +207,7 @@
    "title": "Application Programming Interfaces (APIs)",
    "impact": {
     "what": "CHAPTER 23",
-    "text": "CHAPTER 23  Application Programming Interfaces\n改了 10 个文件：\n  app/__init__.py：create_app\n  app/api/__init__.py\n  app/api/auth.py：verify_password、basic_auth_error、verify_token、token_auth_error\n  app/api/errors.py：error_response、bad_request、handle_exception\n  app/api/tokens.py：get_token、revoke_token\n  app/api/users.py：get_user、get_users、get_followers、get_following、create_user、update_user\n  app/errors/handlers.py：wants_json_response、not_found_error、internal_error\n  app/models.py：PaginatedAPIMixin、PaginatedAPIMixin.to_collection_dict、User、User.posts_count、User.to_dict、User.from_dict 等\n  migrations/versions/834b1a697901_user_tokens.py：upgrade、downgrade\n  requirements.txt\n有关的需求：\n  CHAPTER 10 → CHAPTER 23：代码用到\n  CHAPTER 15 → CHAPTER 23：代码用到\n  CHAPTER 20 → CHAPTER 23：代码用到\n  CHAPTER 21 → CHAPTER 23：代码用到\n  CHAPTER 22 → CHAPTER 23：代码用到\n  CHAPTER 23 → CHAPTER 5：代码用到\n  CHAPTER 23 → CHAPTER 6：代码用到\n  CHAPTER 23 → CHAPTER 8：代码用到\n  CHAPTER 4 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 23：代码用到\n  CHAPTER 8 → CHAPTER 23：代码用到\n改过的接口：8 个\n  DELETE /api/tokens（经过 revoke_token）\n  POST /api/tokens（经过 get_token）\n  GET /api/users（经过 PaginatedAPIMixin.to_collection_dict、get_users）\n  POST /api/users（经过 User.from_dict、User.posts_count、User.to_dict、bad_request 等）\n  GET /api/users/<int:id>（经过 User.posts_count、User.to_dict、get_user）\n  PUT /api/users/<int:id>（经过 User.from_dict、User.posts_count、User.to_dict、bad_request 等）\n  GET /api/users/<int:id>/followers（经过 PaginatedAPIMixin.to_collection_dict、get_followers）\n  GET /api/users/<int:id>/following（经过 PaginatedAPIMixin.to_collection_dict、get_following）\n改过读写代码或模型的表：3 个\n  followers（读）\n  post（读）\n  user（改过模型，读、写）\n再改它会波及它没改过的这些文件：\n用到它的代码：7 个文件\n  app/auth/forms.py（PaginatedAPIMixin、User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（PaginatedAPIMixin、User）  [CHAPTER 15]\n  app/main/forms.py（PaginatedAPIMixin、User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、PaginatedAPIMixin、Post、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User、create_app、db）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User、create_app 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Post、User、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "CHAPTER 23  Application Programming Interfaces\n改了 10 个文件：\n  app/__init__.py：create_app\n  app/api/__init__.py\n  app/api/auth.py：verify_password、basic_auth_error、verify_token、token_auth_error\n  app/api/errors.py：error_response、bad_request、handle_exception\n  app/api/tokens.py：get_token、revoke_token\n  app/api/users.py：get_user、get_users、get_followers、get_following、create_user、update_user\n  app/errors/handlers.py：wants_json_response、not_found_error、internal_error\n  app/models.py：PaginatedAPIMixin、PaginatedAPIMixin.to_collection_dict、User、User.posts_count、User.to_dict、User.from_dict 等\n  migrations/versions/834b1a697901_user_tokens.py：upgrade、downgrade\n  requirements.txt\n有关的需求：\n  CHAPTER 10 → CHAPTER 23：代码用到\n  CHAPTER 15 → CHAPTER 23：代码用到\n  CHAPTER 20 → CHAPTER 23：代码用到\n  CHAPTER 21 → CHAPTER 23：代码用到\n  CHAPTER 22 → CHAPTER 23：代码用到\n  CHAPTER 23 → CHAPTER 5：代码用到\n  CHAPTER 23 → CHAPTER 6：代码用到\n  CHAPTER 23 → CHAPTER 8：代码用到\n  CHAPTER 4 → CHAPTER 23：代码用到\n  CHAPTER 5 → CHAPTER 23：代码用到\n  CHAPTER 8 → CHAPTER 23：代码用到\n改过的接口：8 个\n  DELETE /api/tokens（经过 revoke_token）\n  POST /api/tokens（经过 get_token）\n  GET /api/users（经过 PaginatedAPIMixin.to_collection_dict、get_users）\n  POST /api/users（经过 User.from_dict、User.posts_count、User.to_dict、bad_request 等）\n  GET /api/users/<int:id>（经过 User.posts_count、User.to_dict、get_user）\n  PUT /api/users/<int:id>（经过 User.from_dict、User.posts_count、User.to_dict、bad_request 等）\n  GET /api/users/<int:id>/followers（经过 PaginatedAPIMixin.to_collection_dict、get_followers）\n  GET /api/users/<int:id>/following（经过 PaginatedAPIMixin.to_collection_dict、get_following）\n改过读写代码或模型的表：3 个\n  followers（读）\n  post（读）\n  user（改过模型，读、写）\n再改它会波及它没改过的这些文件：\n用到它的代码：7 个文件\n  app/auth/forms.py（PaginatedAPIMixin、User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（PaginatedAPIMixin、User）  [CHAPTER 15]\n  app/main/forms.py（PaginatedAPIMixin、User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、PaginatedAPIMixin、Post、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、Task、User、create_app、db）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User、create_app 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Post、User、create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -558,7 +558,7 @@
    "title": "",
    "impact": {
     "what": "followers",
-    "text": "表 followers\n读写它的接口：7 个\n  POST /api/users  [读]\n  GET /api/users/<int:id>  [读]\n  PUT /api/users/<int:id>  [读]\n  GET /api/users/<int:id>/followers  [读]\n  GET /api/users/<int:id>/following  [读]\n  POST /follow/<username>  [读、写]\n  POST /unfollow/<username>  [读、写]\n改过读写它的代码或模型的需求：2 条\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 8  Followers\n没改过这些代码，只是改过的函数会走到它的需求：1 条\n  CHAPTER 15  A Better Application Structure\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "表 followers\n读写它的接口：7 个\n  POST /api/users  [读]\n  GET /api/users/<int:id>  [读]\n  PUT /api/users/<int:id>  [读]\n  GET /api/users/<int:id>/followers  [读]\n  GET /api/users/<int:id>/following  [读]\n  POST /follow/<username>  [读、写]\n  POST /unfollow/<username>  [读、写]\n改过读写它的代码或模型的需求：2 条\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 8  Followers\n没改过这些代码，只是改过的函数会走到它的需求：1 条\n  CHAPTER 15  A Better Application Structure\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "followers",
@@ -571,7 +571,7 @@
    "title": "",
    "impact": {
     "what": "message",
-    "text": "表 message（模型 Message，app/models.py:303）\n读写它的接口：3 个\n  GET /messages  [读]\n  GET /send_message/<recipient>  [读、写]\n  POST /send_message/<recipient>  [读、写]\n改过读写它的代码或模型的需求：1 条\n  CHAPTER 21  User Notifications\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "表 message（模型 Message，app/models.py:303）\n读写它的接口：3 个\n  GET /messages  [读]\n  GET /send_message/<recipient>  [读、写]\n  POST /send_message/<recipient>  [读、写]\n改过读写它的代码或模型的需求：1 条\n  CHAPTER 21  User Notifications\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "message",
@@ -584,7 +584,7 @@
    "title": "",
    "impact": {
     "what": "notification",
-    "text": "表 notification（模型 Notification，app/models.py:324）\n读写它的接口：4 个\n  GET /messages  [写]\n  GET /notifications  [读]\n  GET /send_message/<recipient>  [写]\n  POST /send_message/<recipient>  [写]\n改过读写它的代码或模型的需求：1 条\n  CHAPTER 21  User Notifications\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "表 notification（模型 Notification，app/models.py:324）\n读写它的接口：4 个\n  GET /messages  [写]\n  GET /notifications  [读]\n  GET /send_message/<recipient>  [写]\n  POST /send_message/<recipient>  [写]\n改过读写它的代码或模型的需求：1 条\n  CHAPTER 21  User Notifications\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "notification",
@@ -597,7 +597,7 @@
    "title": "",
    "impact": {
     "what": "post",
-    "text": "表 post（模型 Post，app/models.py:287）\n读写它的接口：10 个\n  GET /  [读、写]\n  POST /  [读、写]\n  POST /api/users  [读]\n  GET /api/users/<int:id>  [读]\n  PUT /api/users/<int:id>  [读]\n  GET /explore  [读]\n  GET /index  [读、写]\n  POST /index  [读、写]\n  GET /search  [提到]\n  GET /user/<username>  [读]\n改过读写它的代码或模型的需求：6 条\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n  CHAPTER 8  Followers\n  CHAPTER 4  Database\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "表 post（模型 Post，app/models.py:287）\n读写它的接口：10 个\n  GET /  [读、写]\n  POST /  [读、写]\n  POST /api/users  [读]\n  GET /api/users/<int:id>  [读]\n  PUT /api/users/<int:id>  [读]\n  GET /explore  [读]\n  GET /index  [读、写]\n  POST /index  [读、写]\n  GET /search  [提到]\n  GET /user/<username>  [读]\n改过读写它的代码或模型的需求：6 条\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n  CHAPTER 8  Followers\n  CHAPTER 4  Database\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "post",
@@ -610,7 +610,7 @@
    "title": "",
    "impact": {
     "what": "task",
-    "text": "表 task（模型 Task，app/models.py:338）\n读写它的接口：1 个\n  GET /export_posts  [读、写]\n改过读写它的代码或模型的需求：1 条\n  CHAPTER 22  Background Jobs\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "表 task（模型 Task，app/models.py:338）\n读写它的接口：1 个\n  GET /export_posts  [读、写]\n改过读写它的代码或模型的需求：1 条\n  CHAPTER 22  Background Jobs\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "task",
@@ -623,7 +623,7 @@
    "title": "",
    "impact": {
     "what": "table:user",
-    "text": "表 user（模型 User，app/models.py:98）\n读写它的接口：27 个\n  GET /  [读]\n  POST /  [读]\n  GET /api/users  [读]\n  POST /api/users  [读、写]\n  GET /api/users/<int:id>  [读]\n  PUT /api/users/<int:id>  [读、写]\n  GET /api/users/<int:id>/followers  [读]\n  GET /api/users/<int:id>/following  [读]\n  GET /auth/login  [读]\n  POST /auth/login  [读]\n  GET /auth/register  [写]\n  POST /auth/register  [写]\n  GET /auth/reset_password/<token>  [读、写]\n  POST /auth/reset_password/<token>  [读、写]\n  GET /auth/reset_password_request  [读]\n  POST /auth/reset_password_request  [读]\n  GET /edit_profile  [写]\n  POST /edit_profile  [写]\n  POST /follow/<username>  [读]\n  GET /index  [读]\n  另有 7 个，加 --json 看全部\n改过读写它的代码或模型的需求：10 条\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 20  Some JavaScript Magic\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 10  Email Support\n  CHAPTER 8  Followers\n  CHAPTER 6  Profile Page and Avatars\n  CHAPTER 5  User Logins\n  CHAPTER 4  Database\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "表 user（模型 User，app/models.py:98）\n读写它的接口：27 个\n  GET /  [读]\n  POST /  [读]\n  GET /api/users  [读]\n  POST /api/users  [读、写]\n  GET /api/users/<int:id>  [读]\n  PUT /api/users/<int:id>  [读、写]\n  GET /api/users/<int:id>/followers  [读]\n  GET /api/users/<int:id>/following  [读]\n  GET /auth/login  [读]\n  POST /auth/login  [读]\n  GET /auth/register  [写]\n  POST /auth/register  [写]\n  GET /auth/reset_password/<token>  [读、写]\n  POST /auth/reset_password/<token>  [读、写]\n  GET /auth/reset_password_request  [读]\n  POST /auth/reset_password_request  [读]\n  GET /edit_profile  [写]\n  POST /edit_profile  [写]\n  POST /follow/<username>  [读]\n  GET /index  [读]\n  另有 7 个，加 --json 看全部\n改过读写它的代码或模型的需求：10 条\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 20  Some JavaScript Magic\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 10  Email Support\n  CHAPTER 8  Followers\n  CHAPTER 6  Profile Page and Avatars\n  CHAPTER 5  User Logins\n  CHAPTER 4  Database\n没改过这些代码，只是改过的函数会走到它的需求：0 条\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "user",
@@ -636,7 +636,7 @@
    "title": "",
    "impact": {
     "what": "app/__init__.py",
-    "text": "app/__init__.py\n为 13 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 22  Background Jobs\n  CHAPTER 18  Deployment on Heroku\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 12  Dates and Times\n  CHAPTER 10  Email Support\n  CHAPTER 7  Error Handling\n  CHAPTER 5  User Logins\n  CHAPTER 4  Database\n  CHAPTER 3  Web Forms\n  CHAPTER 1  Hello, World!\n用到它的代码：13 个文件\n  app/api/auth.py（db）  [CHAPTER 23]\n  app/api/tokens.py（db）  [CHAPTER 23]\n  app/api/users.py（db）  [CHAPTER 23]\n  app/auth/forms.py（db）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（db）  [CHAPTER 15]\n  app/email.py（mail）  [CHAPTER 22、CHAPTER 15、CHAPTER 13、CHAPTER 10]\n  app/errors/handlers.py（db）  [CHAPTER 23、CHAPTER 15]\n  app/main/forms.py（db）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（db）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/models.py（db、login）  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n  app/tasks.py（create_app、db）  [CHAPTER 22]\n  microblog.py（create_app、db）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/__init__.py\n为 13 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 22  Background Jobs\n  CHAPTER 18  Deployment on Heroku\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 12  Dates and Times\n  CHAPTER 10  Email Support\n  CHAPTER 7  Error Handling\n  CHAPTER 5  User Logins\n  CHAPTER 4  Database\n  CHAPTER 3  Web Forms\n  CHAPTER 1  Hello, World!\n用到它的代码：13 个文件\n  app/api/auth.py（db）  [CHAPTER 23]\n  app/api/tokens.py（db）  [CHAPTER 23]\n  app/api/users.py（db）  [CHAPTER 23]\n  app/auth/forms.py（db）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（db）  [CHAPTER 15]\n  app/email.py（mail）  [CHAPTER 22、CHAPTER 15、CHAPTER 13、CHAPTER 10]\n  app/errors/handlers.py（db）  [CHAPTER 23、CHAPTER 15]\n  app/main/forms.py（db）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（db）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/models.py（db、login）  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n  app/tasks.py（create_app、db）  [CHAPTER 22]\n  microblog.py（create_app、db）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（create_app、db）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -645,7 +645,7 @@
    "title": "",
    "impact": {
     "what": "app/api/__init__.py",
-    "text": "app/api/__init__.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：4 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/api/errors.py（bp）  [CHAPTER 23]\n  app/api/tokens.py（bp）  [CHAPTER 23]\n  app/api/users.py（bp）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/__init__.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：4 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/api/errors.py（bp）  [CHAPTER 23]\n  app/api/tokens.py（bp）  [CHAPTER 23]\n  app/api/users.py（bp）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -654,7 +654,7 @@
    "title": "",
    "impact": {
     "what": "app/api/auth.py",
-    "text": "app/api/auth.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：2 个文件\n  app/api/tokens.py（basic_auth、token_auth）  [CHAPTER 23]\n  app/api/users.py（token_auth）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/auth.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：2 个文件\n  app/api/tokens.py（basic_auth、token_auth）  [CHAPTER 23]\n  app/api/users.py（token_auth）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -663,7 +663,7 @@
    "title": "",
    "impact": {
     "what": "app/api/errors.py",
-    "text": "app/api/errors.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：4 个文件\n  app/api/__init__.py  [CHAPTER 23]\n  app/api/auth.py（error_response）  [CHAPTER 23]\n  app/api/users.py（bad_request）  [CHAPTER 23]\n  app/errors/handlers.py（error_response）  [CHAPTER 23、CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 bad_request、error_response）\n  PUT /api/users/<int:id>（经过 bad_request、error_response）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/errors.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：4 个文件\n  app/api/__init__.py  [CHAPTER 23]\n  app/api/auth.py（error_response）  [CHAPTER 23]\n  app/api/users.py（bad_request）  [CHAPTER 23]\n  app/errors/handlers.py（error_response）  [CHAPTER 23、CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 bad_request、error_response）\n  PUT /api/users/<int:id>（经过 bad_request、error_response）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -672,7 +672,7 @@
    "title": "",
    "impact": {
     "what": "app/api/tokens.py",
-    "text": "app/api/tokens.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/__init__.py  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  DELETE /api/tokens（经过 revoke_token）\n  POST /api/tokens（经过 get_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/tokens.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/__init__.py  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  DELETE /api/tokens（经过 revoke_token）\n  POST /api/tokens（经过 get_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -681,7 +681,7 @@
    "title": "",
    "impact": {
     "what": "app/api/users.py",
-    "text": "app/api/users.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/__init__.py  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：6 个\n  GET /api/users（经过 get_users）\n  POST /api/users（经过 create_user）\n  GET /api/users/<int:id>（经过 get_user）\n  PUT /api/users/<int:id>（经过 update_user）\n  GET /api/users/<int:id>/followers（经过 get_followers）\n  GET /api/users/<int:id>/following（经过 get_following）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/__init__.py  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：6 个\n  GET /api/users（经过 get_users）\n  POST /api/users（经过 create_user）\n  GET /api/users/<int:id>（经过 get_user）\n  PUT /api/users/<int:id>（经过 update_user）\n  GET /api/users/<int:id>/followers（经过 get_followers）\n  GET /api/users/<int:id>/following（经过 get_following）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -690,7 +690,7 @@
    "title": "",
    "impact": {
     "what": "app/auth/__init__.py",
-    "text": "app/auth/__init__.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：2 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/auth/routes.py（bp）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/__init__.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：2 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/auth/routes.py（bp）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -699,7 +699,7 @@
    "title": "",
    "impact": {
     "what": "app/auth/email.py",
-    "text": "app/auth/email.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/routes.py（send_password_reset_email）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_password_reset_email）\n  POST /auth/reset_password_request（经过 send_password_reset_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/email.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/routes.py（send_password_reset_email）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_password_reset_email）\n  POST /auth/reset_password_request（经过 send_password_reset_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -708,7 +708,7 @@
    "title": "",
    "impact": {
     "what": "app/auth/forms.py",
-    "text": "app/auth/forms.py\n为 9 条需求改过：\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 10  Email Support\n  CHAPTER 9  Pagination\n  CHAPTER 8  Followers\n  CHAPTER 7  Error Handling\n  CHAPTER 6  Profile Page and Avatars\n  CHAPTER 5  User Logins\n  CHAPTER 3  Web Forms\n用到它的代码：1 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/forms.py\n为 9 条需求改过：\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 10  Email Support\n  CHAPTER 9  Pagination\n  CHAPTER 8  Followers\n  CHAPTER 7  Error Handling\n  CHAPTER 6  Profile Page and Avatars\n  CHAPTER 5  User Logins\n  CHAPTER 3  Web Forms\n用到它的代码：1 个文件\n  app/auth/routes.py（LoginForm、RegistrationForm、ResetPasswordForm、ResetPasswordRequestForm）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -717,7 +717,7 @@
    "title": "",
    "impact": {
     "what": "app/auth/routes.py",
-    "text": "app/auth/routes.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/__init__.py  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：9 个\n  GET /auth/login（经过 login）\n  POST /auth/login（经过 login）\n  GET /auth/logout（经过 logout）\n  GET /auth/register（经过 register）\n  POST /auth/register（经过 register）\n  GET /auth/reset_password/<token>（经过 reset_password）\n  POST /auth/reset_password/<token>（经过 reset_password）\n  GET /auth/reset_password_request（经过 reset_password_request）\n  POST /auth/reset_password_request（经过 reset_password_request）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/routes.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/__init__.py  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：9 个\n  GET /auth/login（经过 login）\n  POST /auth/login（经过 login）\n  GET /auth/logout（经过 logout）\n  GET /auth/register（经过 register）\n  POST /auth/register（经过 register）\n  GET /auth/reset_password/<token>（经过 reset_password）\n  POST /auth/reset_password/<token>（经过 reset_password）\n  GET /auth/reset_password_request（经过 reset_password_request）\n  POST /auth/reset_password_request（经过 reset_password_request）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -726,7 +726,7 @@
    "title": "",
    "impact": {
     "what": "app/cli.py",
-    "text": "app/cli.py\n为 2 条需求改过：\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n用到它的代码：1 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的起点：3 个\n  命令 flask translate compile（经过 compile、translate）\n  命令 flask translate init（经过 init、translate）\n  命令 flask translate update（经过 translate、update）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/cli.py\n为 2 条需求改过：\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n用到它的代码：1 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的起点：3 个\n  命令 flask translate compile（经过 compile、translate）\n  命令 flask translate init（经过 init、translate）\n  命令 flask translate update（经过 translate、update）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -735,7 +735,7 @@
    "title": "",
    "impact": {
     "what": "app/email.py",
-    "text": "app/email.py\n为 4 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 10  Email Support\n用到它的代码：2 个文件\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/tasks.py（send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_async_email、send_email）\n  POST /auth/reset_password_request（经过 send_async_email、send_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/email.py\n为 4 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 10  Email Support\n用到它的代码：2 个文件\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/tasks.py（send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_async_email、send_email）\n  POST /auth/reset_password_request（经过 send_async_email、send_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -744,7 +744,7 @@
    "title": "",
    "impact": {
     "what": "app/errors/__init__.py",
-    "text": "app/errors/__init__.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：2 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/errors/handlers.py（bp）  [CHAPTER 23、CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/errors/__init__.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：2 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/errors/handlers.py（bp）  [CHAPTER 23、CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -753,7 +753,7 @@
    "title": "",
    "impact": {
     "what": "app/errors/handlers.py",
-    "text": "app/errors/handlers.py\n为 2 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/errors/__init__.py  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/errors/handlers.py\n为 2 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/errors/__init__.py  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -762,7 +762,7 @@
    "title": "",
    "impact": {
     "what": "app/main/__init__.py",
-    "text": "app/main/__init__.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：2 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/main/routes.py（bp）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/__init__.py\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：2 个文件\n  app/__init__.py（bp）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/main/routes.py（bp）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -771,7 +771,7 @@
    "title": "",
    "impact": {
     "what": "app/main/forms.py",
-    "text": "app/main/forms.py\n为 3 条需求改过：\n  CHAPTER 21  User Notifications\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/routes.py（EditProfileForm、EditProfileForm.__init__、EmptyForm、MessageForm、PostForm、SearchForm）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /edit_profile（经过 EditProfileForm.__init__）\n  POST /edit_profile（经过 EditProfileForm.__init__）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/forms.py\n为 3 条需求改过：\n  CHAPTER 21  User Notifications\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/routes.py（EditProfileForm、EditProfileForm.__init__、EmptyForm、MessageForm、PostForm、SearchForm）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /edit_profile（经过 EditProfileForm.__init__）\n  POST /edit_profile（经过 EditProfileForm.__init__）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -780,7 +780,7 @@
    "title": "",
    "impact": {
     "what": "app/main/routes.py",
-    "text": "app/main/routes.py\n为 5 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 20  Some JavaScript Magic\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/__init__.py  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：18 个\n  GET /（经过 index）\n  POST /（经过 index）\n  GET /edit_profile（经过 edit_profile）\n  POST /edit_profile（经过 edit_profile）\n  GET /explore（经过 explore）\n  GET /export_posts（经过 export_posts）\n  POST /follow/<username>（经过 follow）\n  GET /index（经过 index）\n  POST /index（经过 index）\n  GET /messages（经过 messages）\n  GET /notifications（经过 notifications）\n  GET /search（经过 search）\n  GET /send_message/<recipient>（经过 send_message）\n  POST /send_message/<recipient>（经过 send_message）\n  POST /translate（经过 translate_text）\n  POST /unfollow/<username>（经过 unfollow）\n  GET /user/<username>（经过 user）\n  GET /user/<username>/popup（经过 user_popup）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py\n为 5 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 20  Some JavaScript Magic\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/__init__.py  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：18 个\n  GET /（经过 index）\n  POST /（经过 index）\n  GET /edit_profile（经过 edit_profile）\n  POST /edit_profile（经过 edit_profile）\n  GET /explore（经过 explore）\n  GET /export_posts（经过 export_posts）\n  POST /follow/<username>（经过 follow）\n  GET /index（经过 index）\n  POST /index（经过 index）\n  GET /messages（经过 messages）\n  GET /notifications（经过 notifications）\n  GET /search（经过 search）\n  GET /send_message/<recipient>（经过 send_message）\n  POST /send_message/<recipient>（经过 send_message）\n  POST /translate（经过 translate_text）\n  POST /unfollow/<username>（经过 unfollow）\n  GET /user/<username>（经过 user）\n  GET /user/<username>/popup（经过 user_popup）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -789,7 +789,7 @@
    "title": "",
    "impact": {
     "what": "app/models.py",
-    "text": "app/models.py\n为 11 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n  CHAPTER 10  Email Support\n  CHAPTER 8  Followers\n  CHAPTER 6  Profile Page and Avatars\n  CHAPTER 5  User Logins\n  CHAPTER 4  Database\n用到它的代码：10 个文件\n  app/__init__.py  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/api/auth.py（PaginatedAPIMixin、User、User.check_token）  [CHAPTER 23]\n  app/api/users.py（PaginatedAPIMixin、PaginatedAPIMixin.to_collection_dict、User、User.from_dict、User.to_dict）  [CHAPTER 23]\n  app/auth/forms.py（PaginatedAPIMixin、User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（PaginatedAPIMixin、User、User.check_password、User.set_password、User.verify_reset_password_token）  [CHAPTER 15]\n  app/main/forms.py（PaginatedAPIMixin、User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Notification.get_data、PaginatedAPIMixin、Post、SearchableMixin 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、SearchableMixin、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Post、User、User.avatar、User.check_password、User.follow、User.followers_count 等）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：31 个\n  GET /（经过 User.following_posts）\n  POST /（经过 User.following_posts）\n  GET /api/users（经过 PaginatedAPIMixin.to_collection_dict）\n  POST /api/users（经过 User.avatar、User.followers_count、User.following_count、User.from_dict 等）\n  GET /api/users/<int:id>（经过 User.avatar、User.followers_count、User.following_count、User.posts_count 等）\n  PUT /api/users/<int:id>（经过 User.avatar、User.followers_count、User.following_count、User.from_dict 等）\n  GET /api/users/<int:id>/followers（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /api/users/<int:id>/following（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /auth/login（经过 User.check_password）\n  POST /auth/login（经过 User.check_password）\n  GET /auth/register（经过 User.set_password）\n  POST /auth/register（经过 User.set_password）\n  GET /auth/reset_password/<token>（经过 User.set_password、User.verify_reset_password_token）\n  POST /auth/reset_password/<token>（经过 User.set_password、User.verify_reset_password_token）\n  GET /auth/reset_password_request（用到表 user）\n  POST /auth/reset_password_request（用到表 user）\n  GET /edit_profile（用到表 user）\n  POST /edit_profile（用到表 user）\n  GET /explore（用到表 post）\n  GET /export_posts（经过 User.get_task_in_progress、User.launch_task）\n  另有 11 个，加 --json 看全部\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py\n为 11 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n  CHAPTER 10  Email Support\n  CHAPTER 8  Followers\n  CHAPTER 6  Profile Page and Avatars\n  CHAPTER 5  User Logins\n  CHAPTER 4  Database\n用到它的代码：10 个文件\n  app/__init__.py  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  app/api/auth.py（PaginatedAPIMixin、User、User.check_token）  [CHAPTER 23]\n  app/api/users.py（PaginatedAPIMixin、PaginatedAPIMixin.to_collection_dict、User、User.from_dict、User.to_dict）  [CHAPTER 23]\n  app/auth/forms.py（PaginatedAPIMixin、User）  [CHAPTER 15、CHAPTER 13、CHAPTER 10、CHAPTER 9]\n  app/auth/routes.py（PaginatedAPIMixin、User、User.check_password、User.set_password、User.verify_reset_password_token）  [CHAPTER 15]\n  app/main/forms.py（PaginatedAPIMixin、User）  [CHAPTER 21、CHAPTER 16、CHAPTER 15]\n  app/main/routes.py（Message、Notification、Notification.get_data、PaginatedAPIMixin、Post、SearchableMixin 等）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  app/tasks.py（Post、SearchableMixin、Task、User）  [CHAPTER 22]\n  microblog.py（Message、Notification、Post、Task、User）  [CHAPTER 22、CHAPTER 21、CHAPTER 15、CHAPTER 13]\n  tests.py（Post、User、User.avatar、User.check_password、User.follow、User.followers_count 等）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：31 个\n  GET /（经过 User.following_posts）\n  POST /（经过 User.following_posts）\n  GET /api/users（经过 PaginatedAPIMixin.to_collection_dict）\n  POST /api/users（经过 User.avatar、User.followers_count、User.following_count、User.from_dict 等）\n  GET /api/users/<int:id>（经过 User.avatar、User.followers_count、User.following_count、User.posts_count 等）\n  PUT /api/users/<int:id>（经过 User.avatar、User.followers_count、User.following_count、User.from_dict 等）\n  GET /api/users/<int:id>/followers（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /api/users/<int:id>/following（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /auth/login（经过 User.check_password）\n  POST /auth/login（经过 User.check_password）\n  GET /auth/register（经过 User.set_password）\n  POST /auth/register（经过 User.set_password）\n  GET /auth/reset_password/<token>（经过 User.set_password、User.verify_reset_password_token）\n  POST /auth/reset_password/<token>（经过 User.set_password、User.verify_reset_password_token）\n  GET /auth/reset_password_request（用到表 user）\n  POST /auth/reset_password_request（用到表 user）\n  GET /edit_profile（用到表 user）\n  POST /edit_profile（用到表 user）\n  GET /explore（用到表 post）\n  GET /export_posts（经过 User.get_task_in_progress、User.launch_task）\n  另有 11 个，加 --json 看全部\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -798,7 +798,7 @@
    "title": "",
    "impact": {
     "what": "app/search.py",
-    "text": "app/search.py\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：1 个文件\n  app/models.py（add_to_index、query_index、remove_from_index）  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /search（经过 query_index）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/search.py\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：1 个文件\n  app/models.py（add_to_index、query_index、remove_from_index）  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /search（经过 query_index）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -807,7 +807,7 @@
    "title": "",
    "impact": {
     "what": "app/tasks.py",
-    "text": "app/tasks.py\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/tasks.py\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -816,7 +816,7 @@
    "title": "",
    "impact": {
     "what": "app/translate.py",
-    "text": "app/translate.py\n为 2 条需求改过：\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n用到它的代码：1 个文件\n  app/main/routes.py（translate）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /translate（经过 translate）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/translate.py\n为 2 条需求改过：\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n用到它的代码：1 个文件\n  app/main/routes.py（translate）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /translate（经过 translate）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -825,7 +825,7 @@
    "title": "",
    "impact": {
     "what": "config.py",
-    "text": "config.py\n为 11 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 18  Deployment on Heroku\n  CHAPTER 17  Deployment on Linux\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n  CHAPTER 13  I18n and L10n\n  CHAPTER 9  Pagination\n  CHAPTER 7  Error Handling\n  CHAPTER 4  Database\n  CHAPTER 3  Web Forms\n用到它的代码：2 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "config.py\n为 11 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 18  Deployment on Heroku\n  CHAPTER 17  Deployment on Linux\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 14  Ajax\n  CHAPTER 13  I18n and L10n\n  CHAPTER 9  Pagination\n  CHAPTER 7  Error Handling\n  CHAPTER 4  Database\n  CHAPTER 3  Web Forms\n用到它的代码：2 个文件\n  app/__init__.py（Config）  [CHAPTER 23、CHAPTER 22、CHAPTER 18、CHAPTER 16]\n  tests.py（Config）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -834,7 +834,7 @@
    "title": "",
    "impact": {
     "what": "microblog.py",
-    "text": "microblog.py\n为 6 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 4  Database\n  CHAPTER 1  Hello, World!\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "microblog.py\n为 6 条需求改过：\n  CHAPTER 22  Background Jobs\n  CHAPTER 21  User Notifications\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 13  I18n and L10n\n  CHAPTER 4  Database\n  CHAPTER 1  Hello, World!\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -843,7 +843,7 @@
    "title": "",
    "impact": {
     "what": "migrations/env.py",
-    "text": "migrations/env.py\n为 1 条需求改过：\n  CHAPTER 4  Database\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/env.py\n为 1 条需求改过：\n  CHAPTER 4  Database\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -852,7 +852,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/2b017edaa91f_add_language_to_posts.py",
-    "text": "migrations/versions/2b017edaa91f_add_language_to_posts.py\nadd language to posts\n为 1 条需求改过：\n  CHAPTER 14  Ajax\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/2b017edaa91f_add_language_to_posts.py\nadd language to posts\n为 1 条需求改过：\n  CHAPTER 14  Ajax\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -861,7 +861,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/37f06a334dbf_new_fields_in_user_model.py",
-    "text": "migrations/versions/37f06a334dbf_new_fields_in_user_model.py\nnew fields in user model\n为 1 条需求改过：\n  CHAPTER 6  Profile Page and Avatars\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/37f06a334dbf_new_fields_in_user_model.py\nnew fields in user model\n为 1 条需求改过：\n  CHAPTER 6  Profile Page and Avatars\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -870,7 +870,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/780739b227a7_posts_table.py",
-    "text": "migrations/versions/780739b227a7_posts_table.py\nposts table\n为 1 条需求改过：\n  CHAPTER 4  Database\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/780739b227a7_posts_table.py\nposts table\n为 1 条需求改过：\n  CHAPTER 4  Database\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -879,7 +879,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/834b1a697901_user_tokens.py",
-    "text": "migrations/versions/834b1a697901_user_tokens.py\nuser tokens\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/834b1a697901_user_tokens.py\nuser tokens\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -888,7 +888,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/ae346256b650_followers.py",
-    "text": "migrations/versions/ae346256b650_followers.py\nfollowers\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/ae346256b650_followers.py\nfollowers\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -897,7 +897,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/c81bac34faab_tasks.py",
-    "text": "migrations/versions/c81bac34faab_tasks.py\ntasks\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/c81bac34faab_tasks.py\ntasks\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -906,7 +906,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/d049de007ccf_private_messages.py",
-    "text": "migrations/versions/d049de007ccf_private_messages.py\nprivate messages\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/d049de007ccf_private_messages.py\nprivate messages\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -915,7 +915,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/e517276bb1c2_users_table.py",
-    "text": "migrations/versions/e517276bb1c2_users_table.py\nusers table\n为 1 条需求改过：\n  CHAPTER 4  Database\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/e517276bb1c2_users_table.py\nusers table\n为 1 条需求改过：\n  CHAPTER 4  Database\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -924,7 +924,7 @@
    "title": "",
    "impact": {
     "what": "migrations/versions/f7ac3d27bb1d_notifications.py",
-    "text": "migrations/versions/f7ac3d27bb1d_notifications.py\nnotifications\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "migrations/versions/f7ac3d27bb1d_notifications.py\nnotifications\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -933,7 +933,7 @@
    "title": "",
    "impact": {
     "what": "tests.py",
-    "text": "tests.py\n为 3 条需求改过：\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 8  Followers\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "tests.py\n为 3 条需求改过：\n  CHAPTER 16  Full-Text Search\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 8  Followers\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：0 个\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    }
   },
   {
@@ -942,7 +942,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "index",
-    "text": "app/main/routes.py:25  index\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：4 个\n  GET /（经过 index）\n  POST /（经过 index）\n  GET /index（经过 index）\n  POST /index（经过 index）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:25  index\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：4 个\n  GET /（经过 index）\n  POST /（经过 index）\n  GET /index（经过 index）\n  POST /index（经过 index）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "index",
@@ -955,7 +955,7 @@
    "title": "app/api/tokens.py",
    "impact": {
     "what": "revoke_token",
-    "text": "app/api/tokens.py:14  revoke_token\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  DELETE /api/tokens（经过 revoke_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/tokens.py:14  revoke_token\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  DELETE /api/tokens（经过 revoke_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "revoke_token",
@@ -968,7 +968,7 @@
    "title": "app/api/tokens.py",
    "impact": {
     "what": "get_token",
-    "text": "app/api/tokens.py:6  get_token\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /api/tokens（经过 get_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/tokens.py:6  get_token\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /api/tokens（经过 get_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "get_token",
@@ -981,7 +981,7 @@
    "title": "app/api/users.py",
    "impact": {
     "what": "get_users",
-    "text": "app/api/users.py:16  get_users\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users（经过 get_users）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py:16  get_users\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users（经过 get_users）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "get_users",
@@ -994,7 +994,7 @@
    "title": "app/api/users.py",
    "impact": {
     "what": "create_user",
-    "text": "app/api/users.py:45  create_user\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /api/users（经过 create_user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py:45  create_user\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /api/users（经过 create_user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "create_user",
@@ -1007,7 +1007,7 @@
    "title": "app/api/users.py",
    "impact": {
     "what": "get_user",
-    "text": "app/api/users.py:10  get_user\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users/<int:id>（经过 get_user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py:10  get_user\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users/<int:id>（经过 get_user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "get_user",
@@ -1020,7 +1020,7 @@
    "title": "app/api/users.py",
    "impact": {
     "what": "update_user",
-    "text": "app/api/users.py:64  update_user\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  PUT /api/users/<int:id>（经过 update_user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py:64  update_user\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  PUT /api/users/<int:id>（经过 update_user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "update_user",
@@ -1033,7 +1033,7 @@
    "title": "app/api/users.py",
    "impact": {
     "what": "get_followers",
-    "text": "app/api/users.py:25  get_followers\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users/<int:id>/followers（经过 get_followers）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py:25  get_followers\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users/<int:id>/followers（经过 get_followers）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "get_followers",
@@ -1046,7 +1046,7 @@
    "title": "app/api/users.py",
    "impact": {
     "what": "get_following",
-    "text": "app/api/users.py:35  get_following\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users/<int:id>/following（经过 get_following）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/users.py:35  get_following\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /api/users/<int:id>/following（经过 get_following）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "get_following",
@@ -1059,7 +1059,7 @@
    "title": "app/auth/routes.py",
    "impact": {
     "what": "login",
-    "text": "app/auth/routes.py:14  login\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/login（经过 login）\n  POST /auth/login（经过 login）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/routes.py:14  login\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/login（经过 login）\n  POST /auth/login（经过 login）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "login",
@@ -1072,7 +1072,7 @@
    "title": "app/auth/routes.py",
    "impact": {
     "what": "logout",
-    "text": "app/auth/routes.py:33  logout\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /auth/logout（经过 logout）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/routes.py:33  logout\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /auth/logout（经过 logout）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "logout",
@@ -1085,7 +1085,7 @@
    "title": "app/auth/routes.py",
    "impact": {
     "what": "register",
-    "text": "app/auth/routes.py:39  register\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/register（经过 register）\n  POST /auth/register（经过 register）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/routes.py:39  register\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/register（经过 register）\n  POST /auth/register（经过 register）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "register",
@@ -1098,7 +1098,7 @@
    "title": "app/auth/routes.py",
    "impact": {
     "what": "reset_password",
-    "text": "app/auth/routes.py:72  reset_password\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password/<token>（经过 reset_password）\n  POST /auth/reset_password/<token>（经过 reset_password）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/routes.py:72  reset_password\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password/<token>（经过 reset_password）\n  POST /auth/reset_password/<token>（经过 reset_password）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "reset_password",
@@ -1111,7 +1111,7 @@
    "title": "app/auth/routes.py",
    "impact": {
     "what": "reset_password_request",
-    "text": "app/auth/routes.py:55  reset_password_request\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 reset_password_request）\n  POST /auth/reset_password_request（经过 reset_password_request）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/routes.py:55  reset_password_request\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 reset_password_request）\n  POST /auth/reset_password_request（经过 reset_password_request）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "reset_password_request",
@@ -1124,7 +1124,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "edit_profile",
-    "text": "app/main/routes.py:97  edit_profile\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /edit_profile（经过 edit_profile）\n  POST /edit_profile（经过 edit_profile）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:97  edit_profile\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /edit_profile（经过 edit_profile）\n  POST /edit_profile（经过 edit_profile）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "edit_profile",
@@ -1137,7 +1137,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "explore",
-    "text": "app/main/routes.py:54  explore\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /explore（经过 explore）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:54  explore\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /explore（经过 explore）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "explore",
@@ -1150,7 +1150,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "app/main/routes.py:export_posts",
-    "text": "app/main/routes.py:219  export_posts\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /export_posts（经过 export_posts）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:219  export_posts\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /export_posts（经过 export_posts）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "export_posts",
@@ -1163,7 +1163,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "follow",
-    "text": "app/main/routes.py:114  follow\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /follow/<username>（经过 follow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:114  follow\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /follow/<username>（经过 follow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "follow",
@@ -1176,7 +1176,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "messages",
-    "text": "app/main/routes.py:199  messages\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /messages（经过 messages）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:199  messages\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /messages（经过 messages）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "messages",
@@ -1189,7 +1189,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "notifications",
-    "text": "app/main/routes.py:230  notifications\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /notifications（经过 notifications）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:230  notifications\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /notifications（经过 notifications）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "notifications",
@@ -1202,7 +1202,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "search",
-    "text": "app/main/routes.py:165  search\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /search（经过 search）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:165  search\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /search（经过 search）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "search",
@@ -1215,7 +1215,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "send_message",
-    "text": "app/main/routes.py:181  send_message\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /send_message/<recipient>（经过 send_message）\n  POST /send_message/<recipient>（经过 send_message）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:181  send_message\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /send_message/<recipient>（经过 send_message）\n  POST /send_message/<recipient>（经过 send_message）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "send_message",
@@ -1228,7 +1228,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "translate_text",
-    "text": "app/main/routes.py:156  translate_text\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /translate（经过 translate_text）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:156  translate_text\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /translate（经过 translate_text）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "translate_text",
@@ -1241,7 +1241,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "unfollow",
-    "text": "app/main/routes.py:135  unfollow\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /unfollow/<username>（经过 unfollow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:135  unfollow\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /unfollow/<username>（经过 unfollow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "unfollow",
@@ -1254,7 +1254,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "app/main/routes.py:user",
-    "text": "app/main/routes.py:71  user\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /user/<username>（经过 user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:71  user\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /user/<username>（经过 user）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "app/main/routes.py:user",
@@ -1267,7 +1267,7 @@
    "title": "app/main/routes.py",
    "impact": {
     "what": "user_popup",
-    "text": "app/main/routes.py:89  user_popup\n为 1 条需求改过：\n  CHAPTER 20  Some JavaScript Magic\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /user/<username>/popup（经过 user_popup）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/routes.py:89  user_popup\n为 1 条需求改过：\n  CHAPTER 20  Some JavaScript Magic\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /user/<username>/popup（经过 user_popup）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "user_popup",
@@ -1280,7 +1280,7 @@
    "title": "app/cli.py",
    "impact": {
     "what": "compile",
-    "text": "app/cli.py:36  compile\n为 1 条需求改过：\n  CHAPTER 13  I18n and L10n\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：1 个\n  命令 flask translate compile（经过 compile）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/cli.py:36  compile\n为 1 条需求改过：\n  CHAPTER 13  I18n and L10n\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：1 个\n  命令 flask translate compile（经过 compile）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "compile",
@@ -1293,7 +1293,7 @@
    "title": "app/cli.py",
    "impact": {
     "what": "app/cli.py:translate",
-    "text": "app/cli.py:8  translate\n为 2 条需求改过：\n  CHAPTER 13  I18n and L10n\n  CHAPTER 15  A Better Application Structure\n同一文件里用到它的：compile、init、update\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：3 个\n  命令 flask translate compile（经过 translate）\n  命令 flask translate init（经过 translate）\n  命令 flask translate update（经过 translate）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/cli.py:8  translate\n为 2 条需求改过：\n  CHAPTER 13  I18n and L10n\n  CHAPTER 15  A Better Application Structure\n同一文件里用到它的：compile、init、update\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：3 个\n  命令 flask translate compile（经过 translate）\n  命令 flask translate init（经过 translate）\n  命令 flask translate update（经过 translate）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "app/cli.py:translate",
@@ -1306,7 +1306,7 @@
    "title": "app/cli.py",
    "impact": {
     "what": "init",
-    "text": "app/cli.py:14  init\n为 1 条需求改过：\n  CHAPTER 13  I18n and L10n\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：1 个\n  命令 flask translate init（经过 init）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/cli.py:14  init\n为 1 条需求改过：\n  CHAPTER 13  I18n and L10n\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：1 个\n  命令 flask translate init（经过 init）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "init",
@@ -1319,7 +1319,7 @@
    "title": "app/cli.py",
    "impact": {
     "what": "update",
-    "text": "app/cli.py:26  update\n为 1 条需求改过：\n  CHAPTER 13  I18n and L10n\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：1 个\n  命令 flask translate update（经过 update）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/cli.py:26  update\n为 1 条需求改过：\n  CHAPTER 13  I18n and L10n\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的起点：1 个\n  命令 flask translate update（经过 update）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "update",
@@ -1332,7 +1332,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.following_posts",
-    "text": "app/models.py:166  User.following_posts\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：2 个文件\n  app/main/routes.py（User.following_posts）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  tests.py（User.following_posts）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：4 个\n  GET /（经过 User.following_posts）\n  POST /（经过 User.following_posts）\n  GET /index（经过 User.following_posts）\n  POST /index（经过 User.following_posts）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:166  User.following_posts\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：2 个文件\n  app/main/routes.py（User.following_posts）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  tests.py（User.following_posts）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：4 个\n  GET /（经过 User.following_posts）\n  POST /（经过 User.following_posts）\n  GET /index（经过 User.following_posts）\n  POST /index（经过 User.following_posts）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.following_posts",
@@ -1345,7 +1345,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "PaginatedAPIMixin.to_collection_dict",
-    "text": "app/models.py:64  PaginatedAPIMixin.to_collection_dict\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（PaginatedAPIMixin.to_collection_dict）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  GET /api/users（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /api/users/<int:id>/followers（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /api/users/<int:id>/following（经过 PaginatedAPIMixin.to_collection_dict）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:64  PaginatedAPIMixin.to_collection_dict\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（PaginatedAPIMixin.to_collection_dict）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  GET /api/users（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /api/users/<int:id>/followers（经过 PaginatedAPIMixin.to_collection_dict）\n  GET /api/users/<int:id>/following（经过 PaginatedAPIMixin.to_collection_dict）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "PaginatedAPIMixin.to_collection_dict",
@@ -1358,7 +1358,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.from_dict",
-    "text": "app/models.py:252  User.from_dict\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（User.from_dict）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 User.from_dict）\n  PUT /api/users/<int:id>（经过 User.from_dict）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:252  User.from_dict\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（User.from_dict）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 User.from_dict）\n  PUT /api/users/<int:id>（经过 User.from_dict）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.from_dict",
@@ -1371,7 +1371,7 @@
    "title": "app/api/errors.py",
    "impact": {
     "what": "bad_request",
-    "text": "app/api/errors.py:13  bad_request\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（bad_request）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 bad_request）\n  PUT /api/users/<int:id>（经过 bad_request）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/errors.py:13  bad_request\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（bad_request）  [CHAPTER 23]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 bad_request）\n  PUT /api/users/<int:id>（经过 bad_request）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "bad_request",
@@ -1384,7 +1384,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.to_dict",
-    "text": "app/models.py:231  User.to_dict\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（User.to_dict）  [CHAPTER 23]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/models.py:69  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：3 个\n  POST /api/users（经过 User.to_dict）\n  GET /api/users/<int:id>（经过 User.to_dict）\n  PUT /api/users/<int:id>（经过 User.to_dict）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:231  User.to_dict\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n用到它的代码：1 个文件\n  app/api/users.py（User.to_dict）  [CHAPTER 23]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/models.py:69  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：3 个\n  POST /api/users（经过 User.to_dict）\n  GET /api/users/<int:id>（经过 User.to_dict）\n  PUT /api/users/<int:id>（经过 User.to_dict）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.to_dict",
@@ -1397,7 +1397,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.check_password",
-    "text": "app/models.py:137  User.check_password\n为 1 条需求改过：\n  CHAPTER 5  User Logins\n用到它的代码：2 个文件\n  app/auth/routes.py（User.check_password）  [CHAPTER 15]\n  tests.py（User.check_password）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/api/auth.py:14  [CHAPTER 23]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：2 个\n  GET /auth/login（经过 User.check_password）\n  POST /auth/login（经过 User.check_password）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:137  User.check_password\n为 1 条需求改过：\n  CHAPTER 5  User Logins\n用到它的代码：2 个文件\n  app/auth/routes.py（User.check_password）  [CHAPTER 15]\n  tests.py（User.check_password）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/api/auth.py:14  [CHAPTER 23]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：2 个\n  GET /auth/login（经过 User.check_password）\n  POST /auth/login（经过 User.check_password）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.check_password",
@@ -1410,7 +1410,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.set_password",
-    "text": "app/models.py:134  User.set_password\n为 1 条需求改过：\n  CHAPTER 5  User Logins\n同一文件里用到它的：User、User.from_dict\n用到它的代码：2 个文件\n  app/auth/routes.py（User.set_password）  [CHAPTER 15]\n  tests.py（User.set_password）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：6 个\n  POST /api/users（经过 User.set_password）\n  PUT /api/users/<int:id>（经过 User.set_password）  [不一定走到]\n  GET /auth/register（经过 User.set_password）\n  POST /auth/register（经过 User.set_password）\n  GET /auth/reset_password/<token>（经过 User.set_password）\n  POST /auth/reset_password/<token>（经过 User.set_password）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:134  User.set_password\n为 1 条需求改过：\n  CHAPTER 5  User Logins\n同一文件里用到它的：User、User.from_dict\n用到它的代码：2 个文件\n  app/auth/routes.py（User.set_password）  [CHAPTER 15]\n  tests.py（User.set_password）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：6 个\n  POST /api/users（经过 User.set_password）\n  PUT /api/users/<int:id>（经过 User.set_password）  [不一定走到]\n  GET /auth/register（经过 User.set_password）\n  POST /auth/register（经过 User.set_password）\n  GET /auth/reset_password/<token>（经过 User.set_password）\n  POST /auth/reset_password/<token>（经过 User.set_password）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.set_password",
@@ -1423,7 +1423,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.verify_reset_password_token",
-    "text": "app/models.py:186  User.verify_reset_password_token\n为 2 条需求改过：\n  CHAPTER 10  Email Support\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/routes.py（User.verify_reset_password_token）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n  POST /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:186  User.verify_reset_password_token\n为 2 条需求改过：\n  CHAPTER 10  Email Support\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/routes.py（User.verify_reset_password_token）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n  POST /auth/reset_password/<token>（经过 User.verify_reset_password_token）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.verify_reset_password_token",
@@ -1436,7 +1436,7 @@
    "title": "app/auth/email.py",
    "impact": {
     "what": "send_password_reset_email",
-    "text": "app/auth/email.py:6  send_password_reset_email\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/routes.py（send_password_reset_email）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_password_reset_email）\n  POST /auth/reset_password_request（经过 send_password_reset_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/auth/email.py:6  send_password_reset_email\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/auth/routes.py（send_password_reset_email）  [CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_password_reset_email）\n  POST /auth/reset_password_request（经过 send_password_reset_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "send_password_reset_email",
@@ -1449,7 +1449,7 @@
    "title": "app/main/forms.py",
    "impact": {
     "what": "EditProfileForm.__init__",
-    "text": "app/main/forms.py:17  EditProfileForm.__init__\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/routes.py（EditProfileForm.__init__）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /edit_profile（经过 EditProfileForm.__init__）\n  POST /edit_profile（经过 EditProfileForm.__init__）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/main/forms.py:17  EditProfileForm.__init__\n为 1 条需求改过：\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/routes.py（EditProfileForm.__init__）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /edit_profile（经过 EditProfileForm.__init__）\n  POST /edit_profile（经过 EditProfileForm.__init__）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "EditProfileForm.__init__",
@@ -1462,7 +1462,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.get_task_in_progress",
-    "text": "app/models.py:221  User.get_task_in_progress\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：1 个文件\n  app/main/routes.py（User.get_task_in_progress）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /export_posts（经过 User.get_task_in_progress）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:221  User.get_task_in_progress\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：1 个文件\n  app/main/routes.py（User.get_task_in_progress）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /export_posts（经过 User.get_task_in_progress）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.get_task_in_progress",
@@ -1475,7 +1475,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.launch_task",
-    "text": "app/models.py:209  User.launch_task\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：1 个文件\n  app/main/routes.py（User.launch_task）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /export_posts（经过 User.launch_task）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:209  User.launch_task\n为 1 条需求改过：\n  CHAPTER 22  Background Jobs\n用到它的代码：1 个文件\n  app/main/routes.py（User.launch_task）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /export_posts（经过 User.launch_task）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.launch_task",
@@ -1488,7 +1488,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.follow",
-    "text": "app/models.py:144  User.follow\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：2 个文件\n  app/main/routes.py（User.follow）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  tests.py（User.follow）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /follow/<username>（经过 User.follow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:144  User.follow\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：2 个文件\n  app/main/routes.py（User.follow）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  tests.py（User.follow）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /follow/<username>（经过 User.follow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.follow",
@@ -1501,7 +1501,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.add_notification",
-    "text": "app/models.py:202  User.add_notification\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：1 个文件\n  app/main/routes.py（User.add_notification）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/tasks.py:21  [CHAPTER 22]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：3 个\n  GET /messages（经过 User.add_notification）\n  GET /send_message/<recipient>（经过 User.add_notification）\n  POST /send_message/<recipient>（经过 User.add_notification）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:202  User.add_notification\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：1 个文件\n  app/main/routes.py（User.add_notification）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/tasks.py:21  [CHAPTER 22]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：3 个\n  GET /messages（经过 User.add_notification）\n  GET /send_message/<recipient>（经过 User.add_notification）\n  POST /send_message/<recipient>（经过 User.add_notification）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.add_notification",
@@ -1514,7 +1514,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "Notification.get_data",
-    "text": "app/models.py:334  Notification.get_data\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：1 个文件\n  app/main/routes.py（Notification.get_data）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /notifications（经过 Notification.get_data）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:334  Notification.get_data\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：1 个文件\n  app/main/routes.py（Notification.get_data）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /notifications（经过 Notification.get_data）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "Notification.get_data",
@@ -1527,7 +1527,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "SearchableMixin.search",
-    "text": "app/models.py:20  SearchableMixin.search\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：1 个文件\n  app/main/routes.py（SearchableMixin.search）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/search.py:22  [CHAPTER 16]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：1 个\n  GET /search（经过 SearchableMixin.search）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:20  SearchableMixin.search\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：1 个文件\n  app/main/routes.py（SearchableMixin.search）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/search.py:22  [CHAPTER 16]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：1 个\n  GET /search（经过 SearchableMixin.search）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "SearchableMixin.search",
@@ -1540,7 +1540,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.unread_message_count",
-    "text": "app/models.py:195  User.unread_message_count\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：1 个文件\n  app/main/routes.py（User.unread_message_count）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /send_message/<recipient>（经过 User.unread_message_count）\n  POST /send_message/<recipient>（经过 User.unread_message_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:195  User.unread_message_count\n为 1 条需求改过：\n  CHAPTER 21  User Notifications\n用到它的代码：1 个文件\n  app/main/routes.py（User.unread_message_count）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /send_message/<recipient>（经过 User.unread_message_count）\n  POST /send_message/<recipient>（经过 User.unread_message_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.unread_message_count",
@@ -1553,7 +1553,7 @@
    "title": "app/translate.py",
    "impact": {
     "what": "app/translate.py:translate",
-    "text": "app/translate.py:6  translate\n为 2 条需求改过：\n  CHAPTER 14  Ajax\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/routes.py（translate）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /translate（经过 translate）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/translate.py:6  translate\n为 2 条需求改过：\n  CHAPTER 14  Ajax\n  CHAPTER 15  A Better Application Structure\n用到它的代码：1 个文件\n  app/main/routes.py（translate）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /translate（经过 translate）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "app/translate.py:translate",
@@ -1566,7 +1566,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.unfollow",
-    "text": "app/models.py:148  User.unfollow\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：2 个文件\n  app/main/routes.py（User.unfollow）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  tests.py（User.unfollow）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /unfollow/<username>（经过 User.unfollow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:148  User.unfollow\n为 1 条需求改过：\n  CHAPTER 8  Followers\n用到它的代码：2 个文件\n  app/main/routes.py（User.unfollow）  [CHAPTER 22、CHAPTER 21、CHAPTER 20、CHAPTER 16]\n  tests.py（User.unfollow）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  POST /unfollow/<username>（经过 User.unfollow）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.unfollow",
@@ -1579,7 +1579,7 @@
    "title": "app/api/errors.py",
    "impact": {
     "what": "error_response",
-    "text": "app/api/errors.py:6  error_response\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n同一文件里用到它的：bad_request、handle_exception\n用到它的代码：2 个文件\n  app/api/auth.py（error_response）  [CHAPTER 23]\n  app/errors/handlers.py（error_response）  [CHAPTER 23、CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 error_response）\n  PUT /api/users/<int:id>（经过 error_response）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/api/errors.py:6  error_response\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n同一文件里用到它的：bad_request、handle_exception\n用到它的代码：2 个文件\n  app/api/auth.py（error_response）  [CHAPTER 23]\n  app/errors/handlers.py（error_response）  [CHAPTER 23、CHAPTER 15]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /api/users（经过 error_response）\n  PUT /api/users/<int:id>（经过 error_response）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "error_response",
@@ -1592,7 +1592,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.posts_count",
-    "text": "app/models.py:226  User.posts_count\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n同一文件里用到它的：User、User.to_dict\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.posts_count）\n  GET /api/users/<int:id>（经过 User.posts_count）\n  PUT /api/users/<int:id>（经过 User.posts_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:226  User.posts_count\n为 1 条需求改过：\n  CHAPTER 23  Application Programming Interfaces\n同一文件里用到它的：User、User.to_dict\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.posts_count）\n  GET /api/users/<int:id>（经过 User.posts_count）\n  PUT /api/users/<int:id>（经过 User.posts_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.posts_count",
@@ -1605,7 +1605,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.followers_count",
-    "text": "app/models.py:156  User.followers_count\n为 1 条需求改过：\n  CHAPTER 8  Followers\n同一文件里用到它的：User、User.to_dict\n用到它的代码：1 个文件\n  tests.py（User.followers_count）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.followers_count）\n  GET /api/users/<int:id>（经过 User.followers_count）\n  PUT /api/users/<int:id>（经过 User.followers_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:156  User.followers_count\n为 1 条需求改过：\n  CHAPTER 8  Followers\n同一文件里用到它的：User、User.to_dict\n用到它的代码：1 个文件\n  tests.py（User.followers_count）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.followers_count）\n  GET /api/users/<int:id>（经过 User.followers_count）\n  PUT /api/users/<int:id>（经过 User.followers_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.followers_count",
@@ -1618,7 +1618,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.following_count",
-    "text": "app/models.py:161  User.following_count\n为 1 条需求改过：\n  CHAPTER 8  Followers\n同一文件里用到它的：User、User.to_dict\n用到它的代码：1 个文件\n  tests.py（User.following_count）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.following_count）\n  GET /api/users/<int:id>（经过 User.following_count）\n  PUT /api/users/<int:id>（经过 User.following_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:161  User.following_count\n为 1 条需求改过：\n  CHAPTER 8  Followers\n同一文件里用到它的：User、User.to_dict\n用到它的代码：1 个文件\n  tests.py（User.following_count）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.following_count）\n  GET /api/users/<int:id>（经过 User.following_count）\n  PUT /api/users/<int:id>（经过 User.following_count）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.following_count",
@@ -1631,7 +1631,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.avatar",
-    "text": "app/models.py:140  User.avatar\n为 1 条需求改过：\n  CHAPTER 6  Profile Page and Avatars\n同一文件里用到它的：User、User.to_dict\n用到它的代码：1 个文件\n  tests.py（User.avatar）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.avatar）\n  GET /api/users/<int:id>（经过 User.avatar）\n  PUT /api/users/<int:id>（经过 User.avatar）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:140  User.avatar\n为 1 条需求改过：\n  CHAPTER 6  Profile Page and Avatars\n同一文件里用到它的：User、User.to_dict\n用到它的代码：1 个文件\n  tests.py（User.avatar）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：3 个\n  POST /api/users（经过 User.avatar）\n  GET /api/users/<int:id>（经过 User.avatar）\n  PUT /api/users/<int:id>（经过 User.avatar）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.avatar",
@@ -1644,7 +1644,7 @@
    "title": "app/email.py",
    "impact": {
     "what": "send_email",
-    "text": "app/email.py:12  send_email\n为 3 条需求改过：\n  CHAPTER 10  Email Support\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 22  Background Jobs\n用到它的代码：2 个文件\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/tasks.py（send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_email）\n  POST /auth/reset_password_request（经过 send_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/email.py:12  send_email\n为 3 条需求改过：\n  CHAPTER 10  Email Support\n  CHAPTER 15  A Better Application Structure\n  CHAPTER 22  Background Jobs\n用到它的代码：2 个文件\n  app/auth/email.py（send_email）  [CHAPTER 15]\n  app/tasks.py（send_email）  [CHAPTER 22]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_email）\n  POST /auth/reset_password_request（经过 send_email）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "send_email",
@@ -1657,7 +1657,7 @@
    "title": "app/models.py",
    "impact": {
     "what": "User.is_following",
-    "text": "app/models.py:152  User.is_following\n为 1 条需求改过：\n  CHAPTER 8  Followers\n同一文件里用到它的：User、User.follow、User.unfollow\n用到它的代码：1 个文件\n  tests.py（User.is_following）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /follow/<username>（经过 User.is_following）\n  POST /unfollow/<username>（经过 User.is_following）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/models.py:152  User.is_following\n为 1 条需求改过：\n  CHAPTER 8  Followers\n同一文件里用到它的：User、User.follow、User.unfollow\n用到它的代码：1 个文件\n  tests.py（User.is_following）  [CHAPTER 16、CHAPTER 15、CHAPTER 8]\n用到它的测试：0 个文件\n会受影响的接口：2 个\n  POST /follow/<username>（经过 User.is_following）\n  POST /unfollow/<username>（经过 User.is_following）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "User.is_following",
@@ -1670,7 +1670,7 @@
    "title": "app/search.py",
    "impact": {
     "what": "query_index",
-    "text": "app/search.py:19  query_index\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：1 个文件\n  app/models.py（query_index）  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /search（经过 query_index）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/search.py:19  query_index\n为 1 条需求改过：\n  CHAPTER 16  Full-Text Search\n用到它的代码：1 个文件\n  app/models.py（query_index）  [CHAPTER 23、CHAPTER 22、CHAPTER 21、CHAPTER 16]\n用到它的测试：0 个文件\n会受影响的接口：1 个\n  GET /search（经过 query_index）\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "query_index",
@@ -1683,7 +1683,7 @@
    "title": "app/email.py",
    "impact": {
     "what": "send_async_email",
-    "text": "app/email.py:7  send_async_email\n为 1 条需求改过：\n  CHAPTER 10  Email Support\n同一文件里用到它的：send_email\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/email.py:23  [CHAPTER 22、CHAPTER 15、CHAPTER 13、CHAPTER 10]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_async_email）  [不一定走到]\n  POST /auth/reset_password_request（经过 send_async_email）  [不一定走到]\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，中间件、信号和模板里的查询没有算进来。\n看的是提交 a975ef6，还没提交的改动不算。"
+    "text": "app/email.py:7  send_async_email\n为 1 条需求改过：\n  CHAPTER 10  Email Support\n同一文件里用到它的：send_email\n用到它的代码：0 个文件\n用到它的测试：0 个文件\n可能用到它的代码：1 个文件\n  app/email.py:23  [CHAPTER 22、CHAPTER 15、CHAPTER 13、CHAPTER 10]\n“可能”的只是名字相同，看不出是不是它，请打开这些行确认。\n会受影响的接口：2 个\n  GET /auth/reset_password_request（经过 send_async_email）  [不一定走到]\n  POST /auth/reset_password_request（经过 send_async_email）  [不一定走到]\n只列源码里能确定的调用和导入。按名字动态调用的看不出来，实际波及面可能更大。\n接口、任务、命令和表按源码推出，Django 的中间件、信号和模板算在内，Flask 和 FastAPI 的不算。\n看的是提交 a975ef6，还没提交的改动不算。"
    },
    "chain": {
     "what": "send_async_email",

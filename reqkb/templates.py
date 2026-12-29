@@ -10,6 +10,7 @@ those of the template.
 from __future__ import annotations
 
 import ast
+import copy
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -17,7 +18,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from .values import Project, Value
+    from .values import Key, Project, Value
 
 RENDER = "render"
 BLOCKS = "blocks"  # in place of it with {% extends %}: only for a base that is not there
@@ -69,6 +70,8 @@ class _Reader:
         self.inside = [self.methods[RENDER]]
         self.bodies = [self.methods[RENDER].body]
         self.names: list[set[str]] = [set()]  # of loops and {% with %}
+        # What gave them: a loop, or a name with its value.
+        self.bound: list[list[ast.For | tuple[str, ast.expr]]] = [[]]
         self.line = 1
         self.loaded: list[str] = []  # libraries of tags
 
@@ -160,6 +163,20 @@ class _Reader:
     def _bind(self, name: str, value: ast.expr) -> None:
         self._add(ast.Assign([ast.Name(name, ast.Store())], value))
         self.names[-1].add(name)
+        self.bound[-1].append((name, value))
+
+    def _again(self, body: list[ast.stmt]) -> list[ast.stmt]:
+        """Gives a block, which is a method of its own, the names of the
+        ``with`` and ``for`` around it; where its content goes."""
+        for one in [one for bound in self.bound for one in bound]:
+            if isinstance(one, ast.For):
+                node = ast.For(copy.deepcopy(one.target), copy.deepcopy(one.iter), [ast.Pass()], [])
+            else:
+                node = ast.Assign([ast.Name(one[0], ast.Store())], copy.deepcopy(one[1]))
+            body.append(self._placed(node))
+            if isinstance(node, ast.For):
+                body = node.body
+        return body
 
     # --- tags -------------------------------------------------------------
 
@@ -205,8 +222,9 @@ class _Reader:
             self._add(ast.Call(self._of_me(one.name), [], []))
             self.methods[one.name] = one
             self.inside.append(one)
-            self.bodies.append(one.body)
+            self.bodies.append(self._again(one.body))
             self.names.append(set())
+            self.bound.append([])
             return True
         if name == "load":  # some libraries, or: some tags from a library
             self.loaded += [word.rpartition(".")[2] for word in (words[-1:] if "from" in words else words)]
@@ -227,6 +245,7 @@ class _Reader:
             self._add(loop)
             self.bodies.append(loop.body)
             self.names.append(set(names))
+            self.bound.append([loop])
             return True
         elif name in ("if", "elif"):
             for word in words:
@@ -236,6 +255,7 @@ class _Reader:
             return name == "if"
         elif name == "with":
             self.names.append(set())
+            self.bound.append([])
             if "as" in words[1:]:
                 self._bind(words[-1], self._value(words[0]))
             for one, value in self._named(words).items():
@@ -265,6 +285,7 @@ class _Reader:
             self.bodies.pop()
         if name in ("block", "for", "with"):
             self.names.pop()
+            self.bound.pop()
 
 
 # From Python 3.12 on, definitions have these too.
@@ -276,6 +297,10 @@ _TYPES = {"type_params": []} if "type_params" in ast.ClassDef._fields else {}
 _MAX_INSIDE = 6  # templates included by templates included by ...
 _RENDERING = {"render", "render_to_string", "TemplateResponse", "SimpleTemplateResponse"}
 _NO_REQUEST = {"render_to_string", "SimpleTemplateResponse"}  # those that are given the template first
+# What Django marks as changing data: a template does not call it.
+_OF_ROW = {"save", "asave", "save_base", "delete", "adelete"}
+_OF_ROWS = {"delete", "adelete", "create", "acreate", "update", "aupdate", "bulk_create", "abulk_create", "bulk_update",
+            "abulk_update", "get_or_create", "aget_or_create", "update_or_create", "aupdate_or_create"}
 # Filters that give what they are given, or a part of it.
 _KEEPING = {"default", "default_if_none", "dictsort", "dictsortreversed", "slice", "random", "safe"}
 _VIEWS = "django/views/generic/base.py"
@@ -392,8 +417,34 @@ class Pages:
         """``get_template(name)`` in ``get_template(name).render(...)``."""
         if tail(call.func) != RENDER or not isinstance(call.func, ast.Attribute):
             return None
-        node, _ = self.project.alias(call.func.value, path)
-        return node if isinstance(node, ast.Call) and tail(node.func) in ("get_template", "select_template") else None
+        node, where = self.project.alias(call.func.value, path)
+        return node if isinstance(node, ast.Call) and tail(node.func) in ("get_template", "select_template") \
+            and self._is_django(node, where) else None
+
+    def calls(self, function: Value) -> bool:
+        """Whether a template calls a function it names: not one that is
+        marked as changing data, or as not to be called."""
+        project = self.project
+        qualname, node, in_class = project.files[function.path].definitions[function.index]
+        if not in_class:
+            return True
+        owner = function.path, project.files[function.path].top.get(qualname.rpartition(".")[0], -1)
+        if owner[1] < 0:
+            return True
+        inherited, others = project.bases(owner)
+        names = [base for base in others if base.startswith("django.db.models.")] + [
+            project.qualname(key) for key in inherited if key[0].startswith("django/db/models/")]
+        # Django gives its mark to what overrides a method of such a class.
+        if names and node.name in (_OF_ROW if any(name.endswith("Model") for name in names) else _OF_ROWS):
+            return False
+
+        def marked(key: Key, kinds: tuple[str, ...]) -> bool:
+            return any(isinstance(part, ast.Assign) and isinstance(part.value, ast.Constant) and part.value.value is True
+                       and any(isinstance(to, ast.Attribute) and to.attr in kinds and tail(to.value) == node.name
+                               for to in part.targets) for part in project.node(key).body)
+
+        return not marked(owner, ("alters_data", "do_not_call_in_templates")) and not (
+            names and any(marked(key, ("alters_data",)) for key in inherited))
 
     def _texts(self, node: ast.expr, path: str) -> list[str]:
         """The names of templates a node stands for: of a list, those

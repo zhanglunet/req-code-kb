@@ -94,11 +94,11 @@ class Site(unittest.TestCase):
             {"type": "unknown", "reason": "call", "from": "implementation:app.py::f@2", "detail": "secret()", **at}]
         data = site_graph.pack({"name": "x", "url": "https://example.com/x.git"}, rows)
         self.assertEqual(data["code"], [["f", 0, 3, 9, 2]])
-        self.assertEqual(data["edges"]["runs"], [[1, 2, 1, 1, [3]]])
+        self.assertEqual(data["edges"]["runs"], [[3, 1, 1, 1, [3]]])
         self.assertEqual(data["ways"], ["", "handler"])
         # The functions on the way tell the lines, not the entry.
-        self.assertEqual(data["edges"]["reads"], [[1, 3, 1, 0], [2, 3, 0, 0, [5, [-1, 1]]]])
-        self.assertEqual(data["unknown"], [["call", 2, 0, 3]])
+        self.assertEqual(data["edges"]["reads"], [[1, 2, 0, 0, [5, [-1, 1]]], [3, 2, 1, 0]])
+        self.assertEqual(data["unknown"], [["call", 1, 0, 3]])
         self.assertNotIn("secret", json.dumps(data))
 
     def test_what_a_project_is_built_with(self):
