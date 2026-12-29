@@ -1,6 +1,7 @@
 """The homepage and the pages for people who do not write code: what reqkb is
 for, when to use it, what to have ready, and who does which step. No commands
-here; they are on the page for developers (developers.py).
+here but the one that installs it; they are on the page for developers
+(developers.py).
 
 The homepage is short: the map, how to use it, and where everything is. The
 rest is on the pages of GUIDE.
@@ -57,6 +58,22 @@ def _table(head: tuple, rows: list[tuple]) -> str:
             + "</tbody></table></div>")
 
 
+# What to paste to an AI agent, and the one command on the homepage. The README
+# has both too, and docs/agent.md is served at the address in the first.
+AGENT_ASK = ("请读 https://req-code-kb.pages.dev/agent.md ，装好 reqkb，"
+             "再在当前项目里挑一个功能，告诉我改它会影响谁。")
+INSTALL = "npx reqkb install"
+
+
+def _agent() -> str:
+    return (
+        '<div class="agent-strip" id="agent"><p><b>让 AI 助手马上用</b>在项目里把这句话发给它：</p>'
+        f'<pre class="copy-line"><code>{AGENT_ASK}</code></pre>'
+        '<p><b>自己装</b>在终端里运行：</p>'
+        f'<pre class="copy-line"><code>{INSTALL}</code></pre>'
+        '<p class="agent-need">要有 Node.js 18 和 Python 3.10 以上。<a href="docs/ways.html">全部七种使用方式</a></p></div>')
+
+
 def _hero() -> str:
     """The 3D map is the picture of the brand, so it opens the page."""
     return (
@@ -66,14 +83,15 @@ def _hero() -> str:
         '<p class="lead">软件里的功能是连在一起的。码需知从系统的代码和修改记录里，'
         "<b>列出一个功能当初为什么做、现在连着哪些页面、任务和数据</b>，让你在动手之前就能讨论清楚。</p>"
         '<div class="hero-actions"><a class="btn btn-primary" href="#use">怎么用</a>'
-        f'<a class="btn btn-secondary" href="{EXAMPLE_PAGE}">打开真实的结果网页</a>'
-        '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div></div>'
+        f'<a class="btn btn-secondary" href="{EXAMPLE_PAGE}">看真实结果</a>'
+        '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div>'
+        f'{_agent()}</div>'
         f'{object_map_html()}'
         '<p class="sub hero-note">例子是一个公开的微博网站。连线是码需知从代码和修改记录里查出来的，中文名称是人写的。没连线只能说“没有查到”。</p>'
         '</section>')
 
 
-def _use(prompt: str) -> str:
+def _use() -> str:
     """The shortest answer to "how do I use it", for a person and for an AI agent."""
     def way(tag: str, kind: str, title: str, steps: tuple, more: str) -> str:
         return (f'<div class="tile"><span class="tag t-{kind}">{tag}</span><h3>{title}</h3><ol class="use-steps">'
@@ -87,12 +105,12 @@ def _use(prompt: str) -> str:
             ("照着清单讨论", "看它连着哪些页面、任务和数据，定下范围和要测的地方。"),
         ), '<a href="demo/map.html">现在就用示例网页试试</a>')
         + way("AI 助手（Agent）", "entry", "说一句话，让它去查", (
-            ("接入一次", "在项目里打开 Claude Code、Cursor 或 Codex，把下面这段话发给它。"
-             f"<pre><code>{html.escape(prompt)}</code></pre>"),
+            ("发一句话", "在项目里打开 Claude Code、Cursor 或 Codex，把<a href=\"#agent\">上面那句话</a>发给它。它会自己装好，不改你的项目。"),
             ("直接问", "例如：“改【功能名】会影响谁？”"),
-            ("看它的回答", "它会查完再答，并写明出处。以后它改代码之前，也会照项目说明先查一遍。"),
-        ), f'<a href="{REPO_URL}/blob/main/docs/for-ai.md">写给 AI 助手读的说明</a>')
-        + '</div><p class="sub after">第一次接入要改项目里的文件，请开发同事来做，或者请他们看过再合并。</p></section>')
+            ("看它的回答", "它会查完再答，并写明出处。"),
+        ), '<a href="docs/agent.html">写给 AI 助手读的说明</a>')
+        + '</div><p class="sub after">想让整个团队都用上、网页自动更新，要改项目里的文件，请开发同事来做：'
+        '<a href="start/index.html#ask">接入整个项目</a>。</p></section>')
 
 
 def _what() -> str:
@@ -234,11 +252,13 @@ def _ask() -> str:
         ("评审需求前", "我们想改【功能名或需求编号】，改成【想要的样子】。\n请用码需知（reqkb）查一下：它当初为哪些需求做过，现在连着哪些页面、自动任务和数据。\n"
                   "用业务的话列成清单，不确定的单独放一组，再列出动手前要我们定下来的问题。"),
         ("定测试范围前", "【需求编号】已经改完了。\n请用码需知（reqkb）查一下这次改动会影响到哪些功能，按“一定要测”和“最好也测”分成两组，写明理由。"),
+        ("接入整个项目，让团队都能用", "{{prompt}}"),
     )
     return (
         '<section class="ask-panel">' + _head("ask", "可以直接问的话",
                                               "复制后把【】里的换掉，发给开发同事，或者发给已经接好码需知的 AI 助手。")
-        + "".join(f"<h3>{title}</h3><pre><code>{text}</code></pre>" for title, text in asks) + "</section>")
+        + "".join(f"<h3>{title}</h3><pre><code>{text}</code></pre>" for title, text in asks)
+        + '<p class="sub after">最后这段会改项目里的文件，请开发同事来做，或者请他们看过再合并。</p></section>')
 
 
 def _limits() -> str:
@@ -304,8 +324,8 @@ def _start_here() -> str:
     return "<section>" + _head("pages", "想看什么，从这里进") + directory_html() + "</section>"
 
 
-def home_html(prompt: str) -> str:
-    return _hero() + _use(prompt) + _start_here()
+def home_html() -> str:
+    return _hero() + _use() + _start_here()
 
 
 # The pages next to the homepage: address, name, title, one line about it, the
@@ -333,8 +353,8 @@ MOVED_SCRIPT = (
     "go();window.addEventListener('hashchange',go);})();</script>")
 
 
-def guide_html(page: str) -> str:
-    """One page of GUIDE, with a way to the others at the top and the next at the end."""
+def guide_html(page: str, prompt: str) -> str:
+    """One page of GUIDE (prompt: for setting up a whole project), with a way to the others at the top and the next at the end."""
     at = [one[0] for one in GUIDE].index(page)
     _, _, title, lead, sections, parts = GUIDE[at]
     others = '<a href="index.html">首页</a>' + "".join(
@@ -347,6 +367,6 @@ def guide_html(page: str) -> str:
         f'<nav class="guide-tabs" aria-label="业务指南">{others}</nav>'
         f'<div class="page-header"><h1{title_id}>{title}</h1><p class="lead">{lead}</p></div>'
         + (f'<nav class="page-nav" aria-label="本页目录">{here}</nav>' if here else "")
-        + "".join(part() for part in parts)
+        + "".join(part() for part in parts).replace("{{prompt}}", html.escape(prompt))
         + f'<a class="guide-next" href="{after[0]}/index.html"><span>接着看</span><b>{after[1]}</b></a>')
     return re.sub(r'(href|src)="(?!https?:|#)', r'\1="../', content)

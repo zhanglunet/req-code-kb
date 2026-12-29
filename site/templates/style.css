@@ -795,9 +795,15 @@ blockquote p { margin: 0; }
   align-items: start;
   padding: 0 0 26px;
 }
-.hero-title { grid-area: title; padding-top: 52px; }
+.hero-title { grid-area: title; padding-top: 16px; }
 .hero-text { grid-area: text; }
 .hero-map h1 { font-size: clamp(34px, 3.3vw, 42px); }
+.agent-strip { margin-top: 18px; padding: 12px 14px 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.agent-strip p { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.agent-strip p b { margin-right: 8px; font-size: 14px; color: var(--ink); }
+.agent-strip .copy-line { margin: 0 0 10px; padding: 8px 66px 8px 12px; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-strip .copy-btn { top: 6px; right: 6px; opacity: 1; }
+.agent-strip .agent-need { margin: 0; font-size: 12px; }
 .hero-map .omap { display: contents; }
 /* Up to 120px wider than the page, to the right. */
 .hero-map .omap-view { grid-area: stage; margin-right: calc(-1 * clamp(0px, (100vw - var(--max-w)) / 2, 120px)); }

@@ -47,8 +47,9 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 ## 首页和开发人员页
 
 首页只放三样：三维图、怎么用、全站栏目。其余写给业务人员的内容在 `about/`、`example/`、`start/`、
-`names/`、`help/` 五页，清单是 `home.py` 里的 `GUIDE`。这些页面都不出现命令，技术内容在开发人员页（`developers.py`）。
+`names/`、`help/` 五页，清单是 `home.py` 里的 `GUIDE`。除了首页那一条安装命令，这些页面都不出现命令，技术内容在开发人员页（`developers.py`）。
 顶部菜单、首页的栏目和页脚都来自 `menu.py` 的 `MENU`，加一个栏目只改那里。
+首页发给 AI 助手的那句话写在 `home.py` 的 `AGENT_ASK`，它指向的 `/agent.md` 就是 `docs/agent.md` 原文。
 以前在首页的小节（例如 `/#names`）会自动转到新的页面；再搬动小节时，旧地址也要能用。
 例子页里的地址和表名要和 `demo/microblog/` 里的输出一致，测试会核对。
 例子页那张网页截图用 `node tools/map_image.js` 重新生成。
