@@ -642,7 +642,9 @@
       var told = { call: '处调用查不到去向', entry: '个接口有一部分看不懂', declaration: '处声明看不懂', request: '处页面请求没对上接口', language: '种语言没有分析' };
       var what = Object.keys(told).filter(function (k) { return missed[k]; }).map(function (k) { return num(missed[k]) + ' ' + told[k]; });
       var map = mapOf(project, centre || null);
-      show([head, tabs, map, overview(project) || el('p', 'muted', '没有查到接口读写表的关系，可以从上面的分类往下看。'),
+      var about = info.about[1] ? el('section', 'kg-about', el('h3', '', '这个项目是做什么的'), el('p', '', info.about[1]),
+        el('p', 'muted', '这段介绍由 AI 根据项目自己的说明文档写成。')) : null;
+      show([head, about, tabs, map, overview(project) || el('p', 'muted', '没有查到接口读写表的关系，可以从上面的分类往下看。'),
         what.length ? el('p', 'kg-warn', '没查清的：' + what.join('，') + '。') : null]);
       if (map) map.start();
       return;

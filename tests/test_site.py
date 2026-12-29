@@ -82,6 +82,9 @@ class Site(unittest.TestCase):
                             self.assertLess(place[0] if isinstance(place, list) else 0, files)
                 self.assertTrue(data["entry"] and data["license"][0])
         self.assertEqual(page.count('id="kg-view"'), 1)
+        for project in index["projects"]:  # what it is for, in Chinese
+            self.assertTrue(all(project["about"]), project["name"])
+            self.assertIn(project["about"][0], page)
         self.assertLess(page.index("layer-map.js"), page.index("graph.js"))
 
     def test_business_names_in_the_graph(self):

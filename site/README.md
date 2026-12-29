@@ -82,7 +82,7 @@ python tools/site_graph.py /tmp/graph-repos
 python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 ```
 
-加一个项目：在 `graph/more.json` 里加一条，写法和 `repos.json` 一样，再用它的名字运行一次。
+加一个项目：在 `graph/more.json` 里加一条，写法和 `repos.json` 一样，再用它的名字运行一次，并在 `graph/about.json` 里写明它是做什么的（一个短语、一段话，给不懂代码的人看），缺了测试会报错。
 
 ```json
 [{"name": "shop", "url": "https://github.com/example/shop", "commit": "<完整提交号>", "languages": ["typescript"]}]
