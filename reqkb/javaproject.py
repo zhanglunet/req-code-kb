@@ -105,6 +105,7 @@ class JavaProject:
             by = self.methods[key] = {}
             for number in made["methods"]:
                 by.setdefault(self.method(self.paths[key], number)["name"], []).append(number)
+        self._beans: dict[str, list[JType]] | None = None
         self.fields = {key: {f["name"]: f for f in made["fields"]} for key, made in self.types.items()}
         self.names = {name for by in self.methods.values() for name in by}
         self.below: dict[str, list[str]] = defaultdict(list)
@@ -419,6 +420,25 @@ class JavaProject:
                 short = made["name"].rpartition(".")[2]
                 return value or (short if short[:2].isupper() else short[:1].lower() + short[1:])
         return None
+
+    def beans(self, name: str) -> list[JType]:
+        """The objects that Spring keeps under a name."""
+        if self._beans is None:
+            self._beans = {}
+            for key, made in self.types.items():
+                if is_test_file(path := self.paths[key]):
+                    continue
+                if own := self.bean_name(key):
+                    self._beans.setdefault(own, []).append(JType(key, exact=True))
+                for method in (self.method(path, n) for n in made["methods"]):
+                    if (given := self.annotations(method["annotations"]).get("Bean")) is None:
+                        continue
+                    told = given.get("value", given.get("name"))
+                    type_ = self.type_of(method["returns"], path, made["name"])
+                    if type_ and type_.ours:
+                        for called in self.texts(path, told, JType(key)) if told is not None else [method["name"]]:
+                            self._beans.setdefault(called, []).append(type_)
+        return self._beans.get(name, [])
 
     def injected(self, type_: JType | None, name: str, listed: list, path: str, on: JType) -> JType | None:
         """The class of a field, if annotations or its name choose one of several."""

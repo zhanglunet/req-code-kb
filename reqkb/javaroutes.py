@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from .entries import HTTP, LABELS, MESSAGE, SCHEDULE, TASK
 from .interfaces import DYNAMIC
-from .javaproject import JavaProject, JType, Target, is_test_file
+from .javaproject import STRING, JavaProject, JType, Target, is_test_file
 from .javaread import OF_ONE_PROFILE_RE
 from .javatables import JavaTables
 from .routes import ANY
@@ -218,6 +218,45 @@ class JavaRoutes:
         return [_MAPPINGS[name]] if _MAPPINGS[name] else self.tables._words(
             path, mark[1]["method"]) if "method" in mark[1] else [ANY]
 
+    def _asked(self, path: str, marks: list, on: JType, depth: int = 0) -> list[Target] | None:
+        """The methods that @PreAuthorize("@bean.may('x')") calls, also by way
+        of an annotation of the project; None without one."""
+        for mark in marks:
+            if mark[0].rpartition(".")[2] != "PreAuthorize":
+                made = self.project.named(mark[0], path)
+                if ":" in made and depth < 3 and (found := self._asked(
+                        self.project.paths[made], self.project.types[made]["annotations"], JType(made), depth + 1)) is not None:
+                    return found
+                continue
+            found = []
+            for text in self.project.texts(path, mark[1]["value"], on) if "value" in mark[1] else []:
+                # What is quoted may hold anything, also brackets and commas.
+                text = re.sub(r"'(?:[^']|'')*'", "''", text)
+                for m in re.finditer(r"@(\w+)\s*\.\s*(\w+)\s*\(", text):
+                    args, open_ = [""], 1
+                    for c in text[m.end():]:
+                        open_ += (c in "([{") - (c in ")]}")
+                        if not open_:
+                            break
+                        if c == "," and open_ == 1:
+                            args.append("")
+                        else:
+                            args[-1] += c
+                    given = [STRING if a.strip() == "''" else None for a in args] if "".join(args).strip() else []
+                    for bean in self.project.beans(m[1]):
+                        found += self.project.look_up(bean, m[2], given)
+            return list(dict.fromkeys(found))
+        return None
+
+    def _guards(self, key: str, target: Target, path: str, method: dict) -> list[Target]:
+        """What is asked before an endpoint runs; its own annotation counts
+        instead of the one of the class."""
+        on = JType(key, exact=True)
+        places = [(target.path, self.project.of(target)["annotations"]), (path, method["annotations"])]
+        places += [(self.project.paths[o.name], self.project.types[o.name]["annotations"])
+                   for o in self.project.lineage(on) if o.ours]
+        return next((found for at, marks in places if (found := self._asked(at, marks, on)) is not None), [])
+
     def _endpoints(self, key: str) -> None:
         on = JType(key, exact=True)
         shared, fronts = self._above(key)
@@ -235,13 +274,14 @@ class JavaRoutes:
             if owner.name != key and (own := self.project._same_method(key, target)):
                 target = own[0]
             handler = target if self.project.of(target)["body"] else None
+            asked = [*first, *(t for t in self._guards(key, target, path, method) if t not in first)]
             verbs, urls = self._mapping(path, mark, on)
             for verb in self._both(shared, verbs):
                 for front in fronts:
                     for url in urls:
                         self.routes.append(JavaRoute(
                             verb, joined(before, front, url), path, mark[2], handler,
-                            unknown=[NO_PREFIX] if self.prefixed else [], before=first))
+                            unknown=[NO_PREFIX] if self.prefixed else [], before=asked))
 
     def _client(self, key: str) -> None:
         """The endpoints that an interface of Feign asks."""

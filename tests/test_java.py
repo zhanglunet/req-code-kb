@@ -290,6 +290,32 @@ class Chains(unittest.TestCase):
             "g": found["GET /g"]})
         self.assertIn("shop", found["GET /g"])
 
+    def test_what_authorizes(self):
+        guard = "import org.springframework.security.access.prepost.PreAuthorize;\n"
+        found = self.chains({
+            "Grant": JPA + "@Entity public class Grant { @Id Long id; }\n",
+            "Role": JPA + "@Entity public class Role { @Id Long id; }\n",
+            "Grants": DATA + "public interface Grants extends JpaRepository<Grant, Long> { }\n",
+            "Roles": DATA + "public interface Roles extends JpaRepository<Role, Long> { }\n",
+            "Asked": "import org.springframework.stereotype.Service;\n@Service(\"ss\") public class Asked {\n"
+                "  Grants grants; Roles roles;\n  public boolean may(String a) { return grants.count() > 0; }\n"
+                "  public boolean may(String a, String b) { return roles.count() > 0; }\n}\n",
+            "Rule": "public interface Rule { boolean ok(Long id); }\n",
+            "RuleImpl": "public class RuleImpl implements Rule {\n  Roles roles;\n"
+                "  public boolean ok(Long id) { return roles.existsById(id); }\n}\n",
+            "Config": "import org.springframework.context.annotation.*;\n@Configuration public class Config {\n"
+                "  @Bean(\"rule\") public Rule make() { return new RuleImpl(); }\n}\n",
+            "Admin": guard + "@PreAuthorize(\"@ss.may('admin')\") public @interface Admin { }\n",
+            "AController": WEB + guard + "@RestController @PreAuthorize(\"@ss.may('x')\") class AController {\n"
+                "  @GetMapping(\"/a\") void a() { }\n"
+                "  @GetMapping(\"/b\") @PreAuthorize(\"@ss.may('x, (y', 'z')\") void b() { }\n"
+                "  @GetMapping(\"/c\") @PreAuthorize(\"hasRole('x') and @rule.ok(#id)\") void c(Long id) { }\n"
+                "  @GetMapping(\"/d\") @PreAuthorize(\"permitAll()\") void d() { }\n}\n",
+            "BController": WEB + "@RestController class BController {\n"
+                "  @GetMapping(\"/e\") @Admin void e() { }\n  @GetMapping(\"/f\") void f() { }\n}\n"})
+        self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
+            "a": {"grant"}, "b": {"role"}, "c": {"role"}, "d": set(), "e": {"grant"}, "f": set()})
+
     def test_mybatis(self):
         found = self.chains({
             "UserMapper": BATIS + "@Mapper public interface UserMapper {\n  User one(Long id);\n"

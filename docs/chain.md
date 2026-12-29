@@ -153,7 +153,8 @@ reqkb chain --language java
   选不出来就全部列出，标“可能是这几个里的一个”。
 - **父类和类型参数**：`BaseController<User, UserMapper>` 这类通用代码，按每个子类自己的类型查表。
 - **不是直接调用的**：`publishEvent` 会连到监听这个事件的方法，`@Async` 标“放到后台异步执行”，
-  Feign 客户端的请求会连到同一个仓库里对应的接口。`@PreAuthorize("@ss.hasPermi(…)")` 里调用的方法、`@ModelAttribute` 的方法标为先执行。
+  Feign 客户端的请求会连到同一个仓库里对应的接口。`@PreAuthorize("@ss.hasPermi(…)")` 里调用的方法（写在接口的方法或它的类上）、
+  `@ModelAttribute` 的方法标为先执行。
 - **SQL 的位置**：写在 XML 里的语句单独成为一步，标出 XML 文件和行号。`<if>` 里的部分也算，所以列出的是可能用到的表。
 - **读写**：JPA 默认会一起读出的关系算读，`LAZY` 的只在代码取它时算。级联保存或删除的表算“提到”。
 
@@ -412,13 +413,14 @@ TypeScript 和 JavaScript：
 | [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue) | MyBatis | 147 | 125 | 约 2 秒 |
 | [eladmin](https://github.com/elunez/eladmin) | JPA | 151 | 138 | 约 2 秒 |
 | [mall](https://github.com/macrozheng/mall) | MyBatis | 246 | 229 | 约 3 秒 |
-| [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)，约 1 万个 Java 文件 | MyBatis-Plus | 4,365 | 4,291 | 约 75 秒 |
+| [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)，约 1 万个 Java 文件 | MyBatis-Plus | 4,365 | 4,324 | 约 75 秒 |
 
 由写这个功能的 Claude 读源码核对，没有编译和运行这些项目，也没有别人复核：
 
 - 用另写的文字搜索数了接口声明，对上了。第一次数的时候，搜索和 reqkb 都漏了 eladmin 的 7 个接口，它们写在项目自己的注解（`@AnonymousGetMapping` 等）上，
   后来由代码审查指出，已补上。所以两边都数到不等于没有漏。ruoyi-vue-pro 比文字搜索多 15 处，看了其中 5 处，是地址里的 `/**` 被文字搜索当成了注释。
 - 核对了 36 个接口的表和读写：spring-petclinic 全部 17 个，另外五个项目里 19 个。没有多出来的，也没有漏的。
+  但这次核对没有看出 ruoyi-vue-pro 漏了 `@PreAuthorize` 查的 4 张权限表，后来由代码审查指出，已补上，涉及 3,188 个入口。
   核对时发现的问题已经改了规则，所以这个数字不能当作没见过的项目的准确率。
 - 没查到表的接口，没有逐个核对。看过名字的多是登录信息、文件上传、缓存和验证码。
 - 过滤器和切面不算在内。例如 RuoYi-Vue 用切面写操作日志表，这张表不会列在各个接口下。
