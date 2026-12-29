@@ -7,7 +7,7 @@
 reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> --out facts.jsonl
 ```
 
-只读源码和 Git 历史，不运行程序，不连数据库，也不调用大模型。同一个提交、同样的参数，用同一版 `reqkb` 导出的内容逐字相同。
+只读源码和 Git 历史，不运行程序，不连数据库，也不调用大模型。同一个提交、同样的参数，用同一版 `reqkb` 导出的内容逐字相同；用 `--ontology <目录>` 时，那个目录的内容也要相同。
 
 | 参数 | 作用 |
 | --- | --- |
@@ -18,11 +18,12 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `--repo` | 本地路径或 URL，默认当前目录。要有完整历史，浅克隆会报错 |
 | `--id` | 提交里需求编号的写法，默认认 `PRD-12` 和 `REQ-12`，也可以写在 `reqkb.json` 里 |
 | `--language` | Python 以外要分析的语言，也可以写在 `reqkb.json` 里 |
+| `--ontology` | 把[业务对象](ontology.md)也写进去，默认不写。不写目录时用这个提交里的 `ontology/`，放在别处时写 `--ontology <目录>` |
 | `--repo-url` | 写进文件的仓库地址，默认从 `origin` 得到 |
 
 **什么时候导出。** 部署成功之后，用实际上线的那个提交。`reqkb.json` 也从那个提交里读，没有提交的改动和别的分支都不会混进来。
 
-**谁能看。** 文件里没有源码，但有文件名、函数名、表名、接口地址、提交标题和图谱里的说明。私有仓库的发布包不要放到公开的地方。
+**谁能看。** 文件里没有源码，但有文件名、函数名、表名、接口地址、提交标题和图谱里的说明。加了 `--ontology` 时，还有业务名称和对应的表。私有仓库的发布包不要放到公开的地方。
 
 ## 格式
 
@@ -46,7 +47,7 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `certain` | 从源码或提交记录能确定 | 可以直接采用 |
 | `possible` | 有这种可能，但不一定走到，或看不出是读还是写 | 交给人确认 |
 | `unknown` | 查不到，`detail` 写明是什么 | 交给人确认 |
-| `unconfirmed` | 人或 AI 写在 `reqkb.json` 里的说明，不是从代码得出的 | 交给人确认 |
+| `unconfirmed` | 人或 AI 写在 `reqkb.json` 或 `ontology/` 里的说明，不是从代码得出的 | 交给人确认 |
 
 `certain` 说的是源码里这样写，不保证运行时每次都执行，也不保证数据库里真有这张表。
 
@@ -61,6 +62,7 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `table` 表 | `table:post` | `name`、`model`（对应的类），`named_by_rule` 为 `true` 表示表名按框架的规则推出，代码里没有写明 |
 | `requirement` 需求 | `requirement:PRD-31` | `name`、`title`、`commits`（提交数），图谱里写了的还有 `goal` |
 | `capability` 业务能力 | `capability:reports` | `name`、`about` |
+| `object` 业务对象 | `object:core:Order` | 加了 `--ontology` 才有。`name`（对象名）、`label`（业务名称，没写时是空的）、`aliases`（别的叫法）、`namespace` |
 | `file` 文件 | `file:app/store.py` | `kind`（`code` 或 `doc`）、`about`，`analysed` 为 `false` 表示没分析它的调用 |
 
 ### 关系
@@ -77,6 +79,7 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `changed` | 需求到函数、文件、起点或表 | 这条需求改过它。对函数和起点，指现在还有它写的行；对表，指改过模型或读写它的代码 |
 | `belongs_to` | 需求到业务能力 | 来自图谱 |
 | `relates_to` | 需求到需求 | 来自图谱，`why` 是原因，`at` 是文档里的依据 |
+| `stored_in` | 业务对象到表 | 它存在这张表里，来自 `ontology/` |
 
 ### 没查清的地方
 
@@ -91,6 +94,7 @@ reqkb export --system shop --release 2027.01.1 --commit <实际上线的提交> 
 | `file` | 这个代码文件没有分析 |
 | `language` | 有一种语言没有启用 |
 | `map` | `reqkb.json` 里有一处对不上这个提交 |
+| `object` | 业务对象没有对上表，或者 `ontology/` 的格式版本不认得 |
 
 没有关系不等于没有影响。判断一处没人用之前，先看这一类。
 
@@ -117,7 +121,7 @@ reqkb evidence --db .reqkb/atoms.sqlite --q "implementation:app/store.py::load" 
 ## 目前的限制
 
 - 表只收录起点能走到的代码用到的。只有建表语句或模型、没有代码在用的表不在里面，所以“数据库里有、发布包里没有”不一定是问题。
-- 不含表的字段，也不含[业务对象](ontology.md)和规则。
+- 不含表的字段和业务规则。[业务对象](ontology.md)只有名称和对应的表，不含属性、取值和对象之间的关系。
 - 测试代码不在里面。
 - 需求和接口、表之间只写直接改过的。只是路过的可以顺着 `calls` 推出来，或用 `reqkb impact` 查。
 - 能分析哪些语言和框架，见[调用链](chain.md)。Java 等不支持的语言，只有文件和需求的关系。

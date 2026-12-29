@@ -15,7 +15,7 @@ from collections import Counter, OrderedDict, defaultdict, deque
 from collections.abc import Iterable
 from pathlib import Path
 
-from . import chain
+from . import chain, ontology
 from .atoms import SnapshotError
 from .facts import CERTAIN, POSSIBLE, SCHEMA
 from .retrieve import tokenize
@@ -23,10 +23,10 @@ from .retrieve import tokenize
 DEFAULT_LIMIT, MAX_LIMIT = 30, 200
 _MOST_ASKED = 500  # characters of a question
 _KEPT = 4  # releases held in memory
-TYPES = ("entry", "code", "table", "requirement", "capability", "file")
+TYPES = ("entry", "code", "table", "requirement", "capability", "file", "object")
 _TABLE = ("reads", "writes", "alters", "mentions")
 _STEPS = ("runs", "calls")
-_NAMES = {"name": 3.0, "title": 3.0, "model": 3.0, "about": 1.0, "path": 1.0}
+_NAMES = {"name": 3.0, "label": 3.0, "title": 3.0, "model": 3.0, "about": 1.0, "path": 1.0}
 _SHOWN = ("system", "release", "commit", "commit_date")
 
 
@@ -167,6 +167,9 @@ class Release:
                 self.into[row["to"]].append(row)
             elif row["type"] == "code":
                 self.in_file[row["path"]].append(row["id"])
+        # As ``ontology`` asks for them; the names of one project share a namespace.
+        objects = [t | {"type": t["id"].partition(":")[2]} for t in self.things.values() if t["type"] == "object"]
+        self.objects = {"namespace": objects[0]["namespace"], "objects": objects} if objects else None
         self.not_told = dict(sorted(Counter(
             row["reason"] for found in self.unknown.values() for row in found).items()))
         self._words: dict[str, dict[str, float]] | None = None
@@ -183,6 +186,19 @@ class Release:
         what = _asked(what).removeprefix("./")
         if what in self.things:
             return [what]
+        # A business name goes before the code, as in ``reqkb impact``.
+        if own := ontology.named(self.objects, what, own=True):
+            same = [t["id"] for t in self.things.values() if t["id"] == f"file:{what}" or (
+                t["type"] in ("requirement", "capability") and t["name"].casefold() == what.casefold())]
+            return sorted([*(o["id"] for o in own), *same])
+        found = self._in_code(what)
+        # Decision may be a class as well: then it is not clear. Its own table is no other thing.
+        objects = [o["id"] for o in ontology.named(self.objects, what)]
+        if len(objects) == 1 and set(found) <= {r["to"] for r in self._stored(objects[0])}:
+            return objects
+        return sorted({*found, *objects})
+
+    def _in_code(self, what: str) -> list[str]:
         path, _, name = what.rpartition(":")
         exact, near = [], []
         for id_, thing in self.things.items():
@@ -200,7 +216,7 @@ class Release:
             elif kind == "entry":
                 if what in (thing["name"], f"{thing.get('method')} {thing['name']}"):
                     exact.append(id_)
-            elif what.casefold() == thing["name"].casefold():
+            elif kind != "object" and what.casefold() == thing["name"].casefold():
                 exact.append(id_)
         return sorted(exact) or sorted({*near, *self._like(what)})
 
@@ -228,6 +244,30 @@ class Release:
         return None, self._answer("unclear", asked=what, note="有多个符合，请换成其中一个 id 再问。",
                                   candidates=_some([self.things[i] for i in ids], limit))
 
+    # --- what people call a table ---------------------------------------
+
+    def _stored(self, id_: str) -> list[dict]:
+        return [r for r in self.out.get(id_, ()) if r["type"] == "stored_in"]
+
+    def _called(self, table: str) -> dict:
+        """The business objects in a table, in a release that tells them."""
+        return {} if not self.objects else {"objects": [
+            {k: self.things[r["from"]][k] for k in ("id", "name", "label")}
+            for r in self.into.get(table, ()) if r["type"] == "stored_in"]}
+
+    def _of_object(self, thing: dict, limit: int, **more: list) -> dict:
+        """A business object is asked about by its table."""
+        tables = [self.things[r["to"]] for r in self._stored(thing["id"])]
+        used = [t["id"] for t in tables]
+        return self._answer(
+            "object", thing=thing, table=tables[0] if tables else None,
+            entries=_some(self._entries(set(), used), limit),
+            code=_some([user for table in used for user in self._users(table)], limit),
+            **{name: _some(items, limit) for name, items in more.items()},
+            unknown=self._not_clear([thing["id"]], limit),
+            note="它存在哪张表是人写的说明，要请人确认；谁在用这张表来自源码。" if tables else
+                 "没有对上表，原因见 unknown。只说明没有查到，不等于没有影响，要用文本搜索确认。")
+
     # --- the way through the code ---------------------------------------
 
     def _spread(self, starts: Iterable[str], back: bool = False) -> dict[str, tuple[bool, dict | None]]:
@@ -251,7 +291,7 @@ class Release:
         for row in self.out.get(id_, ()):
             if row["type"] in _TABLE:
                 found[row["to"]].append(row)
-        return [{"id": table, "how": [{k: r[k] for k in ("type", "basis", "at")} for r in rows]}
+        return [{"id": table, **self._called(table), "how": [{k: r[k] for k in ("type", "basis", "at")} for r in rows]}
                 for table, rows in sorted(found.items())]
 
     def _entries(self, ids: set[str], tables: Iterable[str] = (), own: Iterable[str] = ()) -> list[dict]:
@@ -304,6 +344,7 @@ class Release:
         index: dict[str, dict[str, float]] = defaultdict(dict)
         for id_, thing in self.things.items():
             texts = [(thing.get(field), weight) for field, weight in _NAMES.items()]
+            texts += [(alias, 3.0) for alias in thing.get("aliases", ())]
             texts.append((thing.get("goal", {}).get("text"), 1.0))
             if thing["type"] == "file":
                 texts.append((id_[5:], 3.0))
@@ -320,12 +361,14 @@ class Release:
         if unclear:
             return unclear
         id_, kind = thing["id"], thing["type"]
+        if kind == "object":
+            return self._of_object(thing, limit)
         if kind not in ("entry", "code", "table"):
-            raise SnapshotError("chain 只能查起点、函数和表。文件、需求和业务能力请用 impact。")
+            raise SnapshotError("chain 只能查起点、函数、表和业务对象。文件、需求和业务能力请用 impact。")
         above = {"entries": _some([e for e in self._entries(
             {id_} if kind != "table" else set(), [id_] if kind == "table" else ()) if e["id"] != id_], limit)}
         if kind == "table":
-            return self._answer(kind, thing=thing, **above, code=_some(self._users(id_), limit))
+            return self._answer(kind, thing=thing, **self._called(id_), **above, code=_some(self._users(id_), limit))
         steps = self._spread([id_])
         tables = self._tables(id_) if kind == "entry" else self._tables_below(steps)
         return self._answer(
@@ -348,7 +391,7 @@ class Release:
         tables: dict[str, list[dict]] = defaultdict(list)
         for (table, _), use in sorted(found.items()):
             tables[table].append(use)
-        return [{"id": table, "how": how} for table, how in tables.items()]
+        return [{"id": table, **self._called(table), "how": how} for table, how in tables.items()]
 
     def _users(self, table: str) -> list[dict]:
         return [{"id": r["from"], "type": r["type"], "basis": r["basis"], "at": r["at"]}
@@ -368,8 +411,11 @@ class Release:
                 self._ends(self.into.get(id_, ()), "from", "belongs_to"), limit))
         if kind == "requirement":
             return self._of_requirement(thing, limit)
+        if kind == "object":
+            return self._of_object(thing, limit, requirements=self._wrote(
+                [r["to"] for r in self._stored(id_)]))
         if kind == "table":
-            return self._answer(kind, thing=thing, entries=_some(self._entries(set(), [id_]), limit),
+            return self._answer(kind, thing=thing, **self._called(id_), entries=_some(self._entries(set(), [id_]), limit),
                                 code=_some(self._users(id_), limit),
                                 requirements=_some(self._wrote([id_]), limit))
         if kind == "entry":

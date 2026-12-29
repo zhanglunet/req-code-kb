@@ -16,6 +16,7 @@ from test_trace import Repo
 
 from reqkb import ontology
 from reqkb.cli import main
+from reqkb.releases import Release
 
 # A made-up service around the tables of ontology-core's own example,
 # examples/fictional-meeting (MIT). The labels and the aliases are ours.
@@ -189,6 +190,78 @@ class Objects(Case):
                                       "--out", str(out))[0], 0)
         self.assertNotIn("决", out.read_text(encoding="utf-8"))
 
+    def export(self, *more: str) -> tuple[Release, str]:
+        out = self.root / "facts.jsonl"
+        code, text = self.run_cli("export", "--system", "m", "--release", "1", "--commit", "HEAD",
+                                  "--out", str(out), *more)
+        self.assertEqual(code, 0, text)
+        return Release([json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]), text
+
+    def test_a_release_can_be_asked_by_business_name(self):
+        release, text = self.export("--ontology")
+        self.assertIn("业务对象 6 个，4 个对上了代码用到的表", text)
+        answer = release.impact("决定")
+        self.assertEqual((answer["kind"], answer["thing"]["id"], answer["table"]["id"]),
+                         ("object", "object:core:Decision", "table:decisions"))
+        self.assertEqual(answer["thing"]["basis"], "unconfirmed")
+        # The same as from the command line, and as asking for the table.
+        told = self.ask("决定")
+        table = release.impact("table:decisions")
+        self.assertEqual({e["id"] for e in answer["entries"]["items"]},
+                         {f"endpoint:{r['method']} {r['url']}" for r in told["table"]["routes"]})
+        self.assertEqual({r["name"] for r in answer["requirements"]["items"]},
+                         {r["name"] for r in told["table"]["requirements"]})
+        self.assertEqual({c["id"].rpartition("::")[2] for c in answer["code"]["items"]},
+                         {c["name"] for c in told["code"]})
+        for part in ("entries", "code", "requirements"):
+            self.assertEqual(answer[part], table[part])
+        for same in ("Decision", "decision", "core:Decision", "meeting:Decision", "object:决定", "object:Decision"):
+            self.assertEqual(release.impact(same)["thing"]["id"], "object:core:Decision", same)
+        self.assertEqual(release.impact("待办")["table"]["id"], "table:tasks")
+        self.assertEqual(release.chain("决定")["entries"], answer["entries"])
+        self.assertEqual(release.evidence("决定")["to"]["stored_in"]["items"][0]["id"], "table:decisions")
+        self.assertEqual([t["id"] for t in release.find("待办", "object")["found"]["items"]], ["object:core:Task"])
+
+    def test_other_answers_of_a_release_say_what_a_table_means(self):
+        release, _ = self.export("--ontology")
+        named = [{"id": "object:core:Decision", "name": "Decision", "label": "决定"}]
+        self.assertEqual(release.impact("table:decisions")["objects"], named)
+        self.assertEqual(release.chain("table:decisions")["objects"], named)
+        for what in ("POST /decisions/1/confirm", "app/store.py:decide"):
+            tables = {t["id"]: t["objects"] for t in release.chain(what)["tables"]["items"]}
+            self.assertEqual(tables["table:decisions"], named)
+
+    def test_an_object_of_a_release_whose_table_no_code_uses(self):
+        release, _ = self.export("--ontology")
+        for ask in (release.impact, release.chain):
+            answer = ask("议题")
+            self.assertEqual((answer["kind"], answer["table"], answer["entries"]["total"]), ("object", None, 0))
+            self.assertIn("example_db.topics", answer["unknown"]["items"][0]["detail"])
+            self.assertIn("不等于没有影响", answer["note"])
+        self.assertEqual(release.not_told["object"], 2)
+
+    def test_a_class_or_capability_of_that_name_in_a_release(self):
+        self.repo.commit("same names", {
+            "app/kinds.py": "class Decision:\n    pass\n",
+            "reqkb.json": json.dumps({"capabilities": [{"id": "d", "name": "决定", "about": "x"}], "requirements": {
+                "REQ-1": {"capability": "d", "goal": "g", "source": "app/web.py"}}})})
+        release, _ = self.export("--ontology")
+        for what, other in (("Decision", "implementation:app/kinds.py::Decision"), ("决定", "capability:d")):
+            self.assertEqual({c["id"] for c in release.impact(what)["candidates"]["items"]},
+                             {"object:core:Decision", other})
+
+    def test_a_release_tells_names_only_if_asked_and_only_those_released(self):
+        release, text = self.export()
+        self.assertIn("没有写进发布包", text)
+        self.assertEqual(release.impact("决定")["kind"], "none")
+        self.assertNotIn("objects", release.impact("table:decisions"))
+        parts = json.dumps(ONTOLOGY["mappings.json"], ensure_ascii=False).replace("决定", "决议")
+        (self.root / "ontology/mappings.json").write_text(parts, encoding="utf-8")
+        release, _ = self.export("--ontology")
+        self.assertEqual((release.impact("决定")["kind"], release.impact("决议")["kind"]), ("object", "none"))
+        release, _ = self.export("--ontology", str(self.root / "ontology"))
+        self.assertEqual(release.impact("决议")["kind"], "object")
+
     def test_broken_files_are_named(self):
         (self.root / "ontology/mappings.json").write_text("{", encoding="utf-8")
         code, text = self.run_cli("impact", "决定")
@@ -208,6 +281,10 @@ class Private(Case):
                 Path(tmp, name).write_text(json.dumps(content), encoding="utf-8")
             self.assertEqual(self.ask("决定", "--ontology", tmp)["kind"], "object")
             self.assertEqual(self.run_cli("chain", "决定", "--ontology", tmp)[0], 0)
+        code, text = self.run_cli("export", "--system", "m", "--release", "1", "--commit", "HEAD",
+                                  "--out", str(self.root / "f.jsonl"), "--ontology")
+        self.assertEqual(code, 1)
+        self.assertIn("这个提交里没有业务对象目录", text)
         self.assertIn("没有业务对象目录", self.run_cli("impact", "决定", "--ontology", tmp)[1])
 
     def test_another_directory_of_that_name(self):

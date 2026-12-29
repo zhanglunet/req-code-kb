@@ -26,7 +26,7 @@ def load(read: Callable[[str], bytes | None], where: str, *, asked: bool = False
     of that name is not one, unless it was ``asked`` for.
     ``read`` gives a file of it, or None."""
     manifest = _parse(read(MANIFEST))
-    if not isinstance(manifest, dict) or not {"namespace", "core_version"} <= manifest.keys():
+    if not is_manifest(manifest):
         if asked:
             raise SnapshotError(f"{where} 不是 ontology-core 格式的目录：{MANIFEST} 要写明 namespace 和 core_version。")
         return None
@@ -43,6 +43,10 @@ def load(read: Callable[[str], bytes | None], where: str, *, asked: bool = False
     version = str(manifest["core_version"])
     return found | {"namespace": str(manifest["namespace"]), "problems": [] if version.split(".")[0] == MAJOR else [
         f"core_version 是 {version}，这里只认得 {MAJOR}.x 的格式，下面的结果可能不对。"]}
+
+
+def is_manifest(document) -> bool:
+    return isinstance(document, dict) and {"namespace", "core_version"} <= document.keys()
 
 
 def _parse(text: bytes | None):

@@ -20,6 +20,7 @@ from .releases import DEFAULT_LIMIT, MAX_LIMIT, Store
 INSTRUCTIONS = """\
 查一个系统已上线版本的代码事实：有哪些接口、任务、函数、表和需求，谁用谁，改一处会波及哪里。只读，不含源码。
 先用 releases 看有哪些系统和版本；不写 release 时用提交日期最新的版本，每个回答都带版本号和提交号。
+发布包里带了业务对象时，可以直接用“订单”这类业务名称问 chain 和 impact，不用先知道表名；没带时按表名查。
 不知道名字时用 find，知道后用 chain、impact 或 evidence。引用结论时带上 id 和 at 里的“文件:行号”。
 basis 说明能信到什么程度：certain 是源码或提交里写明的；possible 是可能，unconfirmed 是人或 AI 写的说明，这两种要请人确认。
 列表是 {total, items}，items 比 total 短时加大 limit 再查。
@@ -50,27 +51,27 @@ def serve(store: Store) -> MCPServer:
     def find(
         words: Annotated[str, Field(description="会出现在名称、需求标题或说明里的词，例如 export report")],
         system: System = "", release: Version = "",
-        type: Annotated[Literal["", "entry", "code", "table", "requirement", "capability", "file"],
+        type: Annotated[Literal["", "entry", "code", "table", "requirement", "capability", "file", "object"],
                         Field(description="只要一类")] = "",
         limit: Limit = DEFAULT_LIMIT,
     ) -> dict[str, Any]:
-        """不知道名字时，按词找接口、函数、表、需求、业务能力和文件。只比较用词，不懂意思，也不翻译。"""
+        """不知道名字时，按词找接口、函数、表、需求、业务能力、文件和业务对象（object）。只比较用词，不懂意思，也不翻译。"""
         return answer(lambda: store.open(system, release).find(words, type, limit))
 
     @server.tool(title="调用链", annotations=READ_ONLY)
     def chain(
-        what: Annotated[str, Field(description="接口 GET /posts、命令名、函数 app/store.py:load、表名，或 id")],
+        what: Annotated[str, Field(description="接口 GET /posts、命令名、函数 app/store.py:load、表名、业务名称，或 id")],
         system: System = "", release: Version = "", limit: Limit = DEFAULT_LIMIT,
     ) -> dict[str, Any]:
-        """从一个接口、任务、命令或函数往下，查它经过哪些函数、读写哪些表；从一个函数或一张表往上，查哪些起点会走到它。"""
+        """从一个接口、任务、命令或函数往下，查它经过哪些函数、读写哪些表；从一个函数、一张表或一个业务对象往上，查哪些起点会走到它。"""
         return answer(lambda: store.open(system, release).chain(what, limit))
 
     @server.tool(title="影响面", annotations=READ_ONLY)
     def impact(
-        what: Annotated[str, Field(description="文件路径、函数 app/store.py:load、表名、接口、需求编号 PRD-31，或 id")],
+        what: Annotated[str, Field(description="文件路径、函数 app/store.py:load、表名、业务名称、接口、需求编号 PRD-31，或 id")],
         system: System = "", release: Version = "", limit: Limit = DEFAULT_LIMIT,
     ) -> dict[str, Any]:
-        """改一个文件、函数、表或接口之前，查谁在用它、会影响哪些接口、为哪些需求改过。查需求时，列出它改过什么、和哪些需求有关。"""
+        """改一个文件、函数、表、接口或业务对象（例如“订单”）之前，查谁在用它、会影响哪些接口、为哪些需求改过。查需求时，列出它改过什么、和哪些需求有关。"""
         return answer(lambda: store.open(system, release).impact(what, limit))
 
     @server.tool(title="依据", annotations=READ_ONLY)
