@@ -12,7 +12,20 @@
 
 ## 安装
 
-**Claude Code、Cursor、Codex 等**，在项目目录里运行，需要 Node.js 22.20 以上：
+**技能和命令一起装**，需要 Node.js 18 以上：
+
+```bash
+npx reqkb install                     # Claude Code
+npx reqkb install --target cursor     # Cursor
+npx reqkb install --target codex      # Codex
+```
+
+默认装给自己的所有项目，加 `--project` 只装到当前项目。已经有 `reqkb` 命令时不会动它；没有时用 `uv` 或 `pipx` 装，都没有就要有 Python 3.10 以上。
+想先看看会改什么，加 `--dry-run`。
+
+下面几种只装技能，`reqkb` 命令要另外装。
+
+**用 `npx skills` 装到更多 AI 工具**，在项目目录里运行，需要 Node.js 22.20 以上：
 
 ```bash
 npx skills add zhanglunet/req-code-kb
@@ -40,6 +53,8 @@ codex plugin add reqkb@req-code-kb
 
 **手动安装**：把 [`plugins/reqkb/skills`](../plugins/reqkb/skills) 里的三个文件夹复制到项目的 `.claude/skills/`（Claude Code）或 `.agents/skills/`（Cursor 和 Codex）。
 
+**Claude 网页端**：从 [Releases](https://github.com/zhanglunet/req-code-kb/releases/latest) 下载 zip，在技能页逐个上传。网页端读不到你电脑上的代码，要先让它能访问仓库。
+
 ## 技能和 reqkb 命令
 
 技能只是教 AI 怎么用，查询由 `reqkb` 命令完成，它要 Python 3.10 以上。没装时，技能要求 AI 先征得你同意，再用 `pipx` 安装。也可以自己先装好，见[安装](use-in-your-project.md#1-安装)。
@@ -50,12 +65,13 @@ codex plugin add reqkb@req-code-kb
 
 ## 更新和卸载
 
-| | `npx skills` | Claude Code 插件 |
-| --- | --- | --- |
-| 更新 | `npx skills update` | `/plugin marketplace update req-code-kb` |
-| 卸载 | `npx skills remove` | `/plugin uninstall reqkb@req-code-kb` |
+| | `npx reqkb` | `npx skills` | Claude Code 插件 |
+| --- | --- | --- | --- |
+| 更新 | `npx reqkb@latest install` | `npx skills update` | `/plugin marketplace update req-code-kb` |
+| 卸载 | `npx reqkb uninstall` | `npx skills remove` | `/plugin uninstall reqkb@req-code-kb` |
 
-更新技能不会更新命令。更新命令用 `pipx upgrade reqkb`。
+用 `npx reqkb` 更新和卸载时，`--target` 和 `--project` 要和安装时一样。
+更新技能不会更新命令。更新命令用 `pipx upgrade reqkb`，用 `uv` 装的是 `uv tool upgrade reqkb`。
 
 ## 和写进 CLAUDE.md 的区别
 

@@ -100,7 +100,7 @@ Python 网站还会接着连到接口和数据表，不用另外写：首页画�
 默认只分析 Python。TypeScript 和 JavaScript 要装可选解析器，再启用：
 
 ```bash
-pipx install "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"
+pipx install "reqkb[languages]"
 reqkb impact src/lib/save.ts --language typescript --language javascript
 ```
 

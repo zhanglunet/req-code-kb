@@ -16,7 +16,7 @@ command -v reqkb && reqkb --version
 
 没有这个命令时：
 
-- 用户在问影响范围：说明要装 `reqkb`，**征得同意后**再运行 `pipx install git+https://github.com/zhanglunet/req-code-kb`（需要 Python 3.10 以上）。
+- 用户在问影响范围：说明要装 `reqkb`，**征得同意后**再运行 `pipx install reqkb`（需要 Python 3.10 以上）。
 - 你只是在改代码前顺手查：不要为此打断用户。改用文本搜索，最后提一句装了 `reqkb` 可以查得更全。
 
 装完仍找不到命令时，运行 `pipx ensurepath` 后重开终端，或者直接用 `~/.local/bin/reqkb`。
@@ -40,7 +40,7 @@ reqkb impact table:post                 # 数据表
 - 查的是最近一次提交，没提交的改动不在里面。
 - 说提交没写需求编号时，看 `git log --oneline` 里编号的写法，用 `--id` 指定，例如 `--id 'JOB-\d+'`；只有 PR 号的项目用 `--id '#\d+'`。
 - 说“没有分析”时，它不知道谁在用这段代码，要用文本搜索。TypeScript 和 JavaScript 可以加 `--language typescript --language javascript`，
-  缺解析器时，征得同意后运行 `pipx install --force "reqkb[languages] @ git+https://github.com/zhanglunet/req-code-kb"`。
+  缺解析器时，征得同意后运行 `pipx install --force "reqkb[languages]"`。
 
 ## 3. 用结果
 

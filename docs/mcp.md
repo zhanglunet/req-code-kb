@@ -10,7 +10,7 @@
 需要 Python 3.11 以上：
 
 ```bash
-pipx install "reqkb[mcp] @ git+https://github.com/zhanglunet/req-code-kb"
+pipx install "reqkb[mcp]"
 ```
 
 每次上线后，把发布包放进同一个目录。文件名随意，系统名和版本号从文件里读，子目录也会找：

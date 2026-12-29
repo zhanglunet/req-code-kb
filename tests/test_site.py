@@ -160,7 +160,7 @@ class Site(unittest.TestCase):
     def test_install_commands_match_the_docs(self):
         home = html.unescape((self.out / "developers" / "index.html").read_text(encoding="utf-8"))
         docs = "".join(path.read_text(encoding="utf-8") for path in (ROOT / "docs").glob("*.md"))
-        commands = re.findall(r"^(?:.*<code>)?(pipx install .*?|npx skills add .*?|/plugin .*?)(?:</code>.*)?$", home, re.M)
+        commands = re.findall(r"^(?:.*<code>)?(pipx install .*?|npx reqkb install.*?|/plugin .*?)(?:</code>.*)?$", home, re.M)
         self.assertGreaterEqual(len(commands), 5)
         for command in commands:
             with self.subTest(command=command):
