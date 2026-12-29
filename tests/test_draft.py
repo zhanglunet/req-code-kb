@@ -121,6 +121,22 @@ class Files(unittest.TestCase):
         self.assertEqual([n for n, c in columns.items() if c.to or c.enum], [])
         self.assertEqual(list(columns), ["id", "room", "code", "label", "state", "hall", "kept"])
 
+    def test_a_column_named_key(self):
+        reader, = read_files({"db/1.sql": """
+            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, KEY by_value (value(9)), INDEX (value));
+            CREATE TABLE more (key VARCHAR(9) NOT NULL, `index` TEXT, KEY by_key USING BTREE (key));"""})
+        self.assertEqual({name: ([*made.columns], made.key) for name, made in reader.tables.items()}, {
+            "settings": (["key", "value"], ["key"]), "more": (["key", "index"], [])})
+
+    def test_a_column_told_anew(self):
+        """MySQL keeps its keys, also under a new name."""
+        reader, = read_files({"db/1.sql": """
+            CREATE TABLE orders (id INT PRIMARY KEY, code INT UNIQUE, shop INT REFERENCES shops (id));
+            ALTER TABLE orders CHANGE COLUMN id order_id BIGINT NOT NULL, CHANGE code number BIGINT, MODIFY shop BIGINT;"""})
+        made = reader.tables["orders"]
+        self.assertEqual((made.key, [*made.columns]), (["order_id"], ["order_id", "number", "shop"]))
+        self.assertEqual((made.columns["number"].unique, made.columns["shop"].to), (True, ("shops", "id")))
+
     def test_two_schemas(self):
         """The schema may be left out, but two that are told are two tables."""
         reader, = read_files({"db/1.sql": """CREATE TABLE shop.orders (id INT); CREATE TABLE crm.orders (id INT);

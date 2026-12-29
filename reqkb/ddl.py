@@ -63,6 +63,13 @@ class Made:
         if what == "unique":
             self.columns[column].unique = True
 
+    def rename(self, old: str, new: str) -> None:
+        if old in self.columns:
+            self.columns = {new if n == old else n: c for n, c in self.columns.items()}
+            self.columns[new].name = new
+            self.key = [new if n == old else n for n in self.key]
+            self.rules = [(what, new if n == old else n, names) for what, n, names in self.rules]
+
     def drop_rule(self, name: str) -> bool:
         name = name.rpartition(".")[2].casefold()
         gone = [rule for rule in self.rules if name in rule[2]]
@@ -225,6 +232,19 @@ def _after(words: list[str], *skipped: str) -> int:
     return at
 
 
+def _is_column(tokens: list[_Token], words: list[str]) -> bool:
+    """``key TEXT PRIMARY KEY`` against ``KEY by_name (name)``: "key" and
+    the like may also be the name of a column."""
+    if tokens[0].text[0] in "\"`[":
+        return True
+    if len(words) < 2 or tokens[1].kind != "name":
+        return False
+    if words[0] in ("key", "index"):
+        opens = words.index("(") if "(" in words[2:3] or words[2:3] == ["using"] and "(" in words else 0
+        return not (opens and opens + 1 < len(tokens) and tokens[opens + 1].kind == "name")
+    return words[0] in ("period", "like") and "(" not in words[2:4] and kind_of(words[1]) != STRING
+
+
 class Reader:
     """What a row of files leaves in the database."""
 
@@ -342,16 +362,11 @@ class Reader:
             self._rename(made, _name(tokens[2]))
         elif words[:1] == ["rename"] and "to" in words and words[1] not in ("index", "key", "constraint"):
             at = 2 if words[1] == "column" else 1
-            old, new = _name(tokens[at]), _name(tokens[-1])
-            if old in made.columns:
-                made.columns = {new if n == old else n: c for n, c in made.columns.items()}
-                made.columns[new].name = new
-                made.key = [new if n == old else n for n in made.key]
-                made.rules = [(what, new if n == old else n, names) for what, n, names in made.rules]
+            made.rename(_name(tokens[at]), _name(tokens[-1]))
         elif words[:1] in (["add"], ["modify"], ["change"]):
             at = 1 + _after(words[1:], "column", "if", "not", "exists")
-            if words[0] == "change" and at < len(tokens):
-                made.columns.pop(_name(tokens[at]), None)
+            if words[0] == "change" and at + 1 < len(tokens):
+                made.rename(_name(tokens[at]), _name(tokens[at + 1]))
                 at += 1
             if words[at:at + 1] == ["("]:  # several at once
                 for part in _parts(tokens[at + 1:_closing(tokens, at)]):
@@ -381,10 +396,7 @@ class Reader:
         if not tokens or tokens[0].kind != "name":
             return
         words = [token.word for token in tokens]
-        # "key" and the like may also be the name of a column.
-        if words[0] in _CONSTRAINTS and not (
-                len(words) > 1 and tokens[1].kind == "name" and words[0] in ("key", "index", "period", "like")
-                and "(" not in words[2:4] and kind_of(words[1]) != STRING):
+        if words[0] in _CONSTRAINTS and not _is_column(tokens, words):
             return self._rule(made, tokens, words)
         name = _name(tokens[0])
         ends = next((i for i, w in enumerate(words[1:], 1) if w in _AFTER_TYPE and not (
@@ -400,6 +412,11 @@ class Reader:
             column.enum = list(self.enums.get(_name(tokens[1]).rpartition(".")[2].casefold(), ()))
         if column.kind == STRING and _NOW_RE.search(text.sql[tokens[0].start:tokens[-1].end]):
             column.kind = DATETIME
+        if before := made.columns.get(name):  # told anew, but its rules stay
+            told = {rule[0] for rule in made.rules if rule[1] == name}
+            column.to = before.to if "to" in told else None
+            column.enum = column.enum or (before.enum if "enum" in told else [])
+            column.says = column.says or before.says
         made.columns[name] = column
         rest = words[ends:]
         if "primary" in rest:
