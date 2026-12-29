@@ -47,6 +47,32 @@ class Made:
     # Many-to-many relations, kept in a table of their own: name, table, path, line.
     many: list[tuple[str, str, str, int]] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    # What a later migration may drop by name: "unique", "to" or "enum", the column, the names it goes by.
+    rules: list[tuple[str, str, set[str]]] = field(default_factory=list)
+
+    def rule(self, what: str, column: str, called: str = "") -> None:
+        """With no name given, the one PostgreSQL or MySQL would give."""
+        table = self.name.rpartition(".")[2]
+        ends = {"unique": "key", "to": "fkey", "enum": "check"}[what]
+        names = {called} if called else {f"{table}_{column}_{ends}"}
+        if not called and what == "unique":
+            names.add(column)
+        elif not called and what == "to":
+            names.add(f"{table}_ibfk_{1 + sum(w == 'to' for w, _, _ in self.rules)}")
+        self.rules.append((what, column, {name.casefold() for name in names}))
+        if what == "unique":
+            self.columns[column].unique = True
+
+    def drop_rule(self, name: str) -> bool:
+        name = name.rpartition(".")[2].casefold()
+        gone = [rule for rule in self.rules if name in rule[2]]
+        self.rules = [rule for rule in self.rules if name not in rule[2]]
+        for what, column, _ in gone:
+            if (one := self.columns.get(column)) and not any(r[:2] == (what, column) for r in self.rules):
+                setattr(one, what, {"unique": False, "to": None, "enum": []}[what])
+        if name == f"{self.name.rpartition('.')[2]}_pkey".casefold():
+            self.key = []
+        return bool(gone)
 
     def is_key(self, column: str) -> bool:
         """Whether one value of the column stands for one row."""
@@ -228,6 +254,13 @@ class Reader:
                 at = 2 + _after(words[2:], "if", "exists")
                 if at < len(tokens):
                     self.views.pop(_name(tokens[at]), None)
+            elif words[:2] == ["drop", "index"]:
+                at = 2 + _after(words[2:], "concurrently", "if", "exists")
+                on = [self._find(_name(tokens[words.index("on") + 1]))] if "on" in words[at:-1] else self.tables.values()
+                for part in _parts(tokens[at:]):
+                    for made in on:
+                        if part and made:
+                            made.drop_rule(_name(part[0]))
             elif words[:2] == ["rename", "table"]:
                 for part in _parts(tokens[2:]):
                     if len(part) == 3 and (made := self._find(_name(part[0]))):
@@ -263,7 +296,7 @@ class Reader:
             on += 1 + _after(words[on + 1:], "only")
             columns = _listed(tokens, words.index("(", on)) if "(" in words[on:] else []
             if (made := self._find(_name(tokens[on]))) and len(columns) == 1 and columns[0] in made.columns:
-                made.columns[columns[0]].unique = True
+                made.rule("unique", columns[0], name.rpartition(".")[2])
         elif what == ["table"] and words[at + 1:at + 2] == ["("] and not self._find(name):
             made = Made(name, text.path, tokens[0].line, says=text.said_above(tokens[0].line))
             self.tables[name] = made
@@ -313,6 +346,7 @@ class Reader:
                 made.columns = {new if n == old else n: c for n, c in made.columns.items()}
                 made.columns[new].name = new
                 made.key = [new if n == old else n for n in made.key]
+                made.rules = [(what, new if n == old else n, names) for what, n, names in made.rules]
         elif words[:1] in (["add"], ["modify"], ["change"]):
             at = 1 + _after(words[1:], "column", "if", "not", "exists")
             if words[0] == "change" and at < len(tokens):
@@ -325,8 +359,15 @@ class Reader:
                 self._define(text, made, tokens[at:])
         elif words[:1] == ["drop"] and len(words) > 1:
             at = 1 + _after(words[1:], "column", "if", "exists")
-            if words[1] == "column" or len(tokens) == 2:
+            if words[1:3] == ["primary", "key"]:
+                made.key = []
+            elif words[1] in ("index", "key", "constraint", "foreign", "check") and len(tokens) > 2:
+                at = 2 + _after(words[2:], "key", "if", "exists")
+                if at < len(tokens):
+                    made.drop_rule(_name(tokens[at]))
+            elif words[1] == "column" or len(tokens) == 2:
                 made.columns.pop(_name(tokens[at]), None)
+                made.rules = [rule for rule in made.rules if rule[1] != _name(tokens[at])]
         elif words[:1] == ["alter"] and "type" in words:
             at = 2 if words[1] == "column" else 1
             if column := made.columns.get(_name(tokens[at])):
@@ -362,34 +403,43 @@ class Reader:
         rest = words[ends:]
         if "primary" in rest:
             made.key = [name]
-        column.unique = "unique" in rest
+        column.unique = any(rule[:2] == ("unique", name) for rule in made.rules)
         for i in range(ends, len(tokens)):
-            if words[i] == "references" and i + 1 < len(tokens):
+            called = _name(tokens[i - 1]) if words[i - 2] == "constraint" else ""
+            if words[i] == "unique":
+                made.rule("unique", name, called)
+            elif words[i] == "references" and i + 1 < len(tokens):
                 column.to = _name(tokens[i + 1]), next(iter(_listed(tokens, i + 2)), "")
+                made.rule("to", name, called)
             elif words[i] == "check":
-                self._check(made, tokens[i + 1:])
+                self._check(made, tokens[i + 1:], called)
             elif words[i] == "comment" and i + 1 < len(tokens) and tokens[i + 1].kind == "text":
                 column.says = _quoted(tokens[i + 1])
 
     def _rule(self, made: Made, tokens: list[_Token], words: list[str]) -> None:
+        called = ""
         if words[0] == "constraint":
             at = 1 if words[1:2] and words[1] in _CONSTRAINTS else 2
+            called = _name(tokens[1]) if at == 2 and len(tokens) > 1 else ""
             tokens, words = tokens[at:], words[at:]
         opens = words.index("(") if "(" in words else len(words)
         columns = _listed(tokens, opens)
         if words[:1] == ["primary"]:
             made.key = columns
         elif words[:1] == ["unique"] and len(columns) == 1 and columns[0] in made.columns:
-            made.columns[columns[0]].unique = True
+            if opens > 1 and words[opens - 1] not in ("key", "index"):  # UNIQUE KEY name (column)
+                called = _name(tokens[opens - 1])
+            made.rule("unique", columns[0], called)
         elif words[:1] == ["foreign"] and "references" in words and columns:
             at = words.index("references") + 1
             if at < len(tokens) and columns[-1] in made.columns:
                 # Of several columns the last tells the rows apart: (tenant, order).
                 made.columns[columns[-1]].to = _name(tokens[at]), (_listed(tokens, at + 1) or [""])[-1]
+                made.rule("to", columns[-1], called)
         elif words[:1] == ["check"]:
-            self._check(made, tokens[1:])
+            self._check(made, tokens[1:], called)
 
-    def _check(self, made: Made, tokens: list[_Token]) -> None:
+    def _check(self, made: Made, tokens: list[_Token], called: str = "") -> None:
         """``status IN ('open', 'done')``: all that the column may hold."""
         tokens = tokens[:_closing(tokens, 0) + 1]
         words = [token.word for token in tokens]
@@ -404,6 +454,7 @@ class Reader:
                 continue
             if values := [_quoted(t) for t in inside if t.kind == "text"]:
                 column.enum = list(dict.fromkeys(values))
+                made.rule("enum", column.name, called)
             elif "".join(t.text for t in inside) in ("0,1", "1,0"):
                 column.kind = BOOLEAN
 

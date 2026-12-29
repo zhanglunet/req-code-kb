@@ -104,6 +104,23 @@ class Files(unittest.TestCase):
         self.assertEqual((made.columns["buyer"].to, made.columns["at"].says, made.columns["note"].unique),
                          (("users", "id"), "when it was placed", True))
 
+    def test_what_a_later_migration_drops(self):
+        """A rule that is gone must not be told as a fact."""
+        reader, = read_files({"db/1.sql": """
+            CREATE TABLE shelves (id INT PRIMARY KEY, room VARCHAR(9) UNIQUE, code TEXT, label TEXT,
+                state TEXT CHECK (state IN ('open', 'shut')), hall INT REFERENCES halls (id), kept TEXT UNIQUE,
+                UNIQUE KEY by_label (label), CONSTRAINT to_hall FOREIGN KEY (code) REFERENCES halls (code));
+            CREATE UNIQUE INDEX shelves_code ON shelves (code);""", "db/2.sql": """
+            ALTER TABLE shelves DROP INDEX room, DROP KEY by_label, DROP FOREIGN KEY to_hall;
+            DROP INDEX IF EXISTS shelves_code;
+            ALTER TABLE shelves DROP CONSTRAINT shelves_state_check;
+            ALTER TABLE shelves DROP CONSTRAINT IF EXISTS shelves_hall_fkey;
+            ALTER TABLE shelves MODIFY kept VARCHAR(20) NOT NULL;"""})
+        columns = reader.tables["shelves"].columns
+        self.assertEqual([n for n, c in columns.items() if c.unique], ["kept"])
+        self.assertEqual([n for n, c in columns.items() if c.to or c.enum], [])
+        self.assertEqual(list(columns), ["id", "room", "code", "label", "state", "hall", "kept"])
+
     def test_joins(self):
         for sql, wanted in (
                 ("SELECT 1 FROM loans l JOIN books AS b ON b.id = l.book_id", [("books.id", "loans.book_id")]),
