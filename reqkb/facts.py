@@ -67,6 +67,7 @@ class _Facts:
         self._uses()
         if data["chains"]:
             self._chains(data["chains"])
+        self._undeclared(data["undeclared"], any(r["kind"] == HTTP for r in (data["chains"] or {"routes": ()})["routes"]))
         if data.get("ontology"):
             self._objects(data["ontology"])
         # Said once: a call of the chains tells more than a use, and what is
@@ -227,11 +228,20 @@ class _Facts:
                 if changed["changed"]:
                     self._relate("changed", self.names[changed["key"]], entry,
                                  basis=_basis(changed["sure"]))
-        for path, line in chains["unclear"]:
+
+    def _undeclared(self, places: dict, found: bool) -> None:
+        """Where more may start; ``found`` tells whether there is any endpoint."""
+        for path, line in places["unclear"]:
             self._not_known("declaration", "这处声明看不懂，没有收录", [f"{path}:{line}"])
-        for path in chains["unread"]:
+        for one in places["unsupported"]:
+            self._not_known("framework", f"用到了 {one['name']}，还不支持，它的接口没有收录",
+                            [f"{one['path']}:{one['line']}"])
+        if not found and not places["unclear"] and not places["unsupported"]:
+            for name in places["frameworks"]:
+                self._not_known("framework", f"用到了 {name}，但没有找到接口")
+        for path in places["unread"]:
             self._not_known("file", "读不了这个文件", [path])
-        for language in chains["not_enabled"]:
+        for language in places["not_enabled"]:
             self._not_known("language", f"没有启用 {language}，它的文件没有分析")
 
     def _objects(self, known: dict) -> None:

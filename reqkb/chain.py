@@ -25,6 +25,7 @@ from .branches import skipped
 from .entries import ASYNC, HTTP, KINDS, PAGE, PREPARED, PREPARING, SCHEDULE, SENDING, Found, \
     find_entries, task_of
 from .interfaces import DYNAMIC
+from .missed import incomplete, unsupported, without_any
 from .requests import ENDPOINT, connect
 from .routes import ANY, Route, find_routes
 from .sqltables import HOLE, READ, SCHEMA, WRITE, looks_like_sql, tables_in
@@ -1109,7 +1110,7 @@ def build_chains(snapshot: Snapshot) -> dict:
     if {*SCRIPTS} & {*snapshot.info["languages"]}:
         connect(data, *_add_scripts(data, snapshot), snapshot.lines)
     return data | {
-        "not_enabled": _not_enabled(data, snapshot),
+        "incomplete": incomplete(data), "not_enabled": _not_enabled(data, snapshot),
         "repo": snapshot.info["repo"], "commit": snapshot.info["commit"],
         "root": "" if snapshot.info["root"] == "." else snapshot.info["root"]}
 
@@ -1198,6 +1199,8 @@ def chains_of(texts: dict[str, str], copies: dict[str, str] | None = None,
         "steps": [_step(project, texts, key, steps, number) for key in steps],
         "tables": {name: _table(name, tables) for name in sorted(used)},
         "unclear": [list(place) for place in unclear],
+        "unsupported": unsupported(project, is_test_path),
+        "frameworks": without_any(project, is_test_path),
         "unread": sorted(project.unread),
     }
 
@@ -1578,10 +1581,8 @@ def summary(data: dict) -> str:
                          "可能漏了请求，也可能只是图片地址或说明文字：")
             lines += [f"  {r['path']}:{r['line']}  {r['url']}" for r in unseen[:5]]
             lines += [f"  …… 还有 {len(unseen) - 5} 处，--json 里有全部"] if len(unseen) > 5 else []
-    if data["unclear"]:
-        lines.append(f"有 {len(data['unclear'])} 处声明看不懂，没有收录："
-                     + "、".join(f"{path}:{line}" for path, line in data["unclear"][:5])
-                     + (" 等" if len(data["unclear"]) > 5 else ""))
+    if missed := incomplete(data):
+        lines.append(f"注意：{missed['text']}")
     if data["unread"]:
         lines.append(f"有 {len(data['unread'])} 个文件读不了：" + "、".join(data["unread"][:5])
                      + (" 等" if len(data["unread"]) > 5 else ""))

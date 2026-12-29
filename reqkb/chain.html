@@ -66,7 +66,7 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
-<header><h1>调用链</h1><p id="about"></p><p id="beside"></p></header>
+<header><h1>调用链</h1><p id="about"></p><p id="beside"></p><p id="missed" class="note" hidden></p></header>
 <main>
   <section id="side" aria-label="起点和数据表">
     <div class="tools">
@@ -329,6 +329,7 @@ function draw() {
 }
 $("about").textContent = `${kinds.map(k => `${D.routes.filter(r => r.kind === k).length} 个${KINDS[k]}`).join("、") || "0 个接口"}，${D.steps.filter(s => !s.kind).length} 个函数，${Object.keys(D.tables).length} 张表` + (D.commit ? `，提交 ${D.commit.slice(0, 7)}` : "")
   + "。只看源码推出，没有运行程序；虚线框表示不一定走到。";
+if (D.incomplete) { $("missed").textContent = D.incomplete.text; $("missed").hidden = false; }
 if (D.trace_page) $("beside").append(el("a", {href: D.trace_page}, Object.keys(D.capabilities || {}).length ? "看需求图谱" : "看每条需求改了哪些代码"));
 $("q").addEventListener("input", drawList);
 $("t-routes").textContent = NOUN;

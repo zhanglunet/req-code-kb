@@ -15,7 +15,7 @@ from collections import Counter, OrderedDict, defaultdict, deque
 from collections.abc import Iterable
 from pathlib import Path
 
-from . import chain, ontology
+from . import chain, missed, ontology
 from .atoms import SnapshotError
 from .facts import CERTAIN, POSSIBLE, SCHEMA
 from .retrieve import tokenize
@@ -172,11 +172,14 @@ class Release:
         self.objects = {"namespace": objects[0]["namespace"], "objects": objects} if objects else None
         self.not_told = dict(sorted(Counter(
             row["reason"] for found in self.unknown.values() for row in found).items()))
+        # Said with every answer: what is missing here looks like nothing is affected.
+        self.incomplete = missed.of_release(self.unknown[""])
         self._words: dict[str, dict[str, float]] | None = None
 
     def _answer(self, kind: str, /, **more) -> dict:
         """``not_told`` counts what is unclear in the whole release."""
-        return {**self.head, "kind": kind, **more, "not_told": self.not_told}
+        return {**self.head, "kind": kind, **more, "not_told": self.not_told,
+                **({"incomplete": self.incomplete} if self.incomplete else {})}
 
     # --- which thing is meant -------------------------------------------
 

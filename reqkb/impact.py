@@ -210,7 +210,7 @@ class _View:
 
     def _answer(self, kind: str, **more) -> dict:
         return {"kind": kind, "repo": self.data["repo"], "commit": self.data["commit"],
-                "languages": self.data["languages"], **more}
+                "languages": self.data["languages"], **more, "incomplete": self.data.get("incomplete")}
 
     def file(self, path: str) -> dict:
         file = self.files[path]
@@ -454,4 +454,6 @@ def _hint(answer: dict) -> list[str]:
 
 def _seen(answer: dict) -> str:
     also = f"同名的业务对象用 {'、'.join(answer['also'])} 查。\n" if answer.get("also") else ""
+    if missed := answer.get("incomplete"):
+        also += f"注意：{missed['text']}\n"
     return also + f"看的是提交 {answer['commit'][:7]}，还没提交的改动不算。"

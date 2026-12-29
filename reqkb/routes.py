@@ -14,7 +14,9 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import NamedTuple
 
+from .branches import skipped
 from .interfaces import DYNAMIC
 from .sqltables import HOLE
 from .values import Key, Project, SourceFile, Value, tail
@@ -38,6 +40,21 @@ _VIEWSET = {"list": ("get", False), "create": ("post", False), "retrieve": ("get
             "destroy": ("delete", True)}
 _MAX_DEPTH = 12
 Site = tuple[str, int]  # (path, index of the call that made an app or router)
+_PATHS = ("path", "re_path", "url")
+_DJANGO_PATHS = {f"django.{module}.{name}" for module in ("urls", "urls.conf", "conf.urls") for name in _PATHS}
+# What a call gave the parameters of a function: the expression with its
+# file and what was given there in turn, or for ``**names`` a dict of those.
+_Given = dict[ast.arg, "tuple[ast.expr, str, _Given] | dict[str, tuple[ast.expr, str, _Given]]"]
+
+
+class _Item(NamedTuple):
+    """An entry of ``urlpatterns``."""
+
+    node: ast.expr  # path(...), i18n_patterns(...) or router.urls
+    path: str
+    given: _Given  # where a function of the project makes it
+    at: Site | None = None  # path and line of the call of that function
+    listed: bool = False  # whether it stands in a list there
 
 
 @dataclass
@@ -76,6 +93,14 @@ class _Finder:
         self.routes: list[Route] = []
         self.mounts: dict[Site, list[_Mount]] = defaultdict(list)
         self.unclear: set[tuple[str, int]] = set()  # declarations not made out
+        self._included: set[str] = set()  # files whose urlpatterns another one takes in
+        self._listed: dict[str, list[_Item]] = {}
+        self._listing: set[tuple[ast.expr, int]] = set()  # being read
+        self._growing: dict[str, dict[str, list[tuple[ast.Call, ast.Name]]]] = {}
+        self._walked: set[ast.expr] = set()
+        self._answering: set[Site] = set()  # routers of Django REST framework
+        self.web_in_use = any(file.names.modules & _PACKAGES for path, file in project.files.items()
+                              if path not in project.outside)
         # Api(app) can be in any file then, under any name.
         self.rest = any(m.partition(".")[0] in _REST
                         for file in project.files.values() for m in file.names.modules)
@@ -230,6 +255,9 @@ class _Finder:
         sites = self.sites(call.func.value, file.path)
         if not sites and name in ("route", "api_route") and file.names.modules & _PACKAGES:
             self.unclear.add((file.path, call.lineno))
+        elif not sites and name in VERBS and self.web_in_use and isinstance(where, ast.Constant) \
+                and str(where.value).startswith("/") and not self.project.eval(call.func.value, file.path):
+            self.unclear.add((file.path, call.lineno))  # @router.get("/"), a router made in an unknown way
         for site, kind in sites.items():
             if name in VERBS:
                 methods = [name.upper()]
@@ -367,24 +395,26 @@ class _Finder:
 
     # --- classes as views -------------------------------------------------
 
-    def _as_view(self, node: ast.expr | None, path: str) -> tuple[ast.Call, str] | None:
+    def _as_view(self, node: ast.expr | None, path: str, given: "_Given") -> tuple[ast.Call, str, "_Given"] | None:
         """The call ``View.as_view()``, wrapped in decorators or not,
         and the file it is in."""
         for _ in range(_MAX_DEPTH):
+            node, path, given = self._put(node, path, given)
             if isinstance(node, ast.Name):
                 node, path = self.project.alias(node, path)
             if not isinstance(node, ast.Call):
                 return None
             if isinstance(node.func, ast.Attribute) and node.func.attr == "as_view":
-                return node, path
+                return node, path, given
             node = node.args[0] if node.args else None
         return None
 
-    def _view_class(self, node: ast.expr | None, path: str) -> Key | None:
+    def _view_class(self, node: ast.expr | None, path: str, given: "_Given | None" = None) -> Key | None:
         """The class of ``View.as_view()``."""
-        if not (found := self._as_view(node, path)):
+        if not (found := self._as_view(node, path, given or {})):
             return None
-        classes = [v.key for v in self.project.eval(found[0].func.value, found[1]) if self.project.is_class(v)]
+        made, path, _ = self._put(found[0].func.value, *found[1:])
+        classes = [v.key for v in self.project.eval(made, path) if self.project.is_class(v)]
         # class DetailView(DetailView): the one of the project comes last
         classes = [key for key in classes if key[0] not in self.project.outside] or classes
         return classes[0] if len(classes) == 1 else None
@@ -419,132 +449,363 @@ class _Finder:
                  if "ROOT_URLCONF" in file.names.module_bindings()
                  for text in self.project.texts(ast.Name("ROOT_URLCONF", ast.Load()), path) or ()
                  for value in self.project.lookup(text, path)
-                 if value.kind == "module" and value.path in places]
-        self._included: set[str] = set()
-        listed = {}
+                 if value.kind == "module" and (value.path in places or self._patterns(value.path))]
         for path in places:
-            listed[path] = list(self._patterns(path))
+            for item in self._patterns(path):
+                if (view := self.argument(item.node, 1, "view") if isinstance(item.node, ast.Call) else None):
+                    self._included |= {p for p, _ in self._include(*self._put(view, item.path, item.given)) or () if p}
         for start in dict.fromkeys(roots or [p for p in places if p not in self._included]):
-            self._reached = {start}
-            self._walk(listed, start, "", 0)
+            self._walk(self._patterns(start), "", 0)
+        self._left_out()
 
-    def _patterns(self, path: str) -> Iterator[ast.expr]:
-        file = self.project.files[path]
-        for part in ast.walk(file.tree):
-            if isinstance(part, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                targets = part.targets if isinstance(part, ast.Assign) else [part.target]
-                if any(isinstance(t, ast.Name) and t.id == "urlpatterns" for t in targets):
-                    yield from self._items(part.value, path)
-        for call in file.calls:
-            for argument in call.args[1:2]:
-                if tail(call.func) in ("path", "re_path", "url"):
-                    self._included |= {p for p, _ in self._include(argument, path) if p}
+    def _left_out(self) -> None:
+        """Notes the addresses that no list which was read leads to."""
+        for path, file in self.project.files.items():
+            if path in self.project.outside or "django" not in file.names.modules:
+                continue
+            for call in file.calls:
+                if tail(call.func) in _PATHS and call not in self._walked and any(
+                        v.kind == "ext" and v.name in _DJANGO_PATHS for v in self.project.eval(call.func, path)):
+                    self.unclear.add((path, call.lineno))
+        for site, calls in self._registered.items():
+            if site not in self._answering and site[0] not in self.project.outside:
+                self.unclear |= {(where, call.lineno) for call, where in calls if call.func.attr == "register"}
 
-    def _items(self, node: ast.expr | None, path: str, depth: int = 0) -> Iterator[ast.expr]:
-        if depth > _MAX_DEPTH or node is None:
-            return
-        if isinstance(node, (ast.List, ast.Tuple)):
-            for part in node.elts:
-                yield from self._items(part, path, depth + 1) \
-                    if isinstance(part, ast.Starred) else (part,)
-        elif isinstance(node, ast.Starred):
-            yield from self._items(node.value, path, depth + 1)
-        elif isinstance(node, ast.BinOp):
-            yield from self._items(node.left, path, depth + 1)
-            yield from self._items(node.right, path, depth + 1)
-        elif isinstance(node, ast.Call) and tail(node.func) == "i18n_patterns":
-            yield node
-        elif isinstance(node, ast.Call) and node.args:  # format_suffix_patterns(...)
-            yield from self._items(node.args[0], path, depth + 1)
-        elif isinstance(node, ast.Attribute) and node.attr == "urls":
-            yield node
-        elif isinstance(node, ast.Name):
-            target, where = self.project.alias(node, path)
-            if target is not node and where == path:
-                yield from self._items(target, path, depth + 1)
+    def _patterns(self, path: str) -> list["_Item"]:
+        """What the ``urlpatterns`` of a file list."""
+        if path not in self._listed:
+            self._listed[path] = []  # for circles
+            self._listed[path] = self._named(self.project.files[path].names.module_bindings().get("urlpatterns", ()),
+                                             "urlpatterns", path, {}, 0) or self._starred("urlpatterns", path, 0) or []
+        return self._listed[path]
 
-    def _include(self, node: ast.expr, path: str) -> list[tuple[str | None, ast.expr | None]]:
-        """What ``include(...)`` takes in: a module, or a list here."""
-        if not (isinstance(node, ast.Call) and tail(node.func) == "include" and node.args):
+    def _put(self, node: ast.expr | None, path: str, given: "_Given") -> tuple[ast.expr | None, str, "_Given"]:
+        """What was given for a parameter, or the expression itself."""
+        for _ in range(_MAX_DEPTH):
+            handed = next((given[b] for b in self.project.files[path].names.bindings(node)
+                           if isinstance(b, ast.arg) and isinstance(given.get(b), tuple)), None) \
+                if given and isinstance(node, ast.Name) else None
+            if handed is None:
+                break
+            node, path, given = handed
+        return node, path, given
+
+    def _handed(self, call: ast.Call, key: Key, path: str, given: "_Given") -> "_Given":
+        """What a call gives the parameters of a function: an expression
+        for each, and for ``**handlers`` one for each name."""
+        file, function = self.project.files[key[0]], self.project.node(key)
+        plain = [*function.args.posonlyargs, *function.args.args]
+        found: _Given = dict(zip(reversed(plain), ((d, key[0], {}) for d in reversed(function.args.defaults))))
+        found |= {a: (d, key[0], {}) for a, d in zip(function.args.kwonlyargs, function.args.kw_defaults) if d}
+        if plain and plain[0] in file.selves:
+            plain = plain[1:]
+        at = next((i for i, a in enumerate(call.args) if isinstance(a, ast.Starred)), len(call.args))
+        found |= {arg: (part, path, given) for arg, part in zip(plain, call.args[:at])}
+        if function.args.vararg:
+            found[function.args.vararg] = ast.Tuple(call.args[len(plain):], ast.Load()), path, given
+        named = {k.arg: (k.value, path, given) for k in call.keywords if k.arg}
+        for more in (k.value for k in call.keywords if not k.arg):
+            named |= self._entries(more, path, given)
+        for arg in (*plain, *function.args.kwonlyargs):
+            if arg.arg in named:
+                found[arg] = named.pop(arg.arg)
+        if function.args.kwarg:
+            found[function.args.kwarg] = named
+        return found
+
+    def _entries(self, node: ast.expr | None, path: str, given: "_Given",
+                 depth: int = 0) -> dict[str, tuple[ast.expr, str, "_Given"]]:
+        """A dict by its names, as far as they are written out."""
+        node, path, given = self._put(node, path, given)
+        if node is None or depth > _MAX_DEPTH:
+            return {}
+        if isinstance(node, ast.Name):
+            for binding in self.project.files[path].names.bindings(node):
+                if isinstance(binding, ast.arg) and isinstance(given.get(binding), dict):
+                    return given[binding]
+            node, path = self.project.alias(node, path)
+        if isinstance(node, ast.Call) and tail(node.func) == "dict":
+            found = {}
+            for more in (*node.args[:1], *(k.value for k in node.keywords if not k.arg)):
+                found |= self._entries(more, path, given, depth + 1)
+            return found | {k.arg: (k.value, path, given) for k in node.keywords if k.arg}
+        found = {}
+        for name, value in zip(node.keys, node.values) if isinstance(node, ast.Dict) else ():
+            if name is None:
+                found |= self._entries(value, path, given, depth + 1)
+            elif isinstance(name, ast.Constant) and isinstance(name.value, str):
+                found[name.value] = value, path, given
+        return found
+
+    def _named(self, bindings: Iterable, name: str, path: str, given: "_Given",
+               depth: int) -> list["_Item"] | None:
+        """All that is put in the list of that name: where it is
+        assigned, added to with ``+=``, or by ``extend`` and ``append``."""
+        file, found, told = self.project.files[path], [], False
+        bindings = list(bindings)
+        for binding in bindings:
+            if isinstance(binding, str):  # imported
+                module, _, there = binding.rpartition(".")
+                module = module + "." if not module.strip(".") else module
+                items = None
+                for value in self.project.lookup(module, path) if module.strip(".") or binding[:1] == "." else ():
+                    if value.kind == "module" and value.path != path:
+                        names = self.project.files[value.path].names.module_bindings()
+                        items = self._named(names[there], there, value.path, {}, depth + 1) if there in names \
+                            else self._starred(there, value.path, depth + 1)
+                        if there == "urlpatterns":
+                            self._included.add(value.path)
+            elif isinstance(binding, ast.arg):
+                items = self._items(*given[binding], depth + 1) if isinstance(given.get(binding), tuple) else None
+            elif binding in file.added:
+                items = self._items(file.added[binding], path, given, depth + 1)
+                if items is None:
+                    self._note(file.added[binding], path)
+            elif isinstance(binding, ast.expr) and isinstance(getattr(binding, "ctx", ast.Load()), ast.Load):
+                items = self._items(binding, path, given, depth + 1)
+            else:
+                items = None
+            told |= items is not None
+            found += items or ()
+        for call, target in self._grown(path).get(name, ()):
+            if any(b is one for b in file.names.bindings(target) for one in bindings) and call.args:
+                items = self._items(call.args[-1], path, given, depth + 1)
+                if items is None:
+                    self._note(call.args[-1], path)
+                found += items or ()
+        return found if told else None
+
+    def _starred(self, name: str, path: str, depth: int) -> list["_Item"] | None:
+        """A list that comes in by ``from .urls import *``."""
+        if depth > _MAX_DEPTH:
+            return None
+        for star in self.project.files[path].names.module_bindings().get("*", ()):
+            if items := self._named([star.removesuffix("*") + name], name, path, {}, depth + 1):
+                return items
+        return None
+
+    def _grown(self, path: str) -> dict[str, list[tuple[ast.Call, ast.Name]]]:
+        if path not in self._growing:
+            found = self._growing[path] = defaultdict(list)
+            for call in self.project.files[path].calls:
+                if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) \
+                        and call.func.attr in ("append", "extend", "insert"):
+                    found[call.func.value.id].append((call, call.func.value))
+        return self._growing[path]
+
+    def _items(self, node: ast.expr | None, path: str, given: "_Given", depth: int = 0) -> list["_Item"] | None:
+        """The addresses a list holds, whatever file they are written in;
+        None if it cannot be told."""
+        node, path, given = self._put(node, path, given)
+        if depth > _MAX_DEPTH or node is None or path not in self.project.files:
+            return None
+        if (node, id(given)) in self._listing:  # urlpatterns = urlpatterns + [...]
             return []
-        given = node.args[0]
-        if isinstance(given, ast.Tuple) and given.elts:
-            given = given.elts[0]
-        if texts := self.project.texts(given, path):
-            return [(v.path, None) for t in texts for v in self.project.lookup(t, path)
-                    if v.kind == "module"]
-        if modules := [v.path for v in self.project.eval(given, path) if v.kind == "module"]:
-            return [(module, None) for module in modules]
-        return [(None, given)]
+        self._listing.add((node, id(given)))
+        try:
+            return self._read_items(node, path, given, depth + 1)
+        finally:
+            self._listing.discard((node, id(given)))
 
-    def _walk(self, listed: dict[str, list[ast.expr]], path: str, prefix: str, depth: int,
-              items: Iterable[ast.expr] | None = None) -> None:
+    def _read_items(self, node: ast.expr, path: str, given: "_Given", depth: int) -> list["_Item"] | None:
+        if isinstance(node, (ast.List, ast.Tuple, ast.ListComp, ast.GeneratorExp)):
+            found = []
+            for part in node.elts if isinstance(node, (ast.List, ast.Tuple)) else [node.elt]:
+                items = self._items(part, path, given, depth)
+                if items is None:
+                    self._note(part, path)
+                found += [item._replace(listed=True) for item in items or ()]
+            return found
+        if isinstance(node, ast.Starred):
+            return self._items(node.value, path, given, depth)
+        if isinstance(node, (ast.BinOp, ast.IfExp, ast.BoolOp)):
+            parts = [node.left, node.right] if isinstance(node, ast.BinOp) else \
+                [node.body, node.orelse] if isinstance(node, ast.IfExp) else node.values
+            found = []
+            for part in parts:
+                items = self._items(part, path, given, depth)
+                if items is None:
+                    self._note(part, path)
+                found += items or ()
+            return found
+        if isinstance(node, ast.Call):
+            return self._called_items(node, path, given, depth)
+        names = self.project.files[path].names
+        if isinstance(node, ast.Name):
+            if bindings := names.bindings(node) or names.module_bindings().get(node.id):
+                return self._named(bindings, node.id, path, given, depth)
+            return self._starred(node.id, path, depth)
+        if isinstance(node, ast.Attribute):
+            for value in self.project.eval(node.value, path):
+                if value.kind == "module":
+                    if node.attr == "urlpatterns":
+                        self._included.add(value.path)
+                    there = self.project.files[value.path].names.module_bindings()
+                    return self._named(there.get(node.attr, ()), node.attr, value.path, {}, depth)
+            if node.attr == "urls":
+                return [_Item(node, path, given)]
+        return None
+
+    def _called_items(self, node: ast.Call, path: str, given: "_Given", depth: int) -> list["_Item"] | None:
+        own = [v for v in self.project.eval(node.func, path)
+               if self.project.is_function(v) and v.path not in self.project.outside]
+        for value in own:
+            # A function of the project that makes one address or a list.
+            handed, found = self._handed(node, value.key, path, given), None
+            function = self.project.node(value.key)
+            first = [*function.args.posonlyargs, *function.args.args][:1]
+            # Not what this call never gets to: if short: return shared
+            without = skipped(node, function, bool(first) and first[0] in self.project.files[value.path].selves,
+                              lambda one, other: None)
+            for part in self.project.files[value.path].returned[function]:
+                if part.lineno not in without and (items := self._items(part, value.path, handed, depth)) is not None:
+                    found = (found or []) + items
+            if found:
+                # What makes one address stands for it where it is called.
+                return [item if item.listed else item._replace(at=(path, node.lineno)) for item in found]
+        if tail(node.func) in (*_PATHS, "i18n_patterns"):
+            return [_Item(node, path, given)]
+        # list(urls), format_suffix_patterns(urls)
+        return self._items(node.args[0], path, given, depth) if node.args else None
+
+    def _note(self, node: ast.expr, path: str) -> None:
+        """Notes a part of a list that cannot be read, unless it is of
+        another package: those are not of the project."""
+        while isinstance(node, ast.Starred):
+            node = node.value
+        if isinstance(node, ast.Call) and tail(node.func) in ("import_string", "import_module"):
+            self.unclear.add((path, node.lineno))  # of whatever it names
+        project, base = self.project, node.func if isinstance(node, ast.Call) else node
+        if isinstance(node, ast.Constant):
+            return
+        while base is not None:
+            for value in project.eval(base, path):
+                if value.kind == "ext" or value.path in project.outside or value.kind in ("def", "instance") \
+                        and value.path in project.files and isinstance(project.node(value.key), ast.ClassDef) \
+                        and project.bases(value.key)[1]:
+                    return
+            base = base.value if isinstance(base, ast.Attribute) else None
+        self.unclear.add((path, node.lineno))
+
+    def _include(self, node: ast.expr, path: str, given: "_Given",
+                 ) -> list[tuple[str | None, tuple[ast.expr, str, "_Given"]]] | None:
+        """What ``include(...)`` takes in: modules, or a list here. None
+        if it is something else, [] if the module is not in the project."""
+        if not (isinstance(node, ast.Call) and tail(node.func) == "include" and node.args):
+            return None
+        part = self._put(node.args[0], path, given)
+        if isinstance(part[0], ast.Tuple) and part[0].elts:
+            part = self._put(part[0].elts[0], *part[1:])
+        if texts := self.project.texts(part[0], part[1]):
+            if any(HOLE in text for text in texts):
+                self.unclear.add((path, node.lineno))
+            return [(v.path, part) for t in texts if HOLE not in t for v in self.project.lookup(t, path)
+                    if v.kind == "module"]
+        if modules := [v.path for v in self.project.eval(part[0], part[1]) if v.kind == "module"]:
+            return [(module, part) for module in modules]
+        return [(None, part)]
+
+    def _written(self, node: ast.expr | None, path: str, given: "_Given") -> str:
+        """A path, where a function puts it together from what it is given."""
+        node, path, given = self._put(node, path, given)
+        if given and isinstance(node, ast.JoinedStr):
+            return "".join(part.value if isinstance(part, ast.Constant) else
+                           self._written(part.value, path, given) or DYNAMIC for part in node.values)
+        if given and isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return "".join(self._written(part, path, given) or DYNAMIC for part in (node.left, node.right))
+        return self.text(node, path) or ""
+
+    def _walk(self, items: Iterable["_Item"], prefix: str, depth: int,
+              above: frozenset[ast.expr] = frozenset()) -> None:
+        """``above``: the addresses these are included in."""
         if depth > _MAX_DEPTH:
             return
-        for item in listed.get(path, ()) if items is None else items:
-            if isinstance(item, ast.Attribute) and item.attr == "urls":
-                self._viewsets(item, path, prefix)
+        for item in items:
+            node, path, given = item.node, item.path, item.given
+            if node in above:
                 continue
-            if isinstance(item, ast.Call) and tail(item.func) == "i18n_patterns":
+            if isinstance(node, ast.Attribute):
+                self._viewsets(node, path, prefix)
+                continue
+            if tail(node.func) == "i18n_patterns":
                 # The language comes first, unless it is the usual one's turn.
-                always = self.keyword(item, "prefix_default_language")
+                always = self.keyword(node, "prefix_default_language")
                 bare = isinstance(always, ast.Constant) and always.value is False
-                inside = [part for given in item.args for part in (
-                    self._items(given, path) if isinstance(given, ast.Starred) else [given])]
-                self._walk(listed, path, prefix if bare else f"{prefix}{DYNAMIC}/", depth + 1, inside)
+                self._walk(self._items(ast.List(node.args, ast.Load()), path, given) or (),
+                           prefix if bare else f"{prefix}{DYNAMIC}/", depth + 1, above)
                 continue
-            if not (isinstance(item, ast.Call) and tail(item.func) in ("path", "re_path", "url")
-                    and len(item.args) + len(item.keywords) > 1):
+            self._walked.add(node)
+            if len(node.args) + len(node.keywords) < 2:
                 continue
-            own = self.text(self.argument(item, 0, "route"), path) or ""
-            if tail(item.func) != "path":
+            where = self.argument(node, 0, "route")
+            own = self._written(self.keyword(node, "regex") if where is None else where, path, given)
+            if tail(node.func) != "path":
                 own = _plain_path(own)
-            view = self.argument(item, 1, "view")
-            whole = prefix + own
+            view, there, handed = self._put(self.argument(node, 1, "view"), path, given)
+            whole, at = prefix + own, item.at or (path, node.lineno)
             if view is None:
                 continue
-            if inside := self._include(view, path):
-                for module, given in inside:
+            if (inside := self._include(view, there, handed)) is not None:
+                for module, part in inside:
                     if module:
-                        self._walk(listed, module, whole, depth + 1)
-                    elif isinstance(given, ast.Attribute) and given.attr == "urls":
-                        self._viewsets(given, path, whole)
-                    else:
-                        self._walk(listed, path, whole, depth + 1, self._items(given, path))
+                        self._walk(self._patterns(module), whole, depth + 1, above | {node})
+                    elif (found := self._items(*part)) is None:
+                        self._note(part[0], part[1])
+                    elif DYNAMIC not in own or all(one.node is not node for one in found):
+                        self._walk(found, whole, depth + 1, above | {node})
+                    # else urlpatterns = [path(settings.PREFIX, include(urlpatterns))]:
+                    # all of them once more, where an installation wants that
+                if not inside and (at[0], view.lineno) not in self.unclear:
+                    self._django(ANY, whole, None, *at)  # of another package
                 continue
             if isinstance(view, ast.Attribute) and view.attr == "urls":
                 continue  # admin.site.urls: made by the framework
-            if made := self._view_class(view, path):
-                call, where = self._as_view(view, path)
-                for method, key in self._class_methods(made, None, self._actions(call), (call, where)):
-                    first, hooks = self._checked(made, call, where)
-                    self._django(method, whole, key, path, item, [*self._wrapping(view, path), *first], hooks, made)
+            # {"GET": get_user, "PATCH": update_user}: one function that
+            # hands on to another for each method.
+            by_verb = {verb: value for verb, value in self._entries(
+                self.argument(node, 2, "kwargs"), path, given).items() if verb.lower() in VERBS and verb.isupper()}
+            if by_verb:
+                before = [*self._own_functions(view, there), *self._wrapping(view, there, handed)]
+                for verb, value in by_verb.items():
+                    part = self._put(*value)
+                    if isinstance(part[0], ast.Tuple) and part[0].elts:  # (view, {"a_flag"})
+                        part = self._put(part[0].elts[0], *part[1:])
+                    self._serve(part, whole, at, verb, before)
                 continue
-            first = self._wrapping(view, path)
-            for value in self.project.eval(view, path):  # LatestPosts(), a feed
-                if value.kind == "instance" and value.path in self.project.files \
-                        and (answers := self.project.method(value.key, "__call__")):
-                    self._django(ANY, whole, self._bound(value.key, answers), path, item, first, (), value.key)
-                    break
-            else:
-                value = None
-            if value:
-                continue
-            keys = self._own_functions(view, path)
-            while isinstance(view, ast.Call) and not keys and view.args:
-                view = view.args[0]
-                keys = self._own_functions(view, path)
-            if len(keys) == 1:
-                checks, hooks = self._checked_function(keys[0])
-                for method in self._allowed(keys[0]):
-                    self._django(method, whole, keys[0], path, item, [*first, *checks], hooks)
-            else:
-                self._django(ANY, whole, None, path, item)
+            self._serve((view, there, handed), whole, at)
 
-    def _django(self, method: str, url: str, key: Key | None, path: str, node: ast.AST,
+    def _serve(self, given_view: tuple[ast.expr, str, "_Given"], whole: str, at: Site,
+               verb: str | None = None, before: Iterable[Key] = ()) -> None:
+        """The endpoints a view answers at a path, all or for one method."""
+        view, path, given = given_view
+        if made := self._view_class(view, path, given):
+            call, where, _ = self._as_view(view, path, given)
+            for method, key in self._class_methods(made, None, self._actions(call), (call, where)):
+                first, hooks = self._checked(made, call, where)
+                self._django(verb or method, whole, key, *at,
+                             [*before, *self._wrapping(view, path, given), *first], hooks, made)
+            return
+        first = [*before, *self._wrapping(view, path, given)]
+        for value in self.project.eval(view, path):  # LatestPosts(), a feed
+            if value.kind == "instance" and value.path in self.project.files \
+                    and (answers := self.project.method(value.key, "__call__")):
+                self._django(verb or ANY, whole, self._bound(value.key, answers), *at, first, (), value.key)
+                return
+        keys = self._own_functions(view, path)
+        while isinstance(view, ast.Call) and not keys and view.args:
+            view, path, given = self._put(view.args[0], path, given)
+            keys = self._own_functions(view, path)
+        if len(keys) == 1:
+            checks, hooks = self._checked_function(keys[0])
+            for method in [verb] if verb else self._allowed(keys[0]):
+                self._django(method, whole, keys[0], *at, [*first, *checks], hooks)
+        else:
+            self._django(verb or ANY, whole, None, *at)
+
+    def _django(self, method: str, url: str, key: Key | None, path: str, line: int,
                 first: Iterable[Key] = (),
                 hooks: Iterable[tuple[str, tuple[Key, int, str]]] = (), home: Key | None = None) -> None:
-        self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, node.lineno,
+        self.routes.append(Route(method, "/" + url.lstrip("/"), "Django", key, path, line,
                                  first=list(first), hooks=list(hooks), home=home, through=[*self._middleware]))
 
     @cached_property
@@ -567,7 +828,7 @@ class _Finder:
     def _own_functions(self, node: ast.expr, path: str) -> list[Key]:
         return [key for key in self.functions(node, path) if key[0] not in self.project.outside]
 
-    def _wrapping(self, node: ast.expr | None, path: str) -> list[Key]:
+    def _wrapping(self, node: ast.expr | None, path: str, given: "_Given") -> list[Key]:
         """What Django runs for ``login_required(view)`` in a list of
         addresses, or for ``@method_decorator(login_required, "dispatch")``."""
         found = []
@@ -576,7 +837,7 @@ class _Finder:
                       if key[0] in self.project.outside
                       and isinstance(self.project.node(key), (ast.FunctionDef, ast.AsyncFunctionDef))]
             found += self.project.asked(node.func, path)
-            node = node.args[0] if node.args else None
+            node, path, given = self._put(node.args[0] if node.args else None, path, given)
         return found
 
     def _checked_function(self, key: Key) -> tuple[list[Key], list[tuple[str, tuple[Key, int, str]]]]:
@@ -636,7 +897,9 @@ class _Finder:
 
     def _viewsets(self, node: ast.Attribute, path: str, prefix: str) -> None:
         """``router.urls``"""
-        if site := self._router(node.value, path):
+        if (site := self._router(node.value, path)) is None:
+            self._note(node.value, path)
+        else:
             self._registry(site, prefix, self.project.files[site[0]].calls[site[1]], {site})
 
     def _nested(self, router: ast.Call, path: str, depth: int = 0) -> list[str]:
@@ -653,6 +916,7 @@ class _Finder:
         return [*parts, f"{_plain_path(prefix).strip('/')}/<{lookup}_pk>/"]
 
     def _registry(self, site: Site, prefix: str, router: ast.Call, seen: set[Site]) -> None:
+        self._answering.add(site)
         end = self.keyword(router, "trailing_slash")
         end = "" if isinstance(end, ast.Constant) and end.value is False else "/"
         prefix += "".join(self._nested(router, site[0]))
@@ -670,7 +934,7 @@ class _Finder:
             for key in classes:
                 self._viewset(key, base, end, where, call)
             if not classes:
-                self._django(ANY, base[:-1] + end if own else base, None, where, call)
+                self._django(ANY, base[:-1] + end if own else base, None, where, call.lineno)
 
     def _viewset(self, key: Key, base: str, end: str, path: str, call: ast.Call) -> None:
         owners, outside = self.project.bases(key)
@@ -687,7 +951,7 @@ class _Finder:
             nonlocal shown
             shown = True
             if verbs is None or verb in verbs or DYNAMIC in verbs:
-                self._django(verb, url, self._bound(key, method, settings, method[0]), path, call,
+                self._django(verb, url, self._bound(key, method, settings, method[0]), path, call.lineno,
                              *self._checked(key, settings, method[0]), key)
 
         for action, (verb, single) in _VIEWSET.items():
@@ -702,7 +966,7 @@ class _Finder:
                     for url, verb, settings in self._action(decorator, method, one):
                         add(verb, base + url + end, method, settings)
         if not shown or any(name.endswith("ViewSet") for name in outside):
-            self._django(ANY, whole + end if whole else base, key, path, call)
+            self._django(ANY, whole + end if whole else base, key, path, call.lineno)
 
     def _action(self, node: ast.expr, method: Key, one: str) -> Iterator[tuple[str, str, ast.Call | None]]:
         """``@action(detail=True)``, and ``@publish.mapping.delete``
@@ -832,4 +1096,5 @@ def find_routes(project: Project, is_test: Callable[[str], bool],
     finder.django()
     unique = {(r.method, r.url, r.handler, r.path, r.line): r for r in finder.finish()}
     return sorted((r for r in unique.values() if not is_test(r.path)),
-                  key=lambda r: (r.url, r.method, r.path, r.line)), sorted(finder.unclear)
+                  key=lambda r: (r.url, r.method, r.path, r.line)), sorted(
+                      place for place in finder.unclear if not is_test(place[0]))

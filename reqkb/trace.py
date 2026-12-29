@@ -344,6 +344,9 @@ def trace(repo: str, snapshot: Snapshot, *, pattern: str = DEFAULT_PATTERN,
         "predicted": _predicted(kb_dir, compiled, set(requirements), exact) if kb_dir else [],
         # Endpoints with their functions and tables; None where there are none.
         "chains": chains if chains["routes"] else None,
+        # Said even then: endpoints that could not be read.
+        "incomplete": chains["incomplete"],
+        "undeclared": {k: chains[k] for k in ("unclear", "unsupported", "frameworks", "unread", "not_enabled")},
     }
 
 
