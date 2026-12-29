@@ -198,13 +198,19 @@ class JavaRoutes:
                             seen.add(name)
                             yield path, number, method, mark, owner
 
-    def _class_paths(self, key: str) -> list[str]:
+    def _above(self, key: str) -> tuple[list[str], list[str]]:
+        """The methods and paths that a class declares for all its endpoints."""
         for owner in self.project.lineage(JType(key)):
             if owner.ours:
                 for mark in self.project.types[owner.name]["annotations"]:
                     if found := self._mapping(self.project.paths[owner.name], mark, JType(key, exact=True)):
-                        return found[1]
-        return [""]
+                        return found
+        return [ANY], [""]
+
+    @staticmethod
+    def _both(above: list[str], own: list[str]) -> list[str]:
+        """The methods of a class and an endpoint in it, as Spring joins them."""
+        return list(dict.fromkeys(v for v in above + own if v != ANY)) or [ANY]
 
     def _methods(self, path: str, mark: list) -> list[str]:
         name = mark[0].rpartition(".")[2]
@@ -213,7 +219,7 @@ class JavaRoutes:
 
     def _endpoints(self, key: str) -> None:
         on = JType(key, exact=True)
-        fronts = self._class_paths(key)
+        shared, fronts = self._above(key)
         before = self.front(self.project.paths[key])
         mapped = list(self._mapped(key))
         if not mapped and self.project.external(on):
@@ -229,7 +235,7 @@ class JavaRoutes:
                 target = own[0]
             handler = target if self.project.of(target)["body"] else None
             verbs, urls = self._mapping(path, mark, on)
-            for verb in verbs:
+            for verb in self._both(shared, verbs):
                 for front in fronts:
                     for url in urls:
                         self.routes.append(JavaRoute(
@@ -242,11 +248,11 @@ class JavaRoutes:
         path, on = project.paths[key], JType(key)
         given = project.annotations(project.types[key]["annotations"]).get("FeignClient", {})
         front = project.text(path, given["path"], on) if "path" in given else ""
-        fronts = self._class_paths(key)
+        shared, fronts = self._above(key)
         for at, number, _, mark, _ in self._mapped(key):
             verbs, urls = self._mapping(at, mark, on)
             self.remote[at, number] = [(verb, joined(self._settled(front, path), one, url))
-                                       for verb in verbs for one in fronts for url in urls]
+                                       for verb in self._both(shared, verbs) for one in fronts for url in urls]
 
     # --- WebFlux and the like: route().GET("/x", handler::get) ---------------------------
 

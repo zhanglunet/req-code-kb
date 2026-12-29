@@ -168,6 +168,34 @@ class Chains(unittest.TestCase):
             "GET /a": ["orders"], "GET /b": ["old"], "GET /1": ["t_int"], "GET /1L": ["t_long"],
             "GET /1.0f": ["t_float"], "GET /1.0": ["t_double"], "GET /0xF": ["t_int"]})
 
+    def test_methods_declared_on_the_class(self):
+        found = self.chains({"AController": WEB + "@RestController @RequestMapping(path = \"/a\", method = RequestMethod.POST)\n"
+                             "class AController {\n  @RequestMapping(\"/x\") void x() {}\n  @GetMapping(\"/y\") void y() {}\n}\n"})
+        self.assertEqual(sorted(found), ["GET /a/y", "POST /a/x", "POST /a/y"])
+
+    def test_overloads_of_the_class_above(self):
+        found = self.chains({
+            "Base": "class Base {\n  JdbcTemplate jdbc;\n  void load(String x) { jdbc.update(\"delete from texts\"); }\n"
+                "  void drop(String x) { jdbc.update(\"delete from above\"); }\n}\n",
+            "Sub": "class Sub extends Base {\n  void load(Object x) { jdbc.update(\"delete from objects\"); }\n"
+                "  void drop(String x) { jdbc.update(\"delete from below\"); }\n}\n",
+            "AController": WEB + "@RestController class AController {\n  Sub sub; Base base;\n"
+                "  @GetMapping(\"/a\") void a() { sub.load(\"x\"); }\n  @GetMapping(\"/b\") void b() { sub.load(new Sub()); }\n"
+                "  @GetMapping(\"/c\") void c() { sub.drop(\"x\"); }\n  @GetMapping(\"/d\") void d() { base.load(\"x\"); }\n}\n"})
+        self.assertEqual(found, {"GET /a": {"texts": "w"}, "GET /b": {"objects": "w"}, "GET /c": {"below": "w"},
+                                 "GET /d": {"texts": "w"}})
+
+    def test_sql_that_is_replaced(self):
+        found = self.chains({"AController": WEB + "@RestController class AController {\n  JdbcTemplate jdbc;\n"
+            "  @GetMapping(\"/a\") Object a(boolean x) {\n    String sql = \"select * from old\";\n"
+            "    if (x) sql = \"select * from new_one\";\n    sql += \" join both_ways b on 1 = 1\";\n"
+            "    return jdbc.queryForList(sql); }\n"
+            "  @GetMapping(\"/b\") Object b() {\n    String sql = \"select * from a\";\n"
+            + "".join(f"    sql = sql + \" join t{n} on 1 = 1\";\n" for n in range(20))
+            + "    return jdbc.queryForList(sql); }\n}\n"})
+        self.assertEqual(set(found["GET /a"]), {"old", "new_one", "both_ways"})
+        self.assertEqual(set(found["GET /b"]), {"a", *(f"t{n}" for n in range(20))})
+
     def test_services_and_jpa(self):
         found = self.chains({
             "Order": JPA + "@Entity @Table(name = \"orders\") public class Order {\n  @Id Long id;\n"

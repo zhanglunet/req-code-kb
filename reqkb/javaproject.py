@@ -283,14 +283,15 @@ class JavaProject:
     # --- methods ------------------------------------------------------------------
 
     def look_up(self, on: JType, name: str, args: list[JType | None] | None) -> list[Target]:
-        """The methods of that name which a class has, its own before those
-        above; more than one if the arguments do not tell them apart."""
+        """The methods of that name which fit the arguments best, those of a
+        class before those above it; more than one if the arguments do not
+        tell them apart."""
         count = None if args is None else len(args)
-        spare: list[Target] = []
+        found: list[tuple[int, Target]] = []
         for owner in self.lineage(on):
             if not owner.ours:
                 continue
-            path, found = self.paths[owner.name], []
+            path = self.paths[owner.name]
             for number in self.methods[owner.name].get(name, ()):
                 method = self.method(path, number)
                 params = method["params"]
@@ -299,13 +300,10 @@ class JavaProject:
                     score = 0 if args is None else self._fits(params, args, path, owner, method)
                     if score is not None:
                         found.append((score + many * 50, Target(path, number, owner.name, on)))
-            if found:
-                best = min(score for score, _ in found)
-                targets = [t for score, t in found if score == best]
-                if any(self.of(t)["body"] for t in targets):
-                    return targets
-                spare = spare or targets
-        return spare
+        best = min((score for score, _ in found), default=0)
+        targets = [t for score, t in found if score == best]
+        owner = next((t.owner for t in targets if self.of(t)["body"]), targets[0].owner if targets else "")
+        return [t for t in targets if t.owner == owner]
 
     def _fits(self, params: list, args: list[JType | None], path: str, owner: JType, method: dict) -> int | None:
         """How far the arguments are from what a method takes; None if it
@@ -885,14 +883,21 @@ class JavaProject:
         if kind == "arr":
             return [t for part in rest[0] for t in of(part)] or [""]
         if kind == "l":
+            if (known := (adds or {}).get(f"={rest[0]}")) is not None:
+                return known
             type_, how, by = self.modules[path].locals[rest[0]]
             first = of(by) if how == "e" else [HOLE] if how != "x" else [""]
-            more = (adds or {}).get(str(rest[0]), ())
-            for part in more:
-                nodes = self.node(path, part)
-                # sql = "…" again: one or the other.
-                pieces = self.texts(path, part, on, depth + 4, None) if nodes[0] == "l" else of(part)
-                first = [a + b for a in first for b in pieces][:8]
+            for part in (adds or {}).get(key := str(rest[0]), ()):
+                again = isinstance(part, list)
+                value = part[0] if again else part
+                # In what is added, the variable is as it was before.
+                pieces = self.texts(path, value, on, depth + 1, {**adds, key: (), f"={key}": first})
+                if not again:
+                    first = [a + b for a in first for b in pieces][:8]
+                elif self._mentions(path, value, rest[0]):  # sql = sql + "…"
+                    first = pieces
+                else:  # sql = "…" again: one or the other
+                    first = list(dict.fromkeys(first + pieces))[:8]
             return first
         if kind in ("n", "."):
             return self._constant(path, number, on, depth)
@@ -925,6 +930,13 @@ class JavaProject:
                     found += self.texts(target.path, one, target.on, depth + 3, method["adds"])
             return list(dict.fromkeys(found))[:8] or [HOLE]
         return [HOLE]
+
+    def _mentions(self, path: str, number: int, local: int) -> bool:
+        kind, *rest = self.node(path, number)
+        if kind == "c":
+            return any(self._mentions(path, n, local) for n in ([rest[0]] if rest[0] is not None else []) + rest[2])
+        return kind == "l" and rest[0] == local or kind in ("+", "?") and any(
+            self._mentions(path, n, local) for n in rest[0])
 
     def _constant(self, path: str, number: int, on: JType, depth: int) -> list[str]:
         kind, *rest = self.node(path, number)

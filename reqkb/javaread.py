@@ -513,7 +513,9 @@ class _Reader:
             if local[1] == "x" and _text(node.child_by_field_name("operator")) == "=":
                 local[1:] = ["e", value]
             else:
-                self.method["adds"].setdefault(str(rest[0]), []).append(value)
+                # One that is replaced is told from one that is added to.
+                more = _text(node.child_by_field_name("operator")) == "+="
+                self.method["adds"].setdefault(str(rest[0]), []).append(value if more else [value])
         return value
 
     def _call(self, node) -> int:
