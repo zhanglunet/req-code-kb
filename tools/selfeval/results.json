@@ -6,31 +6,29 @@
    "wrong": 0
   },
   "tables": {
-   "maybe": 37,
-   "missed": 58,
-   "missed silently": 58,
-   "own maybe": 37,
-   "own missed": 58,
+   "missed": 4,
+   "missed silently": 4,
+   "own missed": 4,
    "own real": 697,
-   "own sure": 602,
+   "own sure": 693,
    "real": 697,
-   "said doubtful": 28,
-   "said seen": 618,
-   "said untested": 759,
-   "sure": 602,
-   "writes found": 178,
+   "said doubtful": 3,
+   "said seen": 706,
+   "said untested": 2345,
+   "sure": 693,
+   "writes found": 219,
    "writes real": 222
   },
   "calls": {
    "maybe": 31,
-   "missed": 50,
-   "real": 869,
+   "missed": 46,
+   "real": 871,
    "said doubtful": 5,
-   "said seen": 756,
-   "said untested": 54,
-   "sure": 788
+   "said seen": 774,
+   "said untested": 55,
+   "sure": 794
   },
-  "seconds": 20
+  "seconds": 24
  },
  "full-stack-fastapi-template": {
   "routes": {
@@ -97,31 +95,31 @@
    "wrong": 0
   },
   "tables": {
-   "maybe": 23,
-   "missed": 132,
-   "missed silently": 122,
-   "own maybe": 23,
-   "own missed": 132,
+   "maybe": 19,
+   "missed": 25,
+   "missed silently": 25,
+   "own maybe": 19,
+   "own missed": 25,
    "own real": 280,
-   "own sure": 125,
+   "own sure": 236,
    "real": 280,
-   "said doubtful": 1,
-   "said seen": 158,
-   "said untested": 75,
-   "sure": 125,
-   "writes found": 45,
+   "said doubtful": 4,
+   "said seen": 273,
+   "said untested": 262,
+   "sure": 236,
+   "writes found": 58,
    "writes real": 59
   },
   "calls": {
-   "maybe": 9,
-   "missed": 19,
+   "maybe": 10,
+   "missed": 11,
    "real": 490,
    "said doubtful": 8,
-   "said seen": 435,
-   "said untested": 23,
-   "sure": 462
+   "said seen": 460,
+   "said untested": 24,
+   "sure": 469
   },
-  "seconds": 9
+  "seconds": 18
  },
  "CTFd": {
   "routes": {
@@ -185,28 +183,29 @@
    "wrong": 2
   },
   "tables": {
-   "maybe": 142,
-   "missed": 1409,
-   "missed silently": 1215,
-   "own maybe": 142,
-   "own missed": 1409,
+   "maybe": 50,
+   "missed": 818,
+   "missed silently": 651,
+   "own maybe": 50,
+   "own missed": 818,
    "own real": 1642,
-   "own sure": 91,
+   "own sure": 774,
    "real": 1642,
-   "said seen": 124,
-   "said untested": 10,
-   "sure": 91,
-   "writes found": 53,
+   "said doubtful": 5,
+   "said seen": 812,
+   "said untested": 741,
+   "sure": 774,
+   "writes found": 97,
    "writes real": 167
   },
   "calls": {
-   "missed": 23,
+   "missed": 18,
    "real": 291,
-   "said seen": 220,
+   "said seen": 234,
    "said untested": 3,
-   "sure": 268
+   "sure": 273
   },
-  "seconds": 8
+  "seconds": 19
  },
  "wger": {
   "routes": {
@@ -215,31 +214,31 @@
    "wrong": 5
   },
   "tables": {
-   "maybe": 259,
-   "missed": 2136,
-   "missed silently": 1456,
-   "own maybe": 259,
-   "own missed": 2136,
+   "maybe": 308,
+   "missed": 1096,
+   "missed silently": 0,
+   "own maybe": 308,
+   "own missed": 1096,
    "own real": 2654,
-   "own sure": 259,
+   "own sure": 1250,
    "real": 2654,
-   "said doubtful": 10,
-   "said seen": 324,
-   "said untested": 11,
-   "sure": 259,
-   "writes found": 100,
+   "said doubtful": 92,
+   "said seen": 1325,
+   "said untested": 6377,
+   "sure": 1250,
+   "writes found": 313,
    "writes real": 450
   },
   "calls": {
-   "maybe": 21,
-   "missed": 194,
+   "maybe": 22,
+   "missed": 133,
    "real": 956,
-   "said doubtful": 14,
-   "said seen": 488,
-   "said untested": 65,
-   "sure": 741
+   "said doubtful": 17,
+   "said seen": 608,
+   "said untested": 69,
+   "sure": 801
   },
-  "seconds": 18
+  "seconds": 31
  },
  "codex-lb": {
   "routes": {
@@ -325,31 +324,31 @@
    "wrong": 0
   },
   "tables": {
-   "maybe": 540,
-   "missed": 2801,
-   "missed silently": 492,
-   "own maybe": 540,
-   "own missed": 2801,
+   "maybe": 724,
+   "missed": 1804,
+   "missed silently": 90,
+   "own maybe": 724,
+   "own missed": 1804,
    "own real": 4905,
-   "own sure": 1564,
+   "own sure": 2377,
    "real": 4905,
-   "said doubtful": 106,
-   "said seen": 1743,
-   "said untested": 254,
-   "sure": 1564,
-   "writes found": 440,
+   "said doubtful": 112,
+   "said seen": 2623,
+   "said untested": 8884,
+   "sure": 2377,
+   "writes found": 661,
    "writes real": 1506
   },
   "calls": {
    "maybe": 9,
-   "missed": 425,
+   "missed": 412,
    "real": 5267,
    "said doubtful": 9,
-   "said seen": 4375,
-   "said untested": 134,
-   "sure": 4833
+   "said seen": 4446,
+   "said untested": 139,
+   "sure": 4846
   },
-  "seconds": 38
+  "seconds": 59
  },
  "karakeep": {
   "calls": {

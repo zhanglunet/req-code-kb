@@ -515,6 +515,207 @@ class FastAPI(unittest.TestCase):
         self.assertEqual(data["unread"], ["app/broken.py"])
 
 
+class DjangoAlone(unittest.TestCase):
+    """What Django does by itself, and what its settings say."""
+
+    SETTINGS = ("MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']\n"
+                "ROOT_URLCONF = 'shop.urls'\n")
+    MODELS = ("from django.conf import settings\nfrom django.db import models\n"
+              "class Tag(models.Model): pass\n"
+              "class Shop(models.Model):\n    owner = models.ForeignKey(settings.AUTH_USER_MODEL, models.CASCADE)\n"
+              "    tags = models.ManyToManyField(Tag)\n"
+              "class Item(models.Model):\n    shop = models.ForeignKey(Shop, models.CASCADE, related_name='items')\n"
+              "class Note(models.Model):\n    item = models.ForeignKey(Item, on_delete=models.CASCADE)\n"
+              "class Visit(models.Model):\n    shop = models.ForeignKey(Shop, null=True, on_delete=models.SET_NULL)\n"
+              "class Log(models.Model): pass\n")
+
+    def ran(self, views: str, url: str = "views.view", settings: str = "", **files: str) -> dict:
+        """The tables of the one endpoint: how they are used for certain."""
+        data = self.data(views, url, settings, **files)
+        self.assertEqual(len({r["url"] for r in data["routes"]}), 1)
+        return {(r["method"], name): sorted(t["how"]) if t["sure"] else [] for r in data["routes"]
+                for name, t in chain.tables_of(data, r).items() if t["how"] != {"mention"}}
+
+    def data(self, views: str, url: str, settings: str, **files: str) -> dict:
+        return chain.chains_of({
+            "shop/__init__.py": "", "shop/models.py": self.MODELS, "shop/settings.py": self.SETTINGS + settings,
+            "shop/urls.py": ("from django.urls import path\nfrom django.contrib.auth.decorators import login_required\n"
+                             f"from shop import views\nurlpatterns = [path('a/', {url})]\n"),
+            "shop/views.py": "from shop.models import *\nfrom shop.models import Shop, Item, Log, Tag\n" + views,
+            **{f"shop/{name}.py": text for name, text in files.items()}})
+
+    def test_the_user_of_a_request(self):
+        user = {("ANY", "auth_user"): ["read"]}
+        for views, url in (
+                ("def view(request): return request.user.email\n", "views.view"),
+                ("from django.contrib.auth.decorators import login_required\n"
+                 "@login_required\ndef view(request): pass\n", "views.view"),
+                ("def view(request): pass\n", "login_required(views.view)")):
+            with self.subTest(url):
+                self.assertEqual(self.ran(views, url), user)
+        self.assertEqual(self.ran("def view(request): pass\n"), {})
+        # A field of that name elsewhere, or no login at all.
+        self.assertEqual(self.ran("def view(request): return Log().user\n"), {})
+        self.assertEqual(self.ran("def view(request): return request.user\n", settings="MIDDLEWARE = []\n"), user)
+
+    def test_no_user_without_the_middleware(self):
+        self.SETTINGS = "MIDDLEWARE = []\n"
+        self.assertEqual(self.ran("def view(request): return request.user\n"), {})
+
+    def test_a_user_of_the_project(self):
+        views = "def view(request): return request.user.has_perm('x')\n"
+        ran = self.ran(views, settings="AUTH_USER_MODEL = 'shop.Person'\n", models=self.MODELS + (
+            "from django.contrib.auth.models import AbstractUser\nclass Person(AbstractUser): pass\n"))
+        self.assertEqual({name for _, name in ran}, {
+            "shop_person", "shop_person_groups", "shop_person_user_permissions",
+            "auth_permission", "auth_group", "auth_group_permissions"})
+
+    def test_middleware(self):
+        settings = "MIDDLEWARE += ['shop.middleware.Counts', 'shop.middleware.plain']\n"
+        middleware = ("from shop.models import Log, Tag, Shop\nclass Counts:\n"
+                      "    def __call__(self, request):\n        request.shop = Shop.objects.get()\n"
+                      "        return self.get_response(request)\n"
+                      "def plain(get_response):\n    def answer(request):\n        Tag.objects.create()\n"
+                      "        return get_response(request)\n    return answer\n")
+        views = "def view(request): request.shop.delete()\n"
+        data = self.data(views, "views.view", settings, middleware=middleware)
+        self.assertEqual([(data["steps"][a["to"]]["name"], a["way"], a["path"]) for a in data["routes"][0]["around"]], [
+            ("Counts.__call__", "middleware", "shop/settings.py"), ("plain", "middleware", "shop/settings.py"),
+            ("plain.answer", "middleware", "shop/settings.py")])
+        ran = self.ran(views, settings=settings, middleware=middleware)
+        self.assertEqual(ran["ANY", "shop_tag"], ["write"])
+        self.assertEqual(ran["ANY", "shop_shop"], ["read", "write"])
+
+    def test_context_processors(self):
+        settings = "TEMPLATES = [{'OPTIONS': {'context_processors': ['shop.context.logs']}}]\n"
+        context = "from shop.models import Log\ndef logs(request): return {'logs': Log.objects.count()}\n"
+        for views, url in (
+                ("from django.shortcuts import render\ndef view(request): return render(request, 'a.html')\n",
+                 "views.view"),
+                ("from django.views.generic import TemplateView\nclass View(TemplateView): pass\n",
+                 "views.View.as_view()"),
+                ("from django.views.generic import TemplateView\n", "views.TemplateView.as_view(template_name='a')")):
+            with self.subTest(url):
+                ran = self.ran(views, url, settings, context=context)
+                self.assertEqual({name: how for (_, name), how in ran.items()}, {"shop_log": ["read"]})
+        self.assertEqual(self.ran("def view(request): pass\n", settings=settings, context=context), {})
+
+    def test_generic_views(self):
+        start = "from django import forms\nfrom django.views.generic import *\n" \
+                "from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView\n"
+        shops = {("GET", "shop_shop"): ["read"]}
+        for body in ("class View(ListView): model = Shop\n",
+                     "class View(DetailView): queryset = Shop.objects.all()\n",
+                     "class View(DetailView):\n    def get_queryset(self): return Shop.objects.all()\n",
+                     "class DetailView(DetailView): model = Shop\nView = DetailView\n"):
+            with self.subTest(body):
+                self.assertEqual(self.ran(start + body, "views.View.as_view()"), shops)
+        made = self.ran(start + "class View(CreateView):\n    model = Shop\n    fields = ['tags']\n",
+                        "views.View.as_view()")
+        self.assertIn("write", made["POST", "shop_shop"])
+        self.assertIn("write", made["POST", "shop_shop_tags"])
+        self.assertEqual(made["GET", "shop_tag"], ["read"])
+        self.assertNotIn(("POST", "auth_user"), made)  # not one of the fields
+        self.assertNotIn(("GET", "shop_shop_tags"), made)
+
+    def test_forms(self):
+        views = ("from django import forms\nfrom django.views.generic import UpdateView\n"
+                 "class ShopForm(forms.ModelForm):\n    item = forms.ModelChoiceField(queryset=Item.objects.all())\n"
+                 "    class Meta:\n        model = Shop\n        fields = ['tags']\n"
+                 "    def clean_tags(self): Log.objects.get()\n"
+                 "class View(UpdateView):\n    model = Shop\n    form_class = ShopForm\n"
+                 "def view(request):\n    form = ShopForm(request.POST)\n    if form.is_valid(): form.save()\n"
+                 "def later(request):\n    form = ShopForm(request.POST)\n    form.save(commit=False)\n")
+        ran = self.ran(views, "views.View.as_view()")
+        self.assertNotIn(("GET", "shop_log"), ran)
+        self.assertEqual(ran["POST", "shop_log"], ["read"])
+        self.assertIn("write", ran["POST", "shop_shop"])
+        self.assertEqual(ran["GET", "shop_item"], ["read"])
+        ran = self.ran(views)
+        self.assertEqual(ran["ANY", "shop_log"], ["read"])
+        self.assertIn("write", ran["ANY", "shop_shop"])
+        self.assertNotIn("write", self.ran(views, "views.later").get(("ANY", "shop_shop"), []))
+
+    def test_views_only_for_some(self):
+        start = "from django.contrib.auth.mixins import *\nfrom django.views import View\n" \
+                "from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin\n" \
+                "from django.contrib.auth.decorators import login_required\n" \
+                "from django.utils.decorators import method_decorator\n"
+        body = "    def get(self, request): pass\n"
+        for views in ("class Page(LoginRequiredMixin, View):\n" + body,
+                      "@method_decorator(login_required, name='dispatch')\nclass Page(View):\n" + body,
+                      "class Page(View):\n    @method_decorator(login_required)\n" + body):
+            with self.subTest(views):
+                self.assertEqual(self.ran(start + views, "views.Page.as_view()"), {("GET", "auth_user"): ["read"]})
+        ran = self.ran(start + "class Page(PermissionRequiredMixin, View):\n" + body, "views.Page.as_view()")
+        self.assertEqual(ran["GET", "auth_permission"], ["read"])
+
+    def test_rows_deleted_with_others(self):
+        ran = self.ran("def view(request): Shop.objects.get().delete()\n")
+        self.assertEqual({name for (_, name), how in ran.items() if "write" in how}, {
+            "shop_shop", "shop_shop_tags", "shop_item", "shop_note", "shop_visit"})
+        ran = self.ran("def view(request): request.user.delete()\n")
+        self.assertIn("write", ran["ANY", "shop_note"])
+        self.assertIn("write", ran["ANY", "auth_user_groups"])
+
+    def test_signals_and_save(self):
+        signals = ("from django.db.models.signals import post_save, post_delete\nfrom django.dispatch import receiver\n"
+                   "from shop.models import Shop, Item, Log, Tag\n"
+                   "@receiver([post_save], sender=Item)\ndef told(sender, **kwargs): Log.objects.create()\n"
+                   "def gone(sender, **kwargs): Tag.objects.create()\npost_delete.connect(gone, sender=Item)\n")
+        for body, expected in (("Item.objects.create()", {"shop_item", "shop_log"}),
+                               ("Item(shop=None).save()", {"shop_item", "shop_log"}),
+                               ("Item.objects.filter().delete()", {"shop_item", "shop_note", "shop_tag"}),
+                               ("Item.objects.bulk_create([])", {"shop_item"}),
+                               ("Tag().save()", {"shop_tag"})):
+            with self.subTest(body):
+                ran = self.ran(f"def view(request): {body}\n", signals=signals)
+                self.assertEqual({name for (_, name), how in ran.items() if "write" in how}, expected)
+        models = self.MODELS.replace("class Log(models.Model): pass", (
+            "class Log(models.Model):\n    def save(self):\n        Tag.objects.create()\n        super().save()\n"))
+        self.assertEqual(self.ran("def view(request): Log.objects.create()\n", models=models), {
+            ("ANY", "shop_log"): ["write"], ("ANY", "shop_tag"): ["write"]})
+
+    def test_the_other_end_of_a_relation(self):
+        self.assertEqual(self.ran("def view(request): Shop().items.all()\n"), {("ANY", "shop_item"): ["read"]})
+        self.assertEqual(self.ran("def view(request): Item().note_set.create()\n"), {("ANY", "shop_note"): ["write"]})
+
+    def test_a_feed(self):
+        self.assertEqual(self.ran(
+            "from django.contrib.syndication.views import Feed\nclass Latest(Feed):\n    title = 'x'\n"
+            "    def items(self): return Shop.objects.all()\n    def item_title(self, item): Log.objects.get()\n",
+            "views.Latest()"), {("ANY", "shop_shop"): ["read"], ("ANY", "shop_log"): ["read"]})
+
+    def test_what_the_settings_say_of_an_api(self):
+        settings = ("REST_FRAMEWORK = {'DEFAULT_AUTHENTICATION_CLASSES': ['shop.api.Keys',\n"
+                    "    'rest_framework.authentication.SessionAuthentication'],\n"
+                    "    'DEFAULT_PERMISSION_CLASSES': ['shop.api.Asks']}\n")
+        api = ("from rest_framework.authentication import TokenAuthentication\nfrom shop.models import Log, Tag\n"
+               "class Keys(TokenAuthentication): model = Tag\n"
+               "class Asks:\n    def has_permission(self, request, view): Log.objects.get()\n")
+        views = ("from rest_framework.decorators import api_view, permission_classes\n"
+                 "from rest_framework.views import APIView\n"
+                 "class View(APIView):\n{}    def get(self, request): pass\n"
+                 "@api_view(['GET'])\ndef view(request): pass\n"
+                 "@api_view(['GET'])\n@permission_classes([])\ndef free(request): pass\n")
+        every = {("GET", "shop_tag"): ["read"], ("GET", "shop_log"): ["read"]}  # the first class to know a user is enough
+        plain = views.replace("{}", "")
+        for url in ("views.View.as_view()", "views.view"):
+            with self.subTest(url):
+                self.assertEqual(self.ran(plain, url, settings, api=api), every)
+        self.assertNotIn(("GET", "shop_log"), self.ran(plain, "views.free", settings, api=api))
+        self.assertNotIn(("GET", "shop_tag"), self.ran(
+            views.replace("{}", "    authentication_classes = []\n"), "views.View.as_view()", settings, api=api))
+
+    def test_signing_in(self):
+        ran = self.ran("from django.contrib.auth import authenticate, login\n"
+                       "def view(request): login(request, authenticate(request))\n",
+                       settings="AUTHENTICATION_BACKENDS = ['shop.back.Keys']\n",
+                       back="from shop.models import Log\nclass Keys:\n"
+                            "    def authenticate(self, request): return Log.objects.get()\n")
+        self.assertEqual(ran, {("ANY", "auth_user"): ["read", "write"], ("ANY", "shop_log"): ["read"]})
+
+
 class Django(unittest.TestCase):
     FILES = {
         "site1/__init__.py": "", "site1/settings.py": "ROOT_URLCONF = 'site1.urls'\n",
