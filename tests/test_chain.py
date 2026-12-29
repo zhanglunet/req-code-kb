@@ -461,6 +461,69 @@ class Repositories(unittest.TestCase):
         self.assertEqual(found(files), {
             "GET /": {"post": ["read"], "tag": ["read"], "note": ["mention"]}})
 
+    def test_relations_a_model_always_loads(self):
+        head = ("from flask import Flask\nfrom flask_sqlalchemy import SQLAlchemy\napp = Flask(__name__)\n"
+                "db = SQLAlchemy(app)\n"
+                "tagged = db.Table('tagged', db.Column('post_id'), db.Column('tag_id'))\n"
+                "class Tag(db.Model):\n    __tablename__ = 'tag'\n    id = db.Column(db.Integer)\n"
+                "class Note(db.Model):\n    __tablename__ = 'note'\n"
+                "    tag = db.relationship('Tag', lazy='joined')\n"
+                "class Post(db.Model):\n    __tablename__ = 'post'\n    id = db.Column(db.Integer)\n"
+                "    note = db.relationship('Note', lazy=%r)\n    tags = db.relationship('Tag', secondary=%s%s)\n"
+                "@app.route('/')\ndef home():\n    return %s\n")
+        whole, both = "Post.query.all()", {"post": ["read"], "note": ["read"], "tag": ["read"]}
+        for lazy, named, more, asked, tables in (
+                ("joined", "tagged", "", whole, both),
+                ("joined", "tagged", "", "db.session.get(Post, 1)", both),
+                ("joined", "tagged", "", "Post.query.filter_by(id=1).count()", {"post": ["read"]}),
+                ("joined", "tagged", "", "Post.query.with_entities(Post.id).all()", {"post": ["read"]}),
+                ("selectin", "tagged", "", whole, {"post": ["read"], "note": ["mention"], "tag": ["mention"]}),
+                ("select", "tagged", "", whole, {"post": ["read"]}),
+                ("select", "'tagged'", ", lazy='joined'", whole, {"post": ["read"], "tagged": ["read"], "tag": ["read"]}),
+                ("select", "tagged", ", lazy='selectin'", whole,
+                 {"post": ["read"], "tagged": ["mention"], "tag": ["mention"]})):
+            with self.subTest((lazy, named, more, asked)):
+                self.assertEqual(found({"app.py": head % (lazy, named, more, asked)})["GET /"], tables)
+
+    def test_the_table_between_two(self):
+        head = ("from flask import Flask\nfrom sqlalchemy import Column, Table, select\n"
+                "from sqlalchemy.orm import DeclarativeBase, Mapped, joinedload, relationship, selectinload\n"
+                "app = Flask(__name__)\nclass Base(DeclarativeBase): pass\n"
+                "tagged = Table('tagged', Base.metadata, Column('post_id'))\n"
+                "class Tag(Base): __tablename__ = 'tag'\n"
+                "class Post(Base):\n    __tablename__ = 'post'\n"
+                "    tags: Mapped[list['Tag']] = relationship(secondary=tagged)\n"
+                "@app.route('/')\ndef home():\n    return session.execute(select(Post).%s)\n")
+        for asked, how in (("options(joinedload(Post.tags))", "read"), ("options(selectinload(Post.tags))", "mention")):
+            with self.subTest(asked):
+                self.assertEqual(found({"app.py": head % asked})["GET /"],
+                                 {"post": ["read"], "tagged": [how], "tag": [how]})
+        self.assertEqual(found({"app.py": head % "where(Post.tags.any())"})["GET /"]["tagged"], ["read"])
+
+    def test_a_model_with_a_table_of_its_parent(self):
+        head = ("from flask import Flask\nfrom flask_sqlalchemy import SQLAlchemy\napp = Flask(__name__)\n"
+                "db = SQLAlchemy(app)\n"
+                "class Task(db.Model):\n    __tablename__ = 'task'\n    id = db.Column(db.Integer, primary_key=True)\n"
+                "class Timed(Task):\n    __tablename__ = 'timed'\n"
+                "    id = db.Column(None, db.ForeignKey('task.id'), primary_key=True)\n"
+                "@app.route('/')\ndef home():\n    return %s\n")
+        for asked, tables in (("Timed.query.all()", {"timed": ["read"], "task": ["read"]}),
+                              ("db.session.add(Timed())", {"timed": ["write"], "task": ["write"]}),
+                              ("Task.query.all()", {"task": ["read"]})):
+            with self.subTest(asked):
+                self.assertEqual(found({"app.py": head % asked})["GET /"], tables)
+
+    def test_what_a_context_manager_yields(self):
+        head = ("from collections.abc import Generator, Iterator\nfrom contextlib import contextmanager\n"
+                "from flask import Flask\nfrom flask_sqlalchemy import SQLAlchemy\napp = Flask(__name__)\n"
+                "db = SQLAlchemy(app)\nclass Post(db.Model): __tablename__ = 'post'\n"
+                "class Posts:\n    def all(self): return Post.query.all()\n"
+                "@contextmanager\ndef posts() -> %s:\n    yield Posts()\n"
+                "@app.route('/')\ndef home():\n    with posts() as one:\n        return one.all()\n")
+        for kind in ("Generator[Posts]", "Generator[Posts, None, None]", "Iterator[Posts]"):
+            with self.subTest(kind):
+                self.assertEqual(found({"app.py": head % kind}), {"GET /": {"post": ["read"]}})
+
 
 class FastAPI(unittest.TestCase):
     FILES = {
@@ -505,6 +568,29 @@ class FastAPI(unittest.TestCase):
         self.assertEqual(found(self.FILES), {
             "GET /api/items": {"item": ["read"], "user": ["read"]},
             "POST /api/items/{id}": {"item": ["write"], "user": ["read"]}})
+
+    def test_what_runs_before_an_endpoint(self):
+        """Dependencies in a class, of a router's own class, and those
+        that a function makes."""
+        items = ("from fastapi import APIRouter, Depends\nfrom app.models import Item, User\n"
+                 "from app.deps import SessionDep, admin, current\n"
+                 "def need(role):\n    def check(user: User = Depends(current)): return user\n"
+                 "    return Depends(check)\n"
+                 "class Guarded(APIRouter):\n    def __init__(self, **more):\n"
+                 "        super().__init__(dependencies=[Depends(admin)], **more)\n"
+                 "class Base:\n    user: User = Depends(current)\n"
+                 "class Free: pass\nGUARDS = [Depends(admin)]\nrouter = %s\n%s")
+        view, method = "@router.get('')\ndef listed(): return 1\n", "    @router.get('')\n    def listed(self): return 1\n"
+        main = self.FILES["app/main.py"].replace(", dependencies=[Depends(admin)]", "")
+        for router, rest, read in (
+                ("APIRouter()", view, False), ("Guarded()", view, True),
+                ("APIRouter(dependencies=[need('x')])", view, True), ("APIRouter(dependencies=GUARDS)", view, True),
+                ("APIRouter()", view.replace("''", "'', dependencies=[need('x')]"), True),
+                ("APIRouter()", "class Items(Base):\n" + method, True),
+                ("APIRouter()", "class Items(Free):\n" + method, False)):
+            with self.subTest((router, rest)):
+                self.assertEqual(found(self.FILES | {"app/main.py": main, "app/items.py": items % (router, rest)}),
+                                 {"GET /api/items": {"user": ["read"]} if read else {}})
 
     def test_newer_syntax_is_read(self):
         files = self.FILES | {"app/deps.py": self.FILES["app/deps.py"]
@@ -632,6 +718,39 @@ class DjangoAlone(unittest.TestCase):
                 self.assertEqual(self.shown(
                     view.replace("{}", "{'named': Named()}"), {"a.html": text, "b.html": "{{ inner.items.all }}"},
                     models=models, tags=tags), tables)
+
+    def test_a_block_inside_a_loop(self):
+        view = "def view(request): return render(request, 'a.html', {'shop': Shop()})\n"
+        for text, tables in (
+                ("{% with s=shop %}{% block x %}{{ s.items.all }}{% endblock %}{% endwith %}", {"shop_item"}),
+                ("{% for i in shop.items.all %}{% block x %}{{ i.note_set.all }}{% endblock %}{% endfor %}",
+                 {"shop_item", "shop_note"}),
+                ("{% for i in shop.items.all %}{% with n=i.note_set %}{% block x %}{% block y %}{{ n.all }}"
+                 "{% endblock %}{% endblock %}{% endwith %}{% endfor %}", {"shop_item", "shop_note"}),
+                ("{% with s=shop %}{% endwith %}{% block x %}{{ s.items.all }}{% endblock %}", set())):
+            with self.subTest(text):
+                self.assertEqual(self.shown(view, {"a.html": text}), tables)
+
+    def test_what_a_template_does_not_call(self):
+        models = self.MODELS + (
+            "class Base(models.Model):\n    def old(self): return Log.objects.get()\n    old.alters_data = True\n"
+            "class Named(Base):\n    def one(self): return Tag.objects.get()\n"
+            "    def wipe(self): return Log.objects.get()\n    wipe.alters_data = True\n"
+            "    def ask(self): return Log.objects.get()\n    ask.do_not_call_in_templates = True\n"
+            "    def old(self): return Log.objects.get()\n"
+            "    def delete(self, *args, **kwargs): return Log.objects.get()\n")
+        view = "def view(request): return render(request, 'a.html', {'named': Named()})\n"
+        for name, tables in (("one", {"shop_tag"}), ("wipe", set()), ("ask", set()), ("old", set()), ("delete", set())):
+            with self.subTest(name):
+                self.assertEqual(self.shown(view, {"a.html": "{{ named." + name + " }}{{ named." + name + ".x }}"},
+                                            models=models), tables)
+
+    def test_a_loader_of_the_project(self):
+        self.assertEqual(self.shown(
+            "from shop.mine import get_template\n"
+            "def view(request): return get_template('a.html').render({'shop': Shop()})\n",
+            {"a.html": "{{ shop.items.all }}"},
+            mine="class Page:\n    def render(self, given): return ''\ndef get_template(name): return Page()\n"), set())
 
     def test_templates_of_views(self):
         start = "from django.views.generic import DetailView, ListView, TemplateView\nclass V("

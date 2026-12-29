@@ -42,6 +42,7 @@ _AROUND = {"Optional", "Annotated", "Mapped", "Final", "ClassVar", "Awaitable", 
            "Union", "ForeignKey", "OneToOneField"}
 _MANY = {"list", "List", "Sequence", "Iterable", "Collection", "set", "Set", "tuple", "Tuple",
          "QuerySet", "WriteOnlyMapped", "DynamicMapped", "Manager", "RelatedManager"}
+_YIELDING = {"Generator", "Iterator", "AsyncGenerator", "AsyncIterator"}
 # What takes one row out of a query, by the last part of its name.
 _ONE = {"first", "last", "get", "one", "one_or_none", "scalar", "scalar_one", "scalar_one_or_none",
         "earliest", "latest", "create", "afirst", "alast", "aget", "acreate", "get_or_404",
@@ -617,7 +618,9 @@ class Project:
                 found |= {Value("instance", *v.key) for v in
                           self.eval(file.loops[binding], file.path) if v.kind == "rows"}
             elif binding in file.withs:
-                found |= self.eval(file.withs[binding], file.path)
+                # with session_scope() as session: what it yields
+                found |= {Value("instance", *v.key) if v.kind == "rows" else v
+                          for v in self.eval(file.withs[binding], file.path)}
             elif binding in file.parts:
                 found |= self._part(*file.parts[binding], file.path)
             elif isinstance(binding, ast.expr) and not (
@@ -772,6 +775,10 @@ class Project:
                 if name == "Annotated":
                     inner = inner[:1]
                 return {v for part in inner for v in self.annotated(part, path)}
+            if name in _YIELDING and all(isinstance(part, (ast.Name, ast.Attribute)) for part in inner[:1]):
+                # -> Generator[Session]: of what is yielded, the first
+                return {v if v.kind == "ext" else Value("rows", *v.key)
+                        for v in self.annotated(inner[0], path)}
             if name in _MANY:
                 return {Value("rows", *v.key) for part in inner
                         for v in self.annotated(part, path) if v.kind in ("instance", "rows")}
@@ -851,7 +858,8 @@ class Project:
                 return self.of_request(node.attr, path) or found
             if path in self.pages and node not in file.called:  # without brackets
                 return {v for value in found for v in (
-                    self.called(value) if self.is_function(value) else (value,))}
+                    (value,) if not self.is_function(value) else
+                    self.called(value) if self.pages.calls(value) else ())}
             return found
         if isinstance(node, ast.Call):
             return self._call(node, file)
