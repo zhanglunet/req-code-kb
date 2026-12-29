@@ -449,7 +449,7 @@ class Chains(unittest.TestCase):
             "Loop": "public class Loop extends Pool { Loop() { } }\nclass Pool extends Loop { Pool() { } }\n",
             "Told": head + "public class Told extends Base {\n  Told() { super(1); }\n  Told(int n) { this(); }\n}\n",
             "AController": WEB + "@RestController class AController {\n"
-                "  @GetMapping(\"/a\") void a() { new Empty(); }\n  @GetMapping(\"/b\") void b() { new Full(); }\n"
+                "  @GetMapping(\"/a\") void a() { new Empty(); new Loop(); }\n  @GetMapping(\"/b\") void b() { new Full(); }\n"
                 "  @GetMapping(\"/c\") void c() { new Told(2); }\n}\n"})
         self.assertEqual({url[5:]: set(t) for url, t in found.items()}, {
             "a": {"audit"}, "b": {"audit", "own"}, "c": {"other"}})
