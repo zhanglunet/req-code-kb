@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [os.path.join(ROOT, "site"), os.path.join(ROOT, "tools")]
 
 import evaluation
+import home
 import site_graph
 import sitegen
 
@@ -28,10 +29,10 @@ class Site(unittest.TestCase):
         sitegen.build_site(ROOT / "site" / "sources.json", cls.out, "https://example.com")
 
     def test_links_and_images_of_the_docs(self):
-        pages = [self.out / "index.html", *sorted((self.out / "demo").rglob("index.html")),
+        pages = [self.out / "index.html", self.out / "developers" / "index.html", *sorted((self.out / "demo").rglob("index.html")),
                  self.out / "evaluation" / "index.html", self.out / "graph" / "index.html",
                  *sorted((self.out / "docs").glob("*.html"))]
-        self.assertEqual(len(pages), len(sitegen.DOCS) + 7)
+        self.assertEqual(len(pages), len(sitegen.DOCS) + 8)
         for page in pages:
             text = page.read_text(encoding="utf-8")
             for link in re.findall(r'(?:href|src)="([^"]+)"', text):
@@ -53,10 +54,10 @@ class Site(unittest.TestCase):
 
     def test_the_prompt_for_ai_tools(self):
         self.assertIn(f"{sitegen.RAW_URL}/docs/for-ai.md ", sitegen.ai_prompt())
-        # The README and the home page show the same text as the guide.
+        # The README and the page for developers show the same text as the guide.
         self.assertIn(sitegen.ai_prompt(), (ROOT / "README.md").read_text(encoding="utf-8"))
         self.assertIn(html.escape(sitegen.ai_prompt()),
-                      (self.out / "index.html").read_text(encoding="utf-8"))
+                      (self.out / "developers" / "index.html").read_text(encoding="utf-8"))
         self.assertIn("docs/for-ai.md", (self.out / "llms.txt").read_text(encoding="utf-8"))
 
     def test_the_graph(self):
@@ -93,11 +94,11 @@ class Site(unittest.TestCase):
             {"type": "unknown", "reason": "call", "from": "implementation:app.py::f@2", "detail": "secret()", **at}]
         data = site_graph.pack({"name": "x", "url": "https://example.com/x.git"}, rows)
         self.assertEqual(data["code"], [["f", 0, 3, 9, 2]])
-        self.assertEqual(data["edges"]["runs"], [[1, 2, 1, 1, [3]]])
+        self.assertEqual(data["edges"]["runs"], [[3, 1, 1, 1, [3]]])
         self.assertEqual(data["ways"], ["", "handler"])
         # The functions on the way tell the lines, not the entry.
-        self.assertEqual(data["edges"]["reads"], [[1, 3, 1, 0], [2, 3, 0, 0, [5, [-1, 1]]]])
-        self.assertEqual(data["unknown"], [["call", 2, 0, 3]])
+        self.assertEqual(data["edges"]["reads"], [[1, 2, 0, 0, [5, [-1, 1]]], [3, 2, 1, 0]])
+        self.assertEqual(data["unknown"], [["call", 1, 0, 3]])
         self.assertNotIn("secret", json.dumps(data))
 
     def test_what_a_project_is_built_with(self):
@@ -122,6 +123,19 @@ class Site(unittest.TestCase):
                 with self.subTest(project=project["id"], command=command, what=what):
                     self.assertIn((command, html.unescape(what).strip('"')), asked)
 
+    def test_the_example_on_the_home_page(self):
+        items = json.loads((ROOT / "site" / "demo" / "microblog" / "answers.json")
+                           .read_text(encoding="utf-8"))["items"]
+        answer = next(item for item in items if item["name"] == "CHAPTER 8")["impact"]["text"]
+        for names, _, _ in home.EXAMPLE:
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertIn(f"\n  {name}（", answer)
+
+    def test_no_commands_on_the_home_page(self):
+        page = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertNotRegex(page, r"pipx|npx|reqkb (?:impact|chain|trace)|--\w+ ")
+
     def test_the_scores(self):
         page = (self.out / "evaluation" / "index.html").read_text(encoding="utf-8")
         results = json.loads((ROOT / "tools" / "selfeval" / "results.json").read_text(encoding="utf-8"))
@@ -144,7 +158,7 @@ class Site(unittest.TestCase):
                          '<a href="c.md"><code>a_b</code></a> <strong><code>*d*</code></strong>')
 
     def test_install_commands_match_the_docs(self):
-        home = html.unescape((self.out / "index.html").read_text(encoding="utf-8"))
+        home = html.unescape((self.out / "developers" / "index.html").read_text(encoding="utf-8"))
         docs = "".join(path.read_text(encoding="utf-8") for path in (ROOT / "docs").glob("*.md"))
         commands = re.findall(r"^(?:.*<code>)?(pipx install .*?|npx skills add .*?|/plugin .*?)(?:</code>.*)?$", home, re.M)
         self.assertGreaterEqual(len(commands), 5)

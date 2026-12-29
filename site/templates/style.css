@@ -307,6 +307,13 @@ blockquote p { margin: 0; }
 
 .brand-name b { color: var(--accent); }
 
+.fullname { margin: 0 0 14px; color: var(--muted); font-size: 16px; }
+.fullname b { color: var(--accent); font-size: 20px; margin-right: 10px; }
+.fullname span { display: block; font-size: 14px; }
+.brand-en { font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.brand-name, .site-nav a { white-space: nowrap; }
+@media (max-width: 960px) { .header-inner .brand-tag { display: none; } }
+
 .brand-mark {
   color: var(--accent);
   flex-shrink: 0;
@@ -521,6 +528,7 @@ blockquote p { margin: 0; }
 .hf-code rect { fill: var(--ink); }
 .hf-code .hf-h, .hf-code .hf-s { fill: var(--bg); }
 .hero-fig path[class] { fill: none; stroke-width: 1.8; marker-end: url(#tip); }
+.hf-l-plain { stroke: var(--muted); marker-end: none !important; }
 .hf-l-req { stroke: var(--purple); }
 .hf-l-entry { stroke: var(--blue); }
 .hf-l-table { stroke: var(--accent); }
@@ -643,6 +651,24 @@ blockquote p { margin: 0; }
   .g3 { grid-template-columns: minmax(0, 1fr); }
   .page-home h2 { margin-top: 44px; }
 }
+
+.fig-people { grid-template-columns: 1fr 72px 0.8fr 72px 1.2fr; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tile ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; color: var(--muted); }
+.tile li + li { margin-top: 6px; }
+.tile .get { margin-top: 8px; color: var(--ink); }
+.ask-panel pre { white-space: pre-wrap; margin: 0; }
+.use-steps { margin: 14px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.7; color: var(--muted); }
+.use-steps li + li { margin-top: 12px; }
+.use-steps b { display: block; color: var(--ink); }
+.use-steps pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font-size: 13px; }
+.ask-panel h3 { margin: 22px 0 8px; font-size: 15px; }
+.shot { display: block; margin-top: 18px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.shot img { display: block; width: 100%; height: auto; border-radius: 8px; }
+@media (max-width: 900px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .fig-people { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) { .g2, .g4 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------------------------------------------------------- Evaluation */
 .page-evaluation { --chart: #2a78b5; }
@@ -1660,7 +1686,7 @@ pre.mermaid svg {
   .brand-tag { display: none; }
   .site-nav { gap: 2px; }
   .site-nav a { padding: 6px 6px; font-size: 13.5px; white-space: nowrap; }
-  .site-nav a:first-child, .site-nav a:nth-child(5), .site-nav a:nth-child(7) { display: none; }  /* the brand links home too */
+  .site-nav a:first-child, .site-nav a:nth-child(4), .site-nav a:nth-child(6) { display: none; }  /* the brand links home too */
   .brand { font-size: 15px; white-space: nowrap; }
   .header-inner { gap: 8px; }
   .icon-btn { flex-shrink: 0; }
