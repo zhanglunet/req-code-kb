@@ -68,6 +68,15 @@ and what was not is stated plainly for each item.
   knowledge pages link back to the click repository at the exact
   commit they were built from.
 
+## Online demo: healthchecks (BSD-3-Clause) and linkding (MIT)
+
+- `site/demo/healthchecks/` holds the output of reqkb on
+  healthchecks/healthchecks (BSD-3-Clause, copyright 2015 Pēteris Caune
+  and other contributors), and `site/demo/linkding/` that on
+  sissbruecker/linkding (MIT, copyright 2019 Sascha Ißbrücker), each at
+  the commit in `site/demo/projects.json`. The call chain pages contain
+  excerpts of their source; the licences are copied next to them.
+
 ## SWE-bench Verified — benchmark cases (data, downloaded on use)
 
 - Source: `princeton-nlp/SWE-bench_Verified` on Hugging Face.
