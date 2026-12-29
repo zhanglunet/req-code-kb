@@ -49,15 +49,27 @@ python3 sitegen.py --out /tmp/preview   # 换个输出目录也行
 图写在 `figures.py` 里。README 和 `docs/` 用的是它们的截图，改了图要按
 `tools/figure_images.js` 开头的说明重新生成。
 
+## 在线演示
+
+`demo/` 里是用 reqkb 查公开项目 microblog 得到的真实输出，网页只是把存好的答案显示出来，没有服务器。
+reqkb 的输出变了以后，重新生成并提交（约 1 分钟）：
+
+```bash
+python tools/site_demo.py /tmp/microblog
+```
+
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
 | `sitegen.py` | 生成器：标准库迷你 Markdown 渲染（标题、段落、列表、任务清单、GFM 表格、代码块、Mermaid）+ 建站 |
+| `home.py` | 首页内容：功能、场景、准确度、安装方式、常见问题。准确度从 `tools/selfeval/results.json` 读 |
+| `demo/` | 在线演示的数据，由 `tools/site_demo.py` 生成 |
 | `figures.py` | 首页的三张图：解决什么问题、怎么用、里面怎么工作 |
 | `sources.json` | 知识库来源清单 |
 | `templates/base.html` | 页面骨架 |
 | `templates/style.css` | 全站样式（浅色/深色主题与响应式排版） |
+| `templates/demo.html`、`templates/demo.js` | 在线演示的页面和查询 |
 | `templates/app.js` | 轻量交互增强（主题切换、Mermaid 主题同步、实时筛选、目录高亮） |
 | `assets/mermaid.min.js` | Mermaid v10.9.1（本地化，页面离线也能画调用链图） |
 | `dist/` | 生成产物：`index.html`、每来源一目录、每需求一页、`sitemap.xml` |

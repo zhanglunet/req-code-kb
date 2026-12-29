@@ -1,0 +1,28 @@
+<div class="demo">
+  <aside class="demo-side">
+    <h1>在线演示</h1>
+    <p class="muted">查公开项目 <a href="https://github.com/miguelgrinberg/microblog/tree/{{commit_full}}">microblog</a>，一个用 Flask 写的微博网站。它的每个提交对应教程的一章，每章加一个功能，这里把章号当作需求编号。</p>
+    <h2>跟着走一遍：改“关注”功能</h2>
+    <ol class="demo-steps">
+      <li><button type="button" data-ask="reqkb impact &quot;CHAPTER 8&quot;">这条需求改了哪些代码？</button></li>
+      <li><button type="button" data-ask="reqkb impact User.follow">改 User.follow 会影响谁？</button></li>
+      <li><button type="button" data-ask="reqkb chain &quot;POST /follow/&lt;username&gt;&quot;">“关注”接口写了哪些表？</button></li>
+      <li><button type="button" data-ask="reqkb chain followers">还有谁在用 followers 表？</button></li>
+    </ol>
+    <h2>全部可查的</h2>
+    <div id="demo-groups"></div>
+    <h2>reqkb 生成的网页</h2>
+    <p><a href="chain.html">调用链网页</a> · <a href="map.html">图谱网页</a></p>
+    <h2>说明</h2>
+    <p class="muted">共 {{count}} 个问题，答案是用 reqkb（提交 {{made_with}}）提前跑好的，原样显示，没有连服务器。运行时都加了 <code>--id 'Chapter \d+'</code>，这里省略。</p>
+    <p class="muted">microblog 的提交是 {{commit}}，© Miguel Grinberg，<a href="LICENSE-microblog.txt">MIT 许可</a>。</p>
+  </aside>
+  <section class="demo-main" aria-label="查询">
+    <div id="demo-thread" aria-live="polite"><noscript><p>这个演示需要 JavaScript。也可以直接打开<a href="chain.html">调用链网页</a>。</p></noscript></div>
+    <form id="demo-form">
+      <input id="demo-input" autocomplete="off" spellcheck="false" aria-label="要查的内容" placeholder="例如 /follow/alice、post 或 app/models.py">
+      <button type="submit" class="btn btn-primary">查询</button>
+    </form>
+  </section>
+</div>
+<script type="application/json" id="demo-data">{{data}}</script>

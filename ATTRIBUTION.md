@@ -35,6 +35,14 @@ and what was not is stated plainly for each item.
   (+32.8% reported in the paper) as the expansion rule — 1-hop
   neighbours always in, 2-hop filtered by PageRank. No code copied.
 
+## microblog — the project in the online demo (MIT)
+
+- Source: `miguelgrinberg/microblog` (MIT, Copyright (c) 2017 Miguel
+  Grinberg), commit `a975ef6`.
+- `site/demo/` holds what reqkb prints for it. `chain.html` contains
+  parts of its source code; the license is next to it in
+  `LICENSE-microblog.txt`.
+
 ## Evidence numbers (cited, not copied)
 
 - SWE-Explore (2026): context efficiency vs. downstream repair

@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from figures import figures_html
+from home import home_html
 
 ROOT = Path(__file__).resolve().parent
 CJK = r"\u4e00-\u9fff"
@@ -55,28 +55,23 @@ def _join_lines(lines: list[str]) -> str:
 
 def inline(text: str) -> str:
     """Inline markup: `code`, ![alt](src), [text](url), **bold**, *italic*."""
-    parts = re.split(r"(`[^`]+`)", text)
-    out: list[str] = []
-    for part in parts:
-        if len(part) >= 2 and part.startswith("`") and part.endswith("`"):
-            out.append("<code>" + html.escape(part[1:-1]) + "</code>")
-            continue
-        s = html.escape(part)
-        s = re.sub(
-            r"!\[([^\]]*)\]\(([^)\s]+)\)",
-            r'<img src="\2" alt="\1" loading="lazy">',
-            s,
-        )
-        s = re.sub(
-            r"\[([^\]]+)\]\(([^)\s]+)\)",
-            lambda m: '<a href="' + html.escape(m.group(2), quote=True)
-            + '">' + m.group(1) + "</a>",
-            s,
-        )
-        s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
-        s = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", s)
-        out.append(s)
-    return "".join(out)
+    # Code is set aside first, so that it can stand inside a link or bold text.
+    codes: list[str] = []
+
+    def keep(match: re.Match) -> str:
+        codes.append("<code>" + html.escape(match[1]) + "</code>")
+        return f"\0{len(codes) - 1}\0"
+
+    s = html.escape(re.sub(r"`([^`]+)`", keep, text))
+    s = re.sub(
+        r"!\[([^\]]*)\]\(([^)\s]+)\)",
+        r'<img src="\2" alt="\1" loading="lazy">',
+        s,
+    )
+    s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', s)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", s)
+    return re.sub(r"\0(\d+)\0", lambda m: codes[int(m[1])], s)
 
 
 def _split_row(line: str) -> list[str]:
@@ -473,6 +468,7 @@ DOCS_DIR = ROOT.parent / "docs"
 DOCS = (
     ("use-in-your-project", "安装、改代码前先查、写图谱文件、合并后自动更新网页，一共四步。"),
     ("for-ai", "让 Claude Code 等 AI 工具读这一页，自己完成接入，并在改代码前先查。"),
+    ("skills", "装进 Claude Code、Cursor、Codex 后，直接用一句话问，不用记命令。"),
     ("example-open-free-router", "一个公开项目接入后，网页和命令行里看到了什么。"),
     ("trace", "图谱文件的规则，以及怎么判断一个提交、一个函数属于哪条需求。"),
     ("chain", "从一个接口、任务或命令查到它经过的函数、SQL 和数据表，也能从表反查。"),
@@ -494,7 +490,9 @@ def doc_links(md: str) -> str:
         if path in shown:
             path = path.removesuffix(".md") + ".html"
         else:
-            path = f"{REPO_URL}/blob/main/" + posixpath.normpath("docs/" + path)
+            path = posixpath.normpath("docs/" + path)
+            view = "tree" if (ROOT.parent / path).is_dir() else "blob"
+            path = f"{REPO_URL}/{view}/main/{path}"
         return match[1] + path + mark + anchor + match[3]
 
     return _MD_LINK.sub(target, md)
@@ -552,6 +550,28 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
     return ["docs/", *(f"docs/{name}.html" for name, _ in DOCS)]
 
 
+def build_demo(out_dir: Path, generated: str) -> dict:
+    """demo/: questions about a public project, with the stored answers of
+    tools/site_demo.py, and the two pages reqkb made for it."""
+    out = out_dir / "demo"
+    out.mkdir()
+    for name in ("chain.html", "map.html", "LICENSE-microblog.txt"):
+        shutil.copy(ROOT / "demo" / name, out / name)
+    shutil.copy(ROOT / "templates" / "demo.js", out_dir / "assets" / "demo.js")
+    demo = json.loads((ROOT / "demo" / "answers.json").read_text(encoding="utf-8"))
+    # "<" cannot end the script element early when it is written as \\u003c.
+    data = json.dumps(demo, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    (out / "index.html").write_text(render_template(
+        "base.html", title="在线演示",
+        description="在浏览器里查一个公开项目：一条需求改了哪些代码，一个接口读写哪些表，改一个函数会影响谁。",
+        body_class="page-demo", root="../",
+        content=render_template("demo.html", commit=demo["commit"][:7], made_with=demo["made_with"],
+                                commit_full=demo["commit"], count=str(len(demo["items"])), data=data),
+        generated=generated, mermaid='<script src="../assets/demo.js" defer></script>'),
+        encoding="utf-8")
+    return demo
+
+
 def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     config = json.loads(config_path.read_text(encoding="utf-8"))
     generated = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M CST")
@@ -563,12 +583,12 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     shutil.copy(ROOT / "templates" / "app.js", out_dir / "assets" / "app.js")
 
     doc_urls = build_docs(out_dir, generated)
+    demo = build_demo(out_dir, generated)
 
     mermaid_js = '<script src="{{root}}assets/mermaid.min.js"></script>'
     all_pages: list[dict] = []
     l2_urls: list[str] = []
     index_sections: list[str] = []
-    grand_total_files = 0
     for src in config["sources"]:
         kb_dir = Path(src["kb_dir"])
         if not kb_dir.is_absolute():
@@ -599,7 +619,6 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
             files = index.get(req_id, {}).get("files", [])
             file_count = len(files) or count_table_rows(raw)
             total_files += file_count
-            grand_total_files += file_count
             level_m = re.search(r"分级：(\w+)", raw)
             shared = index.get(req_id, {}).get("shared_with", [])
             home_shared_chips = [
@@ -719,55 +738,12 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
             f'<div class="cards">{"".join(cards)}</div></section>'
         )
 
-    hero = (
-        '<section class="hero">'
-        '<p class="hero-kicker">Requirement-Driven Code Knowledge Base</p>'
-        '<h1>需求代码知识库</h1>'
-        '<p class="lead"><strong>req-code-kb</strong>（requirement · code · knowledge base）：'
-        '按需求构建“最小完备上下文”——做一道菜只备齐这道菜要用的料，不把整个仓库倒给读者或大模型。</p>'
-        '<div class="hero-actions">'
-        '<a class="btn btn-primary" href="#overview">三张图看懂 ↓</a>'
-        '<a class="btn btn-secondary" href="#catalog">浏览全部知识页</a>'
-        '<a class="btn btn-secondary" href="docs/index.html">使用文档</a>'
-        '<a class="btn btn-secondary" href="https://github.com/zhanglunet/req-code-kb" target="_blank" rel="noopener noreferrer">查看工具仓库</a>'
-        '</div>'
-        '<div class="stats-strip">'
-        f'<div class="stat-item"><span class="stat-value">{len(config["sources"])}</span><span class="stat-label">已接入源仓库</span></div>'
-        f'<div class="stat-item"><span class="stat-value">{len(all_pages)}</span><span class="stat-label">沉淀知识页</span></div>'
-        f'<div class="stat-item"><span class="stat-value">{grand_total_files}</span><span class="stat-label">关联代码文件</span></div>'
-        '<div class="stat-item"><span class="stat-value">8,000</span><span class="stat-label">单页 Token 预算上限</span></div>'
-        '</div></section>'
-    )
-
-    pillars = (
-        '<section class="pillars" aria-label="核心特性">'
-        '<div class="pillar"><span class="pillar-num">01 · 这是什么</span>'
-        '<h2>按需求挑出最小完备上下文</h2>'
-        '<p>零依赖 Python 工具，融合代码仓库、需求文档与群消息三路来源，给每个需求沉淀刚好够讲清楚、改得动、验得过的知识页。</p></div>'
-        '<div class="pillar"><span class="pillar-num">02 · 解决什么问题</span>'
-        '<h2>告别整仓倒灌与噪声淹没</h2>'
-        '<p>把“找相关文件”做成可重复流程：抽标识符当种子，沿调用图取 1 跳邻居，按 PageRank 筛 2 跳，8000 tokens 预算截断并人工确认。</p></div>'
-        '<div class="pillar"><span class="pillar-num">03 · 一页里有什么</span>'
-        '<h2>从需求原文到回流记录</h2>'
-        '<p>包含需求原文、精确到提交的相关文件表、Mermaid 调用链图、影响面、群消息佐证与验收清单；做完后真实改动记回页末。</p></div>'
-        '</section>'
-    )
-
-    use = (
-        '<section class="panel use-panel" id="use">'
-        '<h2>在你的项目里用</h2>'
-        '<p>查一条需求改了哪些代码、改一个文件会波及哪里。把这段话发给 Claude Code 等 AI 编程工具，让它帮你接入：</p>'
-        f'<pre><code>{html.escape(ai_prompt())}</code></pre>'
-        '<p>想自己动手，看<a href="docs/use-in-your-project.html">四步教程</a>；'
-        '想先看效果，看<a href="docs/example-open-free-router.html">真实项目的例子</a>。</p>'
-        '</section>'
-    )
-
     catalog = (
-        '<section id="catalog">'
+        '<section>'
         '<div class="catalog-head">'
-        '<div><h2>知识库目录</h2>'
-        '<p class="muted">按来源仓库组织，支持关键词即时筛选</p></div>'
+        '<div><h2 id="catalog">单条需求的知识页</h2>'
+        f'<p class="sub">输入一份需求文档，按篇幅挑出相关代码，附调用关系图。这里有 {len(all_pages)} 页示例，'
+        f'来自 {len(config["sources"])} 个来源。</p></div>'
         + SEARCH_BOX_HTML +
         '</div>'
         + "".join(index_sections) +
@@ -777,11 +753,10 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
 
     methodology = (
         '<section class="method-section" id="how-it-works">'
-        '<h2>建库流程与盲测验证</h2>'
-        '<p class="muted">新需求进来重复同一套命令即可沉淀入站，无需手写任何 HTML。</p>'
+        '<h3>知识页怎么生成，挑得准不准</h3>'
         '<div class="method-grid">'
         '<div class="panel">'
-        '<h3>怎么用：从需求文档到知识页</h3>'
+        '<h4>从需求文档到知识页</h4>'
         '<p>按需求大小选分级（<code>--level full</code> 完整、<code>lite</code> 轻量、<code>vibe</code> 随手），沉淀后重跑生成器自动入站。</p>'
         + FLOW_HTML +
         '<div class="cmd-list">'
@@ -791,7 +766,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<div class="cmd-item"><code>reqkb harvest</code><span>把真实改动回流记入知识页</span></div>'
         '</div></div>'
         '<div class="panel">'
-        '<h3>凭什么可信：pallets/click 盲测</h3>'
+        '<h4>pallets/click 盲测</h4>'
         '<p>拿两个已合并 PR 当考题，仅输入需求描述、仓库回到改动前提交，对照真实改动文件。详见'
         '<a href="https://github.com/zhanglunet/req-code-kb/blob/main/docs/mvp-plan.md" target="_blank" rel="noopener noreferrer">盲测方法说明</a>。</p>'
         + BLIND_SVG +
@@ -801,10 +776,10 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
     home = render_template(
         "base.html",
         title="首页",
-        description="req-code-kb 需求代码知识库：按需求构建最小完备上下文，结合调用图与 PageRank 沉淀结构化代码知识页。",
+        description="reqkb 从 Git 提交和源码里算出需求、代码、接口和数据表的关系：改代码之前，先看它为哪些需求改过、会波及哪里。",
         body_class="page-home",
         root="",
-        content=hero + figures_html() + use + pillars + catalog + methodology,
+        content=home_html(prompt=ai_prompt(), catalog=catalog + methodology, demo=demo),
         generated=generated,
         mermaid="",
     )
@@ -814,7 +789,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*doc_urls, "demo/", *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages
