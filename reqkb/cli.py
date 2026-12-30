@@ -46,6 +46,7 @@ from urllib.parse import quote
 from . import __version__, byname, capabilities, chain, confirm, draft, explain, facts, flow, impact, ontology, \
     pending, schema
 from .atoms import KINDS, Snapshot, SnapshotError, _lines, build_snapshot, one_at_a_time
+from .coverage import percent
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import decode_text, parse_repo
@@ -202,6 +203,11 @@ def cmd_build(args) -> int:
             how = "标题" if entry["path"] in ctx.by_title else f"{entry['hop']}跳"
             print(f"  [{how}] {entry['path']} "
                   f"score={entry['score']} tokens={entry['tokens']}")
+        if ctx.coverage and ctx.coverage.share is not None:
+            gaps = "、".join(gap.term for gap in ctx.coverage.gaps)
+            more = " 等" if ctx.coverage.total > len(ctx.coverage.gaps) else ""
+            print(f"需求词覆盖率 {percent(ctx.coverage.share)}"
+                  + (f"，没覆盖 {ctx.coverage.total} 个：{gaps}{more}" if gaps else ""))
         if not args.yes and sys.stdin.isatty():
             answer = input("确认把这份上下文入库沉淀？[y/N] ").strip().lower()
             if answer not in ("y", "yes"):

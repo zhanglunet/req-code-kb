@@ -74,7 +74,7 @@ class RebuildTest(unittest.TestCase):
         harvest(self.kb, "r1", ["alpha.py"], date="2026-01-01")
         self.build("r1", text)
         page = self.page("r1")
-        self.assertEqual(page.count("quoted"), 1)
+        self.assertEqual(page.count("\n\nquoted\n"), 1)
         self.assertEqual(page.count("2026-01-01"), 1)
 
     def test_shared_with_follows_current_files(self):

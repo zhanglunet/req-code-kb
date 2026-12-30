@@ -1,4 +1,4 @@
-{"type":"meta","req_id":"req-core","generated_at":"2026-12-23T08:57:44+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":8000,"file_count":10,"tool":"reqkb"}
+{"type":"meta","req_id":"req-core","generated_at":"2026-12-30T16:37:32+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":8000,"file_count":10,"tool":"reqkb","coverage":1.0,"uncovered":[],"uncovered_total":0}
 {"type":"file","path":"cli-anything-plugin/HARNESS.md","tokens":1500,"reason":"seed","hop":0,"score":57.027,"shared_with":["req-overview","req-selling"]}
 {"type":"file","path":"docs/PREVIEW_PROTOCOL.md","tokens":1500,"reason":"seed","hop":0,"score":35.638,"shared_with":[]}
 {"type":"file","path":"cli-anything-plugin/commands/validate.md","tokens":1091,"reason":"doc","hop":0,"score":34.667,"anchor":"cli-anything:validate Command / What This Command Validates","lines":"L25-L93","shared_with":[]}
