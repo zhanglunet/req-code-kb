@@ -12,10 +12,14 @@ import math
 import re
 from collections import Counter
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from .graph import CallGraph, Group, Node, file_scores, pagerank
 from .parse import FileInfo
 from .treesitter import normalize_sql_identifier
+
+if TYPE_CHECKING:
+    from .coverage import Coverage
 
 STOPWORDS = {
     "the", "a", "an", "and", "or", "to", "of", "in", "for", "with",
@@ -416,6 +420,8 @@ class Context:
         # Impact analysis: seed file -> top callers of its seed symbols
         # ("caller_path:caller_symbol"), i.e. what breaks if you touch it.
         self.impact: dict[str, list[str]] = {}
+        # What the requirement asks about and the files do not contain.
+        self.coverage: Coverage | None = None
 
     def file_paths(self) -> list[str]:
         return [f["path"] for f in self.files]
@@ -477,7 +483,8 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     level picks the depth: full goes 2 hops, lite 1 hop, vibe seeds only.
     budget_tokens overrides the level's budget when given explicitly.
     """
-    from .topic import nearest, title_of  # needs this module itself
+    from .coverage import measure  # both need this module itself
+    from .topic import nearest, title_of
 
     if level not in LEVELS:
         raise ValueError(f"unknown level {level!r} (full/lite/vibe)")
@@ -778,6 +785,10 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         ctx.files.append(entry)
         ctx.total_tokens += tokens
     _compute_impact(ctx, seed_nodes, graph, rank)
+    # A heading that is only the id of the document asks for nothing.
+    heading, _, rest = req_text.lstrip().partition("\n")
+    asked = rest if heading.strip("# ") == req_id else req_text
+    ctx.coverage = measure(files, index, asked, ctx.file_paths(), scores)
     return ctx
 
 

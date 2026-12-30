@@ -1,4 +1,4 @@
-{"type":"meta","req_id":"req-overview","generated_at":"2026-12-23T08:58:03+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7758,"file_count":10,"tool":"reqkb"}
+{"type":"meta","req_id":"req-overview","generated_at":"2026-12-30T16:37:47+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7758,"file_count":10,"tool":"reqkb","coverage":0.9648,"uncovered":[{"term":"skill_generation","weight":10.542,"files":1,"example":"skill_generation/tests/test_skill_path.py"}],"uncovered_total":1}
 {"type":"file","path":"cli-anything-plugin/HARNESS.md","tokens":1500,"reason":"seed","hop":0,"score":47.828,"shared_with":["req-core","req-selling"]}
 {"type":"file","path":"cli-hub/cli_hub/matrix.py","tokens":242,"reason":"seed","hop":0,"score":31.83,"shared_with":["req-hub","req-selling"]}
 {"type":"file","path":"README.md","tokens":1500,"reason":"doc","hop":0,"score":70.129,"anchor":"🚀 Quick Start","lines":"L181-L785","shared_with":["req-hub","req-selling"]}

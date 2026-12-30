@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 
+from .coverage import Coverage, percent
 from .graph import Node
 from .retrieve import LEVELS, Context
 
@@ -65,6 +66,7 @@ def render_page(ctx: Context, repo_url: str, ref: str,
         f"共 {len(ctx.files)} 个文件，约 {ctx.total_tokens} tokens（预算内）"
         f"，分级：{ctx.level}——{LEVELS[ctx.level]['label']}。",
         "",
+        *_coverage_section(ctx.coverage),
         "## 调用链",
         "",
         "```mermaid",
@@ -119,6 +121,35 @@ def render_page(ctx: Context, repo_url: str, ref: str,
     return "\n".join(lines) + "\n"
 
 
+def _coverage_section(coverage: Coverage | None) -> list[str]:
+    if coverage is None:
+        return []
+    lines = ["## 未覆盖", ""]
+    if coverage.share is None:
+        lines.append("需求里没有可以对照的代码标识符或英文词，算不出覆盖率。")
+    elif not coverage.total:
+        lines.append("需求词覆盖率 100%：需求点名的标识符和英文词，在上面的文件里都能找到。")
+    else:
+        lines += [
+            f"需求词覆盖率 {percent(coverage.share)}（越少见的词权重越高）。"
+            "下面这些在上面的文件里找不到，动手前先确认是否要补看：",
+            "",
+        ]
+        for gap in coverage.gaps:
+            term = f"`{gap.term}`" if gap.named else gap.term
+            if gap.files:
+                where = f"另有 {gap.files} 个文件提到，先看 `{gap.example}`"
+            else:
+                where = "读入的文件里都没有" + (
+                    "，可能是要新加的，或者代码里叫别的名字" if gap.named else "")
+            lines.append(f"- {term}：{where}")
+        if coverage.total > len(coverage.gaps):
+            lines.append(f"- 另有 {coverage.total - len(coverage.gaps)} 个权重更低的没有列出")
+    if coverage.chinese:
+        lines += ["", "中文描述不参与计算，要人工对照。"]
+    return [*lines, ""]
+
+
 def _mermaid_edges(ctx: Context) -> list[tuple[str, str]]:
     """Seed symbol -> its 1-hop callees, as Mermaid-safe node ids."""
     edges: list[tuple[str, str]] = []
@@ -170,7 +201,10 @@ def render_manifest(ctx: Context, source_sha: str,
     made it score (issue #12), "title" when only the requirement's
     title led to it, otherwise its hop distance from a seed. Neighbours also carry `via`, the symbol whose edge first
     reached them. Field order is fixed; the only field that varies
-    between identical builds is `generated_at`.
+    between identical builds is `generated_at`. `coverage` is the
+    share the page rounds down to a percentage (null when there is
+    nothing to compare); `uncovered` holds the listed features, and
+    `uncovered_total` counts those beyond the list too.
     """
     meta = {
         "type": "meta",
@@ -182,6 +216,13 @@ def render_manifest(ctx: Context, source_sha: str,
         "file_count": len(ctx.files),
         "tool": "reqkb",
     }
+    if ctx.coverage is not None:
+        meta["coverage"] = ctx.coverage.share
+        meta["uncovered"] = [
+            {"term": gap.term, "weight": gap.weight, "files": gap.files, "example": gap.example}
+            for gap in ctx.coverage.gaps
+        ]
+        meta["uncovered_total"] = ctx.coverage.total
     lines = [json.dumps(meta, ensure_ascii=False, separators=(",", ":"))]
     for entry in ctx.files:
         path = entry["path"]

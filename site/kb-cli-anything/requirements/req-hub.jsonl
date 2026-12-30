@@ -1,4 +1,4 @@
-{"type":"meta","req_id":"req-hub","generated_at":"2026-12-23T08:57:53+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7466,"file_count":10,"tool":"reqkb"}
+{"type":"meta","req_id":"req-hub","generated_at":"2026-12-30T16:37:40+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7466,"file_count":10,"tool":"reqkb","coverage":1.0,"uncovered":[],"uncovered_total":0}
 {"type":"file","path":"cli-hub/cli_hub/registry.py","tokens":516,"reason":"seed","hop":0,"score":51.168,"shared_with":["req-overview"]}
 {"type":"file","path":"cli-hub/cli_hub/installer.py","tokens":412,"reason":"seed","hop":0,"score":82.217,"shared_with":["req-overview","req-selling"]}
 {"type":"file","path":"cli-hub/cli_hub/matrix.py","tokens":1056,"reason":"seed","hop":0,"score":33.882,"shared_with":["req-overview","req-selling"]}
