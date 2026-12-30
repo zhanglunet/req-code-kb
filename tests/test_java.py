@@ -135,6 +135,12 @@ class Chains(unittest.TestCase):
                 "  public void addInterceptors(InterceptorRegistry registry) {\n"
                 "    registry.addInterceptor(login()).addPathPatterns(\"/**\").excludePathPatterns(OPEN);\n  }\n}\n"})
         self.assertEqual(found, {"GET /orders": {"orders": "r", "users": "r"}, "GET /open/orders": {"orders": "r"}})
+        found = self.chains({
+            "Web": "import org.springframework.web.servlet.config.annotation.*;\nimport org.springframework.context.annotation.*;\n"
+                "@Configuration class Web implements WebMvcConfigurer {\n"
+                "  public void addInterceptors(InterceptorRegistry registry) {\n"
+                "    registry.addInterceptor(new LoginInterceptor()).addPathPatterns(System.getenv(\"PATHS\"));\n  }\n}\n"})
+        self.assertFalse(any("users" in v for v in found.values()))  # for which paths is not known
 
     def test_filters(self):
         filters = "import jakarta.servlet.*;\n%sclass %s implements Filter {\n  Users users;\n" \
@@ -196,6 +202,10 @@ class Chains(unittest.TestCase):
                 found = self.chains({**self.ORDER, "Logged": "public @interface Logged {}\n",
                                      "OrderController": controller, "Log": aspect % cut})
                 self.assertEqual(sorted(k[4:] for k, v in found.items() if "users" in v), on)
+        found = self.chains({"Log": aspect.replace("@Component ", "") % "within(shop.OrderController)"})
+        self.assertFalse(any("users" in v for v in found.values()))  # not made by Spring
+        found = self.chains({"Log": aspect.replace("@Component ", "") % "within(shop.OrderController)"})
+        self.assertFalse(any("users" in v for v in found.values()))  # not made by Spring
 
     def test_an_aspect_of_a_service(self):
         """Calls from outside run it, also by way of an interface; this.save() does not."""

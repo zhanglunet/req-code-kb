@@ -115,7 +115,8 @@ class Around:
                 listed = project.annotations(made["annotations"])
                 if (given := listed.get("WebFilter")) is not None:
                     value = given.get("urlPatterns", given.get("value"))
-                    self._add(found, on, _FILTERS, self._servlet(self._texts(path, value, on)), (), path)
+                    self._add(found, on, _FILTERS, self._servlet(
+                        self._only(path, [value], on) if value is not None else ()), (), path)
                 elif listed.keys() & {"Component", "Service"}:
                     self._add(found, on, _FILTERS, (), (), path, "bean")
         # Spring Boot runs each filter that is a bean, for all paths, unless
@@ -142,9 +143,7 @@ class Around:
             elif call[2] in ("securityMatcher", "antMatcher", "mvcMatcher", "regexMatcher") and self._is_http(before) \
                     or call[2] in ("antMatchers", "mvcMatchers", "requestMatchers") and before[0] == "c" and (
                         before[2] == "requestMatchers" and not before[3]):
-                texts = [t for a in call[3] for t in self._texts(path, a, on)]
-                # Not readable: for no path, rather than for all.
-                only += texts if texts and call[2] != "regexMatcher" else ["/<unknown>"]
+                only += self._only(path, call[3], on) if call[3] and call[2] != "regexMatcher" else ["/<unknown>"]
         return _Chain(tuple(only), filters, path, order)
 
     def _order(self, path: str, method: dict, made: dict) -> int | None:
@@ -175,6 +174,11 @@ class Around:
         found = self.project.texts(path, number, on) if number is not None else []
         return tuple(t for t in found if t and HOLE not in t)
 
+    def _only(self, path: str, numbers: list[int], on: JType) -> list[str]:
+        """The paths something is for. One that cannot be read is for no
+        path here: without it, it would seem to be for all."""
+        return [t for n in numbers for t in self._texts(path, n, on) or ("/<unknown>",)]
+
     def _interceptors(self, path: str, on: JType, calls: list[tuple[int, list]]) -> Iterator[Hook]:
         """registry.addInterceptor(x).addPathPatterns("/**").excludePathPatterns("/login")"""
         for number, node in calls:
@@ -188,8 +192,10 @@ class Around:
                     while inner is not None and inner != number and self.project.node(path, inner)[0] == "c":
                         inner = self.project.node(path, inner)[1]
                     if inner == number:
-                        texts = [t for a in other[3] for t in self._texts(path, a, on)]
-                        (only if other[2] == "addPathPatterns" else never).extend(texts)
+                        if other[2] == "addPathPatterns":
+                            only += self._only(path, other[3], on)
+                        else:  # most paths are not left out, so one not readable changes little
+                            never += [t for a in other[3] for t in self._texts(path, a, on)]
             found: list[Hook] = []
             self._add(found, self.project.args(path, node[3][:1], on)[0], _INTERCEPTS, tuple(only), tuple(never), path)
             yield from found
@@ -206,7 +212,7 @@ class Around:
                 given.append(node[2][0])
         for number in given:
             only = [t for _, node in calls if node[0] == "c" and node[2] in ("addUrlPatterns", "setUrlPatterns")
-                    for a in node[3] for t in self._texts(path, a, on)]
+                    for t in self._only(path, node[3], on)]
             if (one := self._filter(path, number, on)) is not None:
                 self.registered.add(one.name)
                 if not any(node[0] == "c" and node[2] == "setEnabled" and node[3]
@@ -234,7 +240,8 @@ class Around:
         project, found = self.project, []
         for key, made in project.types.items():
             path = project.paths[key]
-            if is_test_file(path) or "Aspect" not in project.annotations(made["annotations"]):
+            if is_test_file(path) or "Aspect" not in project.annotations(made["annotations"]) \
+                    or not project.is_bean(key):  # Spring does not run it by itself
                 continue
             for number in made["methods"]:
                 method = project.method(path, number)
