@@ -162,6 +162,11 @@ class Chains(unittest.TestCase):
                                 ["/open/orders"]),
                                ("disabled", {"Web": registered.replace("    return", "    bean.setEnabled(false);\n    return")}, []),
                                ("nowhere", {"Web": "class Web {}\n"}, []),
+                               ("first", {"Web": security + chain % ("Web", '.antMatcher("/**")' + login),
+                                          "Open": security + "@org.springframework.core.annotation.Order(1) "
+                                          + chain % ("Open", '.antMatcher("/open/**")')}, ["/orders"]),
+                               ("last", {"Web": security + "@org.springframework.core.annotation.Order(0) "
+                                         + chain % ("Web", '.antMatcher("/**")' + login)}, ["/open/orders", "/orders"]),
                                ("another", {"Web": security + chain % ("Web", login),
                                             "Open": security + chain % ("Open", '.securityMatcher("/open/**")')}, ["/orders"])):
 
@@ -180,6 +185,9 @@ class Chains(unittest.TestCase):
                         ("within(shop..*) && !@annotation(Logged)", ["/b", "/c/{id}"]), ("execution(* other..*.*(..))", []),
                         ("execution(String shop.*.*(..))", ["/c/{id}"]), ("execution(void shop.*.*(..))", []),
                         ("execution(* shop.*.*(java.lang.Long, ..))", ["/c/{id}"]),
+                        ("within(shop.*Controller) && args(java.lang.Long, ..)", ["/c/{id}"]),
+                        ("within(shop.*Controller) && args(String, ..)", []), ("within(shop.*Controller) && args()", ["/a", "/b"]),
+                        ("within(shop.*Controller) && !args(Long, ..)", ["/a", "/b"]),
                         ("execution(* shop.*.*(Long, String...))", ["/c/{id}"]),
                         ("execution(* shop.*.*(String, ..))", []), ("execution(* shop.*Controller.*())", ["/a", "/b"]),
                         ("execution(java.util.List<String> shop.*.*(..))", []),

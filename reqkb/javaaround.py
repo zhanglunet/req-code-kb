@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
-from .javaproject import JavaProject, JType, Target, is_test_file
+from .javaproject import _BOXED, _PLAIN, JavaProject, JType, Target, is_test_file
 from .sqltables import HOLE
 
 _INTERCEPTS = ("preHandle", "postHandle", "afterCompletion")
@@ -35,11 +35,18 @@ class Hook(NamedTuple):
 
 class _Chain(NamedTuple):
     """One of Spring Security. A request goes through the first that is for
-    its path; one for certain paths is taken to come before one for all."""
+    its path. Of two in the same order, or in one that cannot be read, one
+    for certain paths is taken to come before one for all."""
 
     only: tuple[str, ...]
     filters: list[JType]
     home: str
+    order: int | None  # None if not readable
+
+    def after(self, other: _Chain) -> bool:
+        if None not in (self.order, other.order) and self.order != other.order:
+            return self.order > other.order
+        return bool(other.only) and not self.only
 
 
 class Advice(NamedTuple):
@@ -103,7 +110,7 @@ class Around:
                     found += self._interceptors(path, on, calls)
                 found += self._registered(path, on, method, calls)
                 if any(p[0] and p[0][0].rpartition(".")[2] == "HttpSecurity" for p in method["params"]):
-                    chains.append(self._chain(path, on, calls))
+                    chains.append(self._chain(path, on, calls, self._order(path, method, made)))
             if not project.is_abstract(key) and self._is_filter(on):
                 listed = project.annotations(made["annotations"])
                 if (given := listed.get("WebFilter")) is not None:
@@ -115,13 +122,13 @@ class Around:
         # it is registered another way; also one that is in a chain too.
         found = [hook for hook in found if hook.how != "bean" or hook.targets[0].on.name not in self.registered]
         for chain in chains:
-            others = () if chain.only else tuple(
-                p for other in chains if self.together(other.home, chain.home) for p in other.only)
+            others = tuple(p for other in chains if chain.after(other) and self.together(other.home, chain.home)
+                           for p in other.only or ("/**",))
             for one in chain.filters:
                 self._add(found, one, _FILTERS, chain.only, others, chain.home)
         return list(dict.fromkeys(found))
 
-    def _chain(self, path: str, on: JType, calls: list[tuple[int, list]]) -> _Chain:
+    def _chain(self, path: str, on: JType, calls: list[tuple[int, list]], order: int | None) -> _Chain:
         """http.securityMatcher("/api/**").addFilterBefore(filter, …)"""
         node = self.project.node
         only: list[str] = []
@@ -138,7 +145,14 @@ class Around:
                 texts = [t for a in call[3] for t in self._texts(path, a, on)]
                 # Not readable: for no path, rather than for all.
                 only += texts if texts and call[2] != "regexMatcher" else ["/<unknown>"]
-        return _Chain(tuple(only), filters, path)
+        return _Chain(tuple(only), filters, path, order)
+
+    def _order(self, path: str, method: dict, made: dict) -> int | None:
+        for listed in (method["annotations"], made["annotations"]):
+            if (given := self.project.annotations(listed).get("Order")) is not None and "value" in given:
+                node = self.project.node(path, given["value"])
+                return int(node[2]) if node[0] == "k" and node[2:] and str(node[2]).isdigit() else None
+        return 2 ** 31 - 1 if "Bean" in self.project.annotations(method["annotations"]) else 100  # as Spring does
 
     @staticmethod
     def _is_http(before: list) -> bool:
@@ -256,14 +270,14 @@ class Around:
         if not (m := re.fullmatch(r"(@?[\w.]+)\s*\((.*)\)", text, re.S)):
             return unknown
         name, inside = m[1], m[2].strip()
+        types = {p[1]: p[0][0] for p in method["params"] if p[0]}
         if name in ("@annotation", "@within", "@target"):
-            types = {p[1]: p[0][0] for p in method["params"] if p[0]}
             wanted = types.get(inside, inside).rpartition(".")[2]
             if name == "@annotation":
                 return lambda target: wanted in self.project.annotations(self.project.of(target)["annotations"])
             return lambda target: wanted in self.project.annotations(self.project.types[target.owner]["annotations"])
-        if name == "args":  # only gives names to what is passed
-            return lambda target: True
+        if name == "args":
+            return self._args([types.get(p.strip(), p.strip()) for p in inside.split(",")] if inside else [], key)
         if name == "within":
             return lambda target: self._is_type(inside, target)
         if name == "execution":
@@ -281,6 +295,36 @@ class Around:
                     return self._pointcut(said, one.name, other if other["params"] else method, depth + 1)
         return unknown
 
+    def _args(self, wanted: list[str], key: str) -> Callable[[Target], bool | None]:
+        """args(id, ..): what is passed, by its class at run time, which the
+        declared one tells only in part."""
+        project = self.project
+
+        def one(want: str, param: list, target: Target) -> bool | None:
+            if want == "*" or want.rpartition(".")[2] == "Object":
+                return True
+            made = project.type_of(param[0], target.path, project.types[target.owner]["name"], project.bound(target.on)) \
+                if param[0] else None
+            if made is None or any(c in want for c in "<>[]+*") or made.dims:
+                return None
+            last = want.rpartition(".")[2]
+            if any(t.last == last for t in (project.lineage(made) if made.ours else [made])):
+                return True
+            boxed = _BOXED.get(last, last), _BOXED.get(made.last, made.last)
+            if boxed[0] == boxed[1]:
+                return True
+            return False if made.last in _PLAIN and made.last != "Number" else None
+
+        def fits(target: Target) -> bool | None:
+            if wanted.count("..") > 1:
+                return None
+            given = project.of(target)["params"]
+            if (pairs := _paired(wanted, given)) is None:
+                return False
+            said = [one(want, param, target) for want, param in pairs]
+            return False if False in said else None if None in said else True
+        return fits
+
     def _execution(self, text: str) -> Callable[[Target], bool | None] | None:
         """public * com.shop..*Service.add*(..)"""
         if not (m := re.fullmatch(r"((?:@\S+\s+)*)(.*?)([^\s()]+)\s*\((.*?)\)(?:\s*throws.*)?", text.strip(), re.S)):
@@ -296,16 +340,8 @@ class Around:
         def fits(target: Target) -> bool:
             made = self.project.of(target)
             given = [p[0] for p in made["params"]]
-            if ".." in params:
-                at = params.index("..")
-                last = len(params) - at - 1
-                if len(given) < at + last:
-                    return False
-                pairs = [*zip(params[:at], given), *zip(params[at + 1:], given[len(given) - last:])]
-            elif len(params) != len(given):
+            if (pairs := _paired(params, given)) is None:
                 return False
-            else:
-                pairs = [*zip(params, given)]
             if not named.match(made["name"]) or not all(_same_type(a, b) for a, b in [(words[-1], made["returns"]), *pairs]):
                 return False
             if "public" in words and self.project.types[target.owner]["kind"] != "interface" and "public" not in made["mods"]:
@@ -321,6 +357,17 @@ class Around:
         owners = [t.name for t in self.project.lineage(target.on) if t.ours] if below else [target.owner]
         return any(shape.match(f"{self.project.modules[self.project.paths[k]].package}.{self.project.types[k]['name']}")
                    for k in owners)
+
+
+def _paired(wanted: list[str], given: list) -> list[tuple] | None:
+    """Each pattern with its parameter, where ".." is any number of them."""
+    if ".." not in wanted:
+        return [*zip(wanted, given)] if len(wanted) == len(given) else None
+    at = wanted.index("..")
+    last = len(wanted) - at - 1
+    if len(given) < at + last:
+        return None
+    return [*zip(wanted[:at], given), *zip(wanted[at + 1:], given[len(given) - last:])]
 
 
 def _same_type(pattern: str, made: list | None) -> bool:
