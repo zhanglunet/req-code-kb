@@ -82,6 +82,13 @@ def _short_entry(row: list, limit: int = 24) -> str:
     return label if len(label) <= limit else label[: limit - 1] + "…"
 
 
+def layer_of(path: str, layers: list[list[str]]) -> int:
+    """Which layer's directories hold the file, the deepest one first; -1 for none."""
+    found = [(len(d), i) for i, dirs in enumerate(layers) for d in dirs
+             if path == d or path.startswith(d.rstrip("/") + "/")]
+    return max(found)[1] if found else -1
+
+
 class GraphIndex:
     """Read-only indexed view over one packed site/graph/<project>.json."""
 
@@ -291,6 +298,30 @@ class GraphIndex:
             "writes": writes,
             "table_steps": table_steps,
         }
+
+    def layer_links(self, layers: list[list[str]]) -> Counter:
+        """(from, to) -> certain edges where code of one layer runs, calls or uses another's."""
+        f_off, c_off, t_off, e_off = (self.offsets[k] for k in ("file", "code", "table", "entry"))
+        of_file = [layer_of(path, layers) for path in self.file_paths]
+
+        def layer(nid: int) -> int:
+            if f_off <= nid < f_off + self.counts["file"]:
+                fi = nid - f_off
+            elif c_off <= nid < t_off:
+                fi = self.data["code"][nid - c_off][1]
+            elif e_off <= nid < e_off + self.counts["entry"]:
+                fi = self.data["entry"][nid - e_off][4]
+            else:
+                return -1
+            return of_file[fi] if fi >= 0 else -1
+
+        links: Counter = Counter()
+        for et in ("runs", "calls", "uses"):
+            for src, dst, sure, *_ in self.data.get("edges", {}).get(et, []):
+                a, b = layer(src), layer(dst)
+                if sure and a != b and -1 not in (a, b):
+                    links[a, b] += 1
+        return links
 
     def tables_reached(self, start: int) -> dict[tuple[str, str], int]:
         """(reads or writes, table) -> 1 when every step there is certain, else 0."""
@@ -556,15 +587,20 @@ def _arch_mermaid(idx: GraphIndex, overlay: dict) -> str:
     layers = overlay.get("architecture", {}).get("layers", [])
     domains = overlay.get("domains", [])
     lines = ["flowchart TB"]
-    layer_ids: list[str] = []
     for i, layer in enumerate(layers):
         lid = f"L{i}"
-        layer_ids.append(lid)
         total_f = sum(idx.dir_file_count(d) for d in layer.get("dirs", []))
         lbl = _mermaid_label(f"{layer['name']} ({total_f} 文件)", 40)
         lines.append(f'  {lid}["{lbl}"]')
-    for a, b in zip(layer_ids, layer_ids[1:]):
-        lines.append(f"  {a} --> {b}")
+    links = idx.layer_links([layer.get("dirs", []) for layer in layers])
+    for a in range(len(layers)):
+        for b in range(a + 1, len(layers)):
+            there, back = links[a, b], links[b, a]
+            if there or back:
+                src, dst = (a, b) if there >= back else (b, a)
+                less = min(there, back)
+                label = f"{max(there, back)} 条" + (f"，反向 {less} 条" if less else "")
+                lines.append(f'  L{src} -->|"{label}"| L{dst}')
     if domains:
         lines.append('  subgraph DOM["核心业务域与数据表"]')
         for j, dom in enumerate(domains):
@@ -572,10 +608,10 @@ def _arch_mermaid(idx: GraphIndex, overlay: dict) -> str:
             lbl = _mermaid_label(f"{dom['name']} ({len(dom['tables'])} 表)", 32)
             lines.append(f'    {did}["{lbl}"]')
         lines.append("  end")
-        if layer_ids:
-            anchor = layer_ids[min(2, len(layer_ids) - 1)]
-            for j in range(len(domains)):
-                lines.append(f"  {anchor} -.-> D{j}")
+        for j, dom in enumerate(domains):
+            files = {idx.file_path(idx.table_by_name[t][1][2]) for t in dom["tables"] if t in idx.table_by_name}
+            owners = {layer_of(f, [layer.get("dirs", []) for layer in layers]) for f in files}
+            lines += [f"  L{i} -.-> D{j}" for i in sorted(owners - {-1})]
     return "\n".join(lines)
 
 
@@ -759,6 +795,8 @@ def _render_project_page(
         f'{map_box}'
         f'<div class="wiki-subhead"><h3>模块层级图（Mermaid）</h3>{_badge_fact()}</div>'
         f'{_mermaid_card("模块分层与核心业务域 · Mermaid 本地渲染", _arch_mermaid(idx, overlay))}'
+        '<p class="muted">实线从调用方指向被调用方，数字是图谱里两层之间确定的运行、调用和引用关系；'
+        '虚线指向在这一层定义的数据表。两层之间没有线，表示图谱没有查到这类关系，不等于没有。</p>'
         f'<details class="wiki-group"><summary>高频目录分布（Top 12 目录）</summary>'
         f'<div class="table-wrap"><table><thead><tr><th>目录路径</th><th class="num">文件数</th></tr></thead>'
         f'<tbody>{dir_rows}</tbody></table></div></details>'

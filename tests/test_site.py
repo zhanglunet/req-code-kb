@@ -349,6 +349,16 @@ class Site(unittest.TestCase):
         css = (ROOT / "site" / "templates" / "wiki.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.wiki-entry-list li\[hidden\]\s*\{\s*display: none")
 
+        # Arrows between layers follow the code: callers point at what they call.
+        idx = wiki.GraphIndex(projects["mealie"])
+        ov = next(o for o in overlays if o["project"] == "mealie")
+        arch = wiki._arch_mermaid(idx, ov)
+        arrows = re.findall(r"  (L\d) -->\|[^|]*\| (L\d)", arch)
+        self.assertEqual(arrows, [("L0", "L1"), ("L0", "L2"), ("L1", "L2")])  # none to the front end, L3
+        self.assertEqual(set(re.findall(r"  (L\d) -\.-> D\d", arch)), {"L2"})
+        self.assertEqual(wiki.layer_of("a/b/c.py", [["a"], ["a/b"]]), 1)
+        self.assertEqual(wiki.layer_of("ab/c.py", [["a"]]), -1)
+
         # Negative tests: verify_overlay must fail on missing file, table, or entry_id
         hc_graph = projects["healthchecks"]
         hc_ov = next(o for o in overlays if o["project"] == "healthchecks")
