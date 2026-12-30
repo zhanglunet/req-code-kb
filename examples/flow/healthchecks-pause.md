@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart TD
-  start(["接口 POST /〈运行时确定〉checks/#60;uuid:code#62;/pause/"])
+  start(["接口 POST /〈运行时确定〉checks/＜uuid:code＞/pause/"])
   ahead[["每次都先经过的公共步骤（3 个中间件）"]]
   n1["① 确认这个人已经登录。<br/>hc/front/views.py:831"]
   n2["② 找到监控项，并确认这个人能看到它。<br/>hc/front/views.py:129"]

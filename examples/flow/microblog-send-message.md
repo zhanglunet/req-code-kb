@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart TD
-  start(["接口 POST /send_message/#60;recipient#62;"])
+  start(["接口 POST /send_message/＜recipient＞"])
   n1["① 确认发信人已经登录。<br/>app/main/routes.py:182"]
   n2["② 按用户名找到收信人。<br/>app/main/routes.py:184"]
   n3["③ 检查填写的内容，合格就存下私信。<br/>app/main/routes.py:186"]

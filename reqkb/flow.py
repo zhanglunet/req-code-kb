@@ -328,11 +328,14 @@ def _notes(data: dict, found: dict, ahead: set[int], leading: set[int] | None) -
 
 # --- in the format of Mermaid ---------------------------------------------------
 
+_WIDE = {ord(c): ord(c) + 0xFEE0 for c in "#\"<>&`;"}
+
+
 def escape(text: str) -> str:
-    """Text that Mermaid shows as it is. "style" and "classDef" with an
-    entity behind them lose its last character there."""
-    text = re.sub(r"[#\"<>&`;]", lambda m: f"#{ord(m[0])};", text)
-    return re.sub(r"s(?=tyle)|c(?=lassDef)", lambda m: f"#{ord(m[0])};", text)
+    """Text that no reader of Mermaid takes for more than text. The signs
+    it knows are written wide: not every reader, such as the whiteboard of
+    Feishu, knows its codes for them (#60; for <)."""
+    return text.translate(_WIDE)
 
 
 def flowchart(drawn: Graph) -> str:

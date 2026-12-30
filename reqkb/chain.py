@@ -1639,7 +1639,7 @@ def request_text(request: dict) -> str:
 
 def look_up(data: dict, query: str) -> dict:
     """The endpoints, tables, business objects or functions a question names."""
-    query = query.strip()
+    query = query.strip().replace("＜", "<").replace("＞", ">")  # as copied from a diagram
     if objects := ontology.named(data.get("ontology"), query, own=True):
         return _stored(objects)
     method, _, rest = query.partition(" ")
