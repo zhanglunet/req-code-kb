@@ -28,6 +28,38 @@
    "said untested": 1298,
    "sure": 798
   },
+  "layers": {
+   "0": {
+    "real": 243,
+    "sure": 243,
+    "maybe": 0,
+    "missed": 0
+   },
+   "1": {
+    "real": 262,
+    "sure": 262,
+    "maybe": 0,
+    "missed": 0
+   },
+   "2": {
+    "real": 153,
+    "sure": 153,
+    "maybe": 0,
+    "missed": 0
+   },
+   "3+": {
+    "real": 9,
+    "sure": 9,
+    "maybe": 0,
+    "missed": 0
+   },
+   "\u221e": {
+    "real": 30,
+    "sure": 26,
+    "maybe": 0,
+    "missed": 4
+   }
+  },
   "seconds": 31
  },
  "full-stack-fastapi-template": {
@@ -52,6 +84,38 @@
    "said seen": 29,
    "said untested": 16,
    "sure": 31
+  },
+  "layers": {
+   "0": {
+    "real": 14,
+    "sure": 14,
+    "maybe": 0,
+    "missed": 0
+   },
+   "1": {
+    "real": 12,
+    "sure": 12,
+    "maybe": 0,
+    "missed": 0
+   },
+   "2": {
+    "real": 0,
+    "sure": 0,
+    "maybe": 0,
+    "missed": 0
+   },
+   "3+": {
+    "real": 0,
+    "sure": 0,
+    "maybe": 0,
+    "missed": 0
+   },
+   "\u221e": {
+    "real": 1,
+    "sure": 0,
+    "maybe": 0,
+    "missed": 1
+   }
   },
   "seconds": 2
  },
@@ -86,6 +150,38 @@
    "said untested": 526,
    "sure": 2307
   },
+  "layers": {
+   "0": {
+    "real": 1,
+    "sure": 1,
+    "maybe": 0,
+    "missed": 0
+   },
+   "1": {
+    "real": 1911,
+    "sure": 1416,
+    "maybe": 356,
+    "missed": 139
+   },
+   "2": {
+    "real": 449,
+    "sure": 275,
+    "maybe": 101,
+    "missed": 73
+   },
+   "3+": {
+    "real": 959,
+    "sure": 233,
+    "maybe": 686,
+    "missed": 40
+   },
+   "\u221e": {
+    "real": 132,
+    "sure": 2,
+    "maybe": 5,
+    "missed": 125
+   }
+  },
   "seconds": 49
  },
  "linkding": {
@@ -119,6 +215,38 @@
    "said untested": 152,
    "sure": 469
   },
+  "layers": {
+   "0": {
+    "real": 93,
+    "sure": 92,
+    "maybe": 1,
+    "missed": 0
+   },
+   "1": {
+    "real": 117,
+    "sure": 104,
+    "maybe": 0,
+    "missed": 13
+   },
+   "2": {
+    "real": 28,
+    "sure": 27,
+    "maybe": 1,
+    "missed": 0
+   },
+   "3+": {
+    "real": 23,
+    "sure": 9,
+    "maybe": 14,
+    "missed": 0
+   },
+   "\u221e": {
+    "real": 19,
+    "sure": 5,
+    "maybe": 2,
+    "missed": 12
+   }
+  },
   "seconds": 12
  },
  "CTFd": {
@@ -151,6 +279,38 @@
    "said seen": 794,
    "said untested": 113,
    "sure": 1259
+  },
+  "layers": {
+   "0": {
+    "real": 374,
+    "sure": 344,
+    "maybe": 30,
+    "missed": 0
+   },
+   "1": {
+    "real": 213,
+    "sure": 176,
+    "maybe": 34,
+    "missed": 3
+   },
+   "2": {
+    "real": 88,
+    "sure": 45,
+    "maybe": 32,
+    "missed": 11
+   },
+   "3+": {
+    "real": 107,
+    "sure": 45,
+    "maybe": 60,
+    "missed": 2
+   },
+   "\u221e": {
+    "real": 198,
+    "sure": 35,
+    "maybe": 109,
+    "missed": 54
+   }
   },
   "seconds": 23
  },
@@ -206,6 +366,38 @@
    "said untested": 1074,
    "sure": 281
   },
+  "layers": {
+   "0": {
+    "real": 31,
+    "sure": 29,
+    "maybe": 0,
+    "missed": 2
+   },
+   "1": {
+    "real": 488,
+    "sure": 384,
+    "maybe": 72,
+    "missed": 32
+   },
+   "2": {
+    "real": 99,
+    "sure": 97,
+    "maybe": 0,
+    "missed": 2
+   },
+   "3+": {
+    "real": 14,
+    "sure": 14,
+    "maybe": 0,
+    "missed": 0
+   },
+   "\u221e": {
+    "real": 1010,
+    "sure": 400,
+    "maybe": 13,
+    "missed": 597
+   }
+  },
   "seconds": 25
  },
  "wger": {
@@ -238,6 +430,38 @@
    "said seen": 627,
    "said untested": 853,
    "sure": 816
+  },
+  "layers": {
+   "0": {
+    "real": 955,
+    "sure": 877,
+    "maybe": 76,
+    "missed": 2
+   },
+   "1": {
+    "real": 535,
+    "sure": 441,
+    "maybe": 87,
+    "missed": 7
+   },
+   "2": {
+    "real": 292,
+    "sure": 122,
+    "maybe": 113,
+    "missed": 57
+   },
+   "3+": {
+    "real": 86,
+    "sure": 47,
+    "maybe": 19,
+    "missed": 20
+   },
+   "\u221e": {
+    "real": 786,
+    "sure": 396,
+    "maybe": 18,
+    "missed": 372
+   }
   },
   "seconds": 50
  },
@@ -272,6 +496,38 @@
    "said untested": 7879,
    "sure": 5410
   },
+  "layers": {
+   "0": {
+    "real": 16,
+    "sure": 16,
+    "maybe": 0,
+    "missed": 0
+   },
+   "1": {
+    "real": 56,
+    "sure": 51,
+    "maybe": 5,
+    "missed": 0
+   },
+   "2": {
+    "real": 295,
+    "sure": 258,
+    "maybe": 35,
+    "missed": 2
+   },
+   "3+": {
+    "real": 330,
+    "sure": 236,
+    "maybe": 37,
+    "missed": 57
+   },
+   "\u221e": {
+    "real": 160,
+    "sure": 14,
+    "maybe": 6,
+    "missed": 140
+   }
+  },
   "seconds": 205
  },
  "DocsGPT": {
@@ -304,6 +560,38 @@
    "said seen": 8801,
    "said untested": 9026,
    "sure": 10086
+  },
+  "layers": {
+   "0": {
+    "real": 0,
+    "sure": 0,
+    "maybe": 0,
+    "missed": 0
+   },
+   "1": {
+    "real": 86,
+    "sure": 86,
+    "maybe": 0,
+    "missed": 0
+   },
+   "2": {
+    "real": 76,
+    "sure": 71,
+    "maybe": 5,
+    "missed": 0
+   },
+   "3+": {
+    "real": 154,
+    "sure": 131,
+    "maybe": 15,
+    "missed": 8
+   },
+   "\u221e": {
+    "real": 36,
+    "sure": 1,
+    "maybe": 0,
+    "missed": 35
+   }
   },
   "seconds": 261
  },
@@ -348,6 +636,38 @@
    "said seen": 4472,
    "said untested": 272,
    "sure": 4851
+  },
+  "layers": {
+   "0": {
+    "real": 1936,
+    "sure": 1362,
+    "maybe": 573,
+    "missed": 1
+   },
+   "1": {
+    "real": 493,
+    "sure": 407,
+    "maybe": 82,
+    "missed": 4
+   },
+   "2": {
+    "real": 315,
+    "sure": 266,
+    "maybe": 23,
+    "missed": 26
+   },
+   "3+": {
+    "real": 647,
+    "sure": 391,
+    "maybe": 21,
+    "missed": 235
+   },
+   "\u221e": {
+    "real": 1514,
+    "sure": 37,
+    "maybe": 20,
+    "missed": 1457
+   }
   },
   "seconds": 70
  },

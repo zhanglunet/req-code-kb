@@ -1,33 +1,74 @@
 name: blind benchmark
 
-# Reports retrieval quality on 33 real issues; see docs/blind-benchmark.md.
-# It fails only when it cannot run: a low score is shown, not enforced.
+# Reports retrieval quality on 33 real issues and three written requirements,
+# split by distance on the call graph, next to the code it is compared with;
+# see docs/blind-benchmark.md. It fails only when it cannot run: a low score is
+# shown, not enforced.
 on:
   workflow_dispatch:
+    inputs:
+      all:
+        description: Also run the two held-out sets
+        type: boolean
+        default: false
+      against:
+        description: Commit or branch to compare with
+        default: main
+      repo:
+        description: Only the cases of this repository (owner/name)
+        default: ""
+      label:
+        description: Work out the layers of the cases again
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "reqkb/**"
       - "tools/blind_*"
+      - "tools/layers.py"
       - ".github/workflows/blind-bench.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.against }}-${{ inputs.repo }}
   cancel-in-progress: true
 
 jobs:
   bench:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Run benchmark
+      - name: Code to compare with
+        env:
+          AGAINST: ${{ inputs.against || github.base_ref }}
         run: |
-          set -o pipefail
-          python tools/blind_bench.py --baseline --cache "$RUNNER_TEMP/bench" | tee out.txt
-          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          git fetch -q --depth 1 origin "$AGAINST"
+          git worktree add -q --detach "$RUNNER_TEMP/old" FETCH_HEAD
+      - name: Run benchmark
+        env:
+          SETS: ${{ inputs.all && '--all' || '--cases --click' }}
+          LABEL: ${{ inputs.label && '--label' || '' }}
+          REPO: ${{ inputs.repo }}
+        run: |
+          # shellcheck disable=SC2086
+          bench() { python tools/blind_bench.py $SETS ${REPO:+--repo "$REPO"} --cache "$RUNNER_TEMP/bench" "$@"; }
+          mkdir results
+          # The new side first: both are split by the layers it works out.
+          bench $LABEL --baseline --explain --json results/new.json > results/cases.txt
+          REQKB_CODE="$RUNNER_TEMP/old" bench --json results/old.json > /dev/null
+          python tools/blind_bench.py --from results/new.json --against results/old.json > results/report.md
+          cp tools/blind_layers.json results/
+          cat results/report.md | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo; echo '```'; sed '/^$/q' results/cases.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$LABEL" ]; then cat tools/blind_layers.json; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: blind-bench
+          path: results
+          retention-days: 30

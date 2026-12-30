@@ -1,5 +1,5 @@
 [
- {"name": "起点", "date": "2026-12-28", "prs": [81], "note": "第一次打分，还没有改 reqkb。",
+ {"name": "起点", "date": "2026-12-28", "prs": [81], "note": "第一次打分，还没有改 reqkb。", "layers": {"0": [976, 218, 2469], "1": [828, 629, 2707], "2": [698, 168, 895], "3+": [475, 123, 1731], "∞": [50, 81, 3677]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 602, "maybe": 37, "missed": 58, "said seen": 618, "said doubtful": 28}, "calls": {"real": 869, "sure": 787, "maybe": 31, "missed": 51, "said seen": 755, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
@@ -14,7 +14,7 @@
    "DocsGPT": {"routes": {"found": 14, "real": 368, "wrong": 15}, "tables": {"real": 352, "sure": 22, "maybe": 1, "missed": 329, "said seen": 28, "said doubtful": 1}, "calls": {"real": 10789, "sure": 9802, "maybe": 13, "missed": 974, "said seen": 3063, "said doubtful": 89}},
    "unleash": {}
   }},
- {"name": "第一轮", "date": "2026-12-28", "prs": [82, 83], "note": "认出 Flask-RESTX 的接口，看懂通用的数据访问类（repository）。",
+ {"name": "第一轮", "date": "2026-12-28", "prs": [82, 83], "note": "认出 Flask-RESTX 的接口，看懂通用的数据访问类（repository）。", "layers": {"0": [1120, 242, 2301], "1": [1665, 717, 1782], "2": [931, 190, 640], "3+": [763, 639, 927], "∞": [57, 140, 3611]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 602, "maybe": 37, "missed": 58, "said seen": 618, "said doubtful": 28}, "calls": {"real": 869, "sure": 788, "maybe": 31, "missed": 50, "said seen": 756, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
@@ -29,7 +29,7 @@
    "DocsGPT": {"routes": {"found": 328, "real": 368, "wrong": 13}, "tables": {"real": 352, "sure": 289, "maybe": 20, "missed": 43, "said seen": 318, "said doubtful": 17}, "calls": {"real": 10789, "sure": 10086, "maybe": 25, "missed": 678, "said seen": 8801, "said doubtful": 191}},
    "unleash": {}
   }},
- {"name": "第二轮", "date": "2026-12-29", "prs": [84], "note": "认出 Django REST framework 的接口，修好 unleash 上的崩溃；新增两个项目。",
+ {"name": "第二轮", "date": "2026-12-29", "prs": [84], "note": "认出 Django REST framework 的接口，修好 unleash 上的崩溃；新增两个项目。", "layers": {"0": [1273, 555, 1835], "1": [1857, 794, 1522], "2": [1014, 200, 581], "3+": [841, 633, 855], "∞": [119, 151, 3616]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 602, "maybe": 37, "missed": 58, "said seen": 618, "said doubtful": 28}, "calls": {"real": 869, "sure": 788, "maybe": 31, "missed": 50, "said seen": 756, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
@@ -46,7 +46,7 @@
    "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 1564, "maybe": 540, "missed": 2801, "said seen": 1743, "said doubtful": 106}, "calls": {"real": 5267, "sure": 4833, "maybe": 9, "missed": 425, "said seen": 4375, "said doubtful": 9}},
    "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
   }},
- {"name": "第三轮", "date": "2026-12-29", "prs": [85], "note": "查出 Django 自己读写的表：登录和权限、通用视图、表单、级联删除、信号。",
+ {"name": "第三轮", "date": "2026-12-29", "prs": [85], "note": "查出 Django 自己读写的表：登录和权限、通用视图、表单、级联删除、信号。", "layers": {"0": [2518, 698, 447], "1": [2325, 748, 1100], "2": [1190, 291, 314], "3+": [1032, 624, 673], "∞": [729, 124, 3033]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 693, "maybe": 0, "missed": 4, "said seen": 706, "said doubtful": 3}, "calls": {"real": 871, "sure": 794, "maybe": 31, "missed": 46, "said seen": 774, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
@@ -63,7 +63,7 @@
    "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2379, "maybe": 730, "missed": 1796, "said seen": 2624, "said doubtful": 114}, "calls": {"real": 5267, "sure": 4846, "maybe": 9, "missed": 412, "said seen": 4446, "said doubtful": 9}},
    "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
   }},
- {"name": "第四轮", "date": "2026-12-29", "prs": [89], "note": "读出 Django 模板里用到的表，项目自己的父类排在前面时也能查到权限检查。",
+ {"name": "第四轮", "date": "2026-12-29", "prs": [89], "note": "读出 Django 模板里用到的表，项目自己的父类排在前面时也能查到权限检查。", "layers": {"0": [2827, 682, 154], "1": [2636, 736, 801], "2": [1226, 290, 279], "3+": [1035, 624, 670], "∞": [885, 124, 2877]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 693, "maybe": 0, "missed": 4, "said seen": 753, "said doubtful": 3}, "calls": {"real": 871, "sure": 798, "maybe": 31, "missed": 42, "said seen": 786, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
@@ -80,7 +80,7 @@
    "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2409, "maybe": 708, "missed": 1788, "said seen": 2656, "said doubtful": 114}, "calls": {"real": 5267, "sure": 4848, "maybe": 9, "missed": 410, "said seen": 4449, "said doubtful": 9}},
    "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
   }},
- {"name": "第五轮", "date": "2026-12-29", "prs": [93], "note": "读出 SQLAlchemy 自动一起加载的关联表和中间表，以及写在控制器类上的登录检查。",
+ {"name": "第五轮", "date": "2026-12-29", "prs": [93], "note": "读出 SQLAlchemy 自动一起加载的关联表和中间表，以及写在控制器类上的登录检查。", "layers": {"0": [2932, 671, 60], "1": [3331, 635, 207], "2": [1314, 310, 171], "3+": [1115, 852, 362], "∞": [916, 172, 2798]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 693, "maybe": 0, "missed": 4, "said seen": 753, "said doubtful": 3}, "calls": {"real": 871, "sure": 798, "maybe": 31, "missed": 42, "said seen": 786, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
