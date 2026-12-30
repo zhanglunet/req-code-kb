@@ -204,8 +204,6 @@ class Chains(unittest.TestCase):
                 self.assertEqual(sorted(k[4:] for k, v in found.items() if "users" in v), on)
         found = self.chains({"Log": aspect.replace("@Component ", "") % "within(shop.OrderController)"})
         self.assertFalse(any("users" in v for v in found.values()))  # not made by Spring
-        found = self.chains({"Log": aspect.replace("@Component ", "") % "within(shop.OrderController)"})
-        self.assertFalse(any("users" in v for v in found.values()))  # not made by Spring
 
     def test_an_aspect_of_a_service(self):
         """Calls from outside run it, also by way of an interface; this.save() does not."""
