@@ -95,7 +95,7 @@ reqkb flow "POST /orders" --sequence               # 时序图：谁调用谁，
 reqkb flow "POST /orders" --out flow.md            # 写成带图的 Markdown，.mmd 结尾的只有图
 ```
 
-起点的写法和 `chain` 一样，可以是接口、页面、定时任务、后台任务、消息消费和命令。同一个地址有几个起点时会列出来，照着写全，或者写它声明的位置，例如 `app/orders.py:31`。
+起点的写法和 `chain` 一样，可以是接口、页面、定时任务、后台任务、消息消费和命令。同一个地址有几个起点时会列出来，照着写全，或者写它声明的位置，例如 `app/orders.py:31`。 `explain` 遇到这种情况会把位置一起写进起点：`GET /health（app/main.py:12）`，照抄就行。
 
 | 图上 | 意思 |
 | --- | --- |

@@ -755,17 +755,9 @@ def cmd_chain(args) -> int:
     return 2 if args.q and answer["kind"] == "none" else 0
 
 
-def _starting_points(data: dict, query: str) -> list[dict]:
-    """Those a question names, by address, by name, or by where they are declared."""
-    if there := [r for r in data["routes"] if flow.place(r) == query]:
-        return there
-    answer = chain.look_up(data, query)
-    return answer["routes"] if answer["kind"] == "routes" else []
-
-
 def _one_start(data: dict, query: str) -> dict | None:
     """The one meant; else says what to ask for instead."""
-    found = _starting_points(data, query)
+    found = flow.starts(data, query)
     if len(found) == 1:
         return found[0]
     if not found:
@@ -835,7 +827,7 @@ def cmd_flow(args) -> int:
         steps = names = checked = None
         if told:
             checked = explain.check(told, data, [route], partial(_lines_of, repo))
-            asked = _starting_points(data, checked.description.start)
+            asked = flow.starts(data, checked.description.start)
             if route not in asked:
                 raise SnapshotError(f"{args.words} 写的是 {checked.description.start or '另一个起点'}，"
                                     f"不是 {flow.title(route)}。")
@@ -868,7 +860,7 @@ def cmd_explain(args) -> int:
         texts = {path: _read_description(path) for path in args.check}
         with _chains(args) as (data, repo, _):
             results = {path: explain.check(
-                text, data, _starting_points(data, start) if (start := explain.read(text).start) else [],
+                text, data, flow.starts(data, start) if (start := explain.read(text).start) else [],
                 partial(_lines_of, repo)) for path, text in texts.items()}
         if args.json:
             print(json.dumps({"repo": data["repo"], "commit": data["commit"], "limit": explain.LIMIT,

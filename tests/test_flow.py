@@ -152,6 +152,17 @@ class Diagram(unittest.TestCase):
         self.assertIn("没有画出", cut)
         self.assertIn("只画了 1 个", notes[-1])
 
+    def test_sequence_shows_what_is_done_again(self):
+        app = APP.replace("    helper()\n", "    log()\n").replace("    later(id)\n    return", "    log()\n    return") \
+            .replace("    if notify:\n", '    db.execute("SELECT 1 FROM old")\n    get_post(id)\n'
+                                          '    db.execute("SELECT 2 FROM old")\n    if notify:\n')
+        data = chain.chains_of({"app.py": app})
+        text, _ = flow.sequence(data, chain.look_up(data, "POST /posts/3")["routes"][0])
+        order = [text.index(part) for part in ("log（第 10 行）\n", "读 old（第 26 行）\n", "get_post（第 27 行）\n",
+                                               "读 old（第 28 行）\n", "log（第 13 行）\n")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(text.count("写 log"), 1)  # not opened again
+
     def test_middleware_is_one_box(self):
         data = {"routes": [], "tables": {"log": {}, "post": {}}, "steps": [
             {"name": name, "path": "a.ts", "line": line, "end": line + 1, "code": "", "calls": [], "sql": [],
@@ -327,6 +338,27 @@ class Command(unittest.TestCase):
         self.assertEqual(self.run_cli("flow", "POST /none")[0], 2)
         self.assertEqual(self.run_cli("flow")[0], 1)
         self.assertEqual(self.run_cli("explain")[0], 1)
+
+    def test_two_with_the_same_address(self):
+        one = "from flask import Flask\napp = Flask(__name__)\n\n\n@app.get('/health')\ndef health():\n" \
+              "    return db.execute('SELECT * FROM %s')\n"
+        self.commit = self.repo.commit("two", {"a/app.py": one % "one", "b/app.py": one % "two"})
+        code, out, _ = self.run_cli("explain", "b/app.py:5")
+        self.assertEqual(code, 0)
+        self.assertIn("- 起点：`GET /health（b/app.py:5）`", out)
+        text = f"- 起点：`GET /health（b/app.py:5）`\n- 提交：`{self.commit}`\n\n## 步骤\n\n1. 看状态。`b/app.py:7`\n"
+        self.file.write_text(text, encoding="utf-8")
+        self.repo.commit("moved", {"b/app.py": "# a line more\n" + one % "two"})
+        code, out, _ = self.run_cli("explain", "--check", str(self.file))
+        self.assertEqual(code, 0)
+        self.assertNotIn("不在这个起点的调用链上", out)
+        code, out, _ = self.run_cli("flow", "--words", str(self.file))
+        self.assertEqual(code, 0)
+        self.assertIn("two", out)
+        self.file.write_text(text.replace("（b/app.py:5）", ""), encoding="utf-8")
+        code, out, _ = self.run_cli("explain", "--check", str(self.file))
+        self.assertEqual(code, 1)
+        self.assertIn("`GET /health（b/app.py:6）`", out)
 
     def test_files(self):
         target = self.root / "flow.md"

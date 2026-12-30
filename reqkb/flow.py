@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 
 from . import ontology
-from .chain import EVENT, MENTION, MIDDLEWARE, OPERATIONS, SURE, WAYS, _leading, led_to, reach, request_text, spread
+from .chain import EVENT, MENTION, MIDDLEWARE, OPERATIONS, SURE, WAYS, _leading, led_to, look_up, reach, request_text, spread
 from .entries import KINDS, LABELS
 from .interfaces import DYNAMIC
 from .requests import ENDPOINT
@@ -62,6 +62,24 @@ def title(route: dict) -> str:
 
 def place(one: dict) -> str:
     return f"{one['path']}:{one['line']}"
+
+
+def starts(data: dict, query: str) -> list[dict]:
+    """The starting points a question names, by address, by name, by where
+    they are declared, or as ``named`` has it."""
+    if there := [r for r in data["routes"] if place(r) == query]:
+        return there
+    if m := re.fullmatch(r"(.+)（(.+?):(\d+)）", query):
+        same = [r for r in data["routes"] if title(r) == m[1] and r["path"] == m[2]]
+        # The declaration may have moved within its file.
+        return [r for r in same if r["line"] == int(m[3])] or same
+    answer = look_up(data, query)
+    return answer["routes"] if answer["kind"] == "routes" else []
+
+
+def named(data: dict, route: dict) -> str:
+    """The title, with the place where others share it."""
+    return title(route) if len(starts(data, title(route))) == 1 else f"{title(route)}（{place(route)}）"
 
 
 def _shown_place(one: dict) -> str:
@@ -368,8 +386,11 @@ def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = M
         if at in drawn:
             return
         drawn.add(at)
-        does = [(a["line"], 0, a) for a in _uses(step)]
-        does += [(c["line"], 1, c) for c in step["calls"] if c["to"] in leading]
+        # Each line that does it, also those that do it again.
+        does = [(line, 0, a | {"line": line, "lines": [line]}) for a in _uses(step)
+                for line in a.get("lines", (a["line"],))]
+        does += [(site[0], 1, c | {"line": site[0], "sites": [site]}) for c in step["calls"] if c["to"] in leading
+                 for site in c.get("sites", [[c["line"], []]])]
         does += [(u["line"], 2, u) for u in step["unknown"] if not u["common"]]
         does += [(r["line"], 3, r) for r in step.get("unmatched", ())]
         for line, kind, one in sorted(does, key=lambda item: item[:2]):
@@ -411,7 +432,7 @@ def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = M
 CHAIN, ORDER, STORY = "chain", "order", "story"  # what a diagram shows
 _LEGENDS = {
     CHAIN: "实线是确定会走到的，虚线是不一定走到的。黄色的框没有查清，绿色的是数据表。条件和分支没有画出。",
-    ORDER: "实线是确定会走到的，虚线是不一定走到的。从上到下按源码里的行号排，不等于每次运行的先后。条件和分支没有画出。",
+    ORDER: "实线是确定会走到的，虚线是不一定走到的。从上到下按源码里的行号排，不等于每次运行的先后。再次调用的函数不重复展开。条件和分支没有画出。",
     STORY: "步骤和先后来自下面的说明，读写哪些表来自调用链。"
            "实线是确定会走到的，虚线是不一定走到的。黄色的框没有查清，绿色的是数据表。条件写在步骤的话里，没有画成分支。"}
 

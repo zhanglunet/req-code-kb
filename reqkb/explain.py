@@ -18,7 +18,7 @@ from difflib import SequenceMatcher
 from . import ontology
 from .chain import _leading, _tree, reach, tables_of
 from .evidence import tokens
-from .flow import DRAWN, Told, ahead_of, place, title
+from .flow import DRAWN, Told, ahead_of, named, place, title
 from .sqltables import WRITE
 
 BUDGET = 20000
@@ -36,7 +36,7 @@ Read = Callable[[str, str], "list[str] | None"]  # commit, path -> lines
 def template(data: dict, route: dict) -> str:
     return f"""# （写业务上的叫法，例如：修改文章）
 
-- 起点：`{title(route)}`
+- 起点：`{named(data, route)}`
 - 提交：`{data['commit']}`
 
 ## 一句话说明
@@ -238,6 +238,10 @@ def check(text: str, data: dict, routes: list[dict], lines_of: Read) -> Checked:
         problems.append(f"开头没有写明{lacks}。格式是“- 起点：`POST /posts`”和“- 提交：`提交号`”。")
     if told.start and not routes:
         problems.append(f"提交 {data['commit'][:12]} 里没有这个起点了：{told.start}")
+    if len(routes) > 1:
+        problems.append(f"有 {len(routes)} 个起点都符合 {told.start}，分不清是哪一个。写成其中一个："
+                        + "、".join(f"`{title(r)}（{place(r)}）`" for r in routes[:5])
+                        + (" 等" if len(routes) > 5 else "") + "。")
     if not any(s.section != _OPEN for s in told.statements):
         problems.append("没有可以核对的说明。")
     known = bool(re.fullmatch(r"[0-9a-f]{7,40}", told.commit)) and lines_of(told.commit, "") is not None
@@ -254,7 +258,7 @@ def check(text: str, data: dict, routes: list[dict], lines_of: Read) -> Checked:
             if source.path not in maps:
                 maps[source.path] = _Lines(lines_of(told.commit, source.path), lines_of(data["commit"], source.path))
             one.problems += _source_problems(source, maps[source.path], told.commit, data["commit"])
-    if not routes:
+    if len(routes) != 1:
         return Checked(told, problems, reminders)
 
     route = routes[0]
@@ -265,7 +269,7 @@ def check(text: str, data: dict, routes: list[dict], lines_of: Read) -> Checked:
         stands = "\n".join(line for s in one.sources for line in maps[s.path].old[s.first - 1:s.last])
         here = [s for s in one.sources if s.now]
         for name in one.names:
-            if " ".join(name.split()) not in " ".join(stands.split()) and name != told.start \
+            if " ".join(name.split()) not in " ".join(stands.split()) and name not in (told.start, title(route)) \
                     and not _uses(data, route, name, here):
                 one.problems.append(f"`{name}` 没有出现在写明的出处里")
         for source in here:
