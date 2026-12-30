@@ -136,7 +136,6 @@ class _Reader:
             self._lead(step, self.place(target), method["at"], CANDIDATES if how == ONE_OF else CALL)
         for number in method["uses"]:
             self._use(step, place, method, number, given_to.get(number))
-        self._advised(step, place, method)
         step.calls.pop(place, None)
         return step
 
@@ -151,6 +150,8 @@ class _Reader:
         self.advice = found
         hooks = [(hook, tuple(t for t in hook.targets if self._uses_tables(t))) for hook in self.around.hooks()]
         for route in self.routes.routes:
+            if route.handler is not None:
+                route.before += [t for t in self._aspects(route.handler) if t not in route.before]
             if route.kind != "http" or route.framework != "Spring":
                 continue
             front = self.routes.front(route.path)
@@ -172,15 +173,20 @@ class _Reader:
                 waiting += step.calls
         return False
 
-    def _advised(self, step: _Step, place: Place, method: dict) -> None:
+    def _aspects(self, target: Target) -> list[Target]:
         """@Before("@annotation(log)") and the like. Spring gives an object of
-        its own only for beans, and only calls from outside go by way of it."""
-        if not self.advice or "public" not in method["mods"] or not self.project.is_bean(place.on.name):
-            return
-        target = Target(place.path, place.method, self.project.home[place.path, place.method], place.on)
-        for one in self.advice:
-            if one.fits(target) and one.target.owner != target.owner and self.around.together(one.target.path, place.path):
-                self._lead(step, self.place(one.target), method["at"], FRAMEWORK)
+        its own only for beans, and only calls from outside go by way of it:
+        this.save() runs no aspect."""
+        method = self.project.of(target)
+        if not self.advice or not method["body"] or "public" not in method["mods"] \
+                or not self.project.is_bean(self.place(target).on.name):
+            return []
+        return [one.target for one in self.advice if one.fits(target) and one.target.owner != target.owner
+                and self.around.together(one.target.path, target.path)]
+
+    def _advised(self, step: _Step, target: Target, line: int) -> None:
+        for one in self._aspects(target):
+            self._lead(step, self.place(one), line, FRAMEWORK)
 
     def _signs_in(self, step: _Step, path: str, line: int, inner: JType | None) -> None:
         """authenticationManager.authenticate(token) asks for the user."""
@@ -286,6 +292,8 @@ class _Reader:
             return
         for to in real:
             self._lead(step, self.place(to), line, CALL if len(real) == 1 else CANDIDATES)
+            if project.types[home]["kind"] == "interface":
+                self._advised(step, to, line)
         full = [f"{project.modules[project.paths[t.name]].package}.{project.types[t.name]['name']}"
                 for t in project.lineage(place.on) if t.ours]
         for name in dict.fromkeys(full):
@@ -378,6 +386,8 @@ class _Reader:
             elif kind == "ref" and way == CALL and given_to is not None and project.targets(path, given_to, on):
                 way = REFERENCE
             self._lead(step, self.place(target), line, way)
+            if kind != "new" and rest[0] is not None and project.node(path, rest[0])[0] not in ("this", "super"):
+                self._advised(step, target, line)
         if kind == "new":
             self._handed_over(step, path, rest[0][0] if rest[0] else "", rest[1], line, on)
             return
@@ -407,6 +417,7 @@ class _Reader:
                 for above in project.lineage(one) if one else ():
                     for target in self.listeners.get(above.name, ()):
                         self._lead(step, self.place(target), line, FRAMEWORK)
+                        self._advised(step, target, line)
             return
         if name == "authenticate" and len(args) == 1:
             self._signs_in(step, path, line, inner)

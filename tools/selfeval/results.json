@@ -808,7 +808,7 @@
     "missed": 8
    }
   },
-  "seconds": 28
+  "seconds": 25
  },
  "dolphinscheduler": {
   "routes": {
@@ -872,7 +872,7 @@
     "missed": 1
    }
   },
-  "seconds": 76
+  "seconds": 71
  },
  "shopizer": {
   "routes": {
@@ -937,7 +937,7 @@
     "missed": 60
    }
   },
-  "seconds": 33
+  "seconds": 30
  },
  "inlong": {
   "routes": {
@@ -999,6 +999,6 @@
     "missed": 0
    }
   },
-  "seconds": 125
+  "seconds": 118
  }
 }

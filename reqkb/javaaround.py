@@ -195,7 +195,8 @@ class Around:
                     for a in node[3] for t in self._texts(path, a, on)]
             if (one := self._filter(path, number, on)) is not None:
                 self.registered.add(one.name)
-                if not any(node[0] == "c" and node[2] == "setEnabled" for _, node in calls):  # mostly false
+                if not any(node[0] == "c" and node[2] == "setEnabled" and node[3]
+                           and project.node(path, node[3][0])[:3] != ["k", "boolean", "true"] for _, node in calls):
                     self._add(found, one, _FILTERS, self._servlet(only), (), path)
         if "Bean" in project.annotations(method["annotations"]):
             made = project.type_of(method["returns"], path, project.types[on.name]["name"])
@@ -280,7 +281,7 @@ class Around:
                     return self._pointcut(said, one.name, other if other["params"] else method, depth + 1)
         return unknown
 
-    def _execution(self, text: str) -> Callable[[Target], bool] | None:
+    def _execution(self, text: str) -> Callable[[Target], bool | None] | None:
         """public * com.shop..*Service.add*(..)"""
         if not (m := re.fullmatch(r"((?:@\S+\s+)*)(.*?)([^\s()]+)\s*\((.*?)\)(?:\s*throws.*)?", text.strip(), re.S)):
             return None
@@ -289,10 +290,23 @@ class Around:
         owner, _, name = m[3].rpartition(".")
         params = [p.strip() for p in m[4].split(",")] if m[4].strip() else []
         named = re.compile(re.escape(name).replace(r"\*", r"\w*") + r"\Z")
+        if not words or any(c in "<>+!&|@" for word in (words[-1], *params) for c in word) or params.count("..") > 1:
+            return None
 
         def fits(target: Target) -> bool:
             made = self.project.of(target)
-            if not named.match(made["name"]) or ".." not in params and len(params) != len(made["params"]):
+            given = [p[0] for p in made["params"]]
+            if ".." in params:
+                at = params.index("..")
+                last = len(params) - at - 1
+                if len(given) < at + last:
+                    return False
+                pairs = [*zip(params[:at], given), *zip(params[at + 1:], given[len(given) - last:])]
+            elif len(params) != len(given):
+                return False
+            else:
+                pairs = [*zip(params, given)]
+            if not named.match(made["name"]) or not all(_same_type(a, b) for a, b in [(words[-1], made["returns"]), *pairs]):
                 return False
             if "public" in words and self.project.types[target.owner]["kind"] != "interface" and "public" not in made["mods"]:
                 return False
@@ -307,6 +321,17 @@ class Around:
         owners = [t.name for t in self.project.lineage(target.on) if t.ours] if below else [target.owner]
         return any(shape.match(f"{self.project.modules[self.project.paths[k]].package}.{self.project.types[k]['name']}")
                    for k in owners)
+
+
+def _same_type(pattern: str, made: list | None) -> bool:
+    """java.lang.String and String are the same here, by the last name."""
+    if pattern == "*":
+        return True
+    pattern = re.sub(r"\s*\.\.\.$", "[]", pattern)
+    name, _, dims = pattern.partition("[")
+    given = made or ["void", [], 0]
+    shape = re.escape(re.split(r"[.$]", name.strip())[-1]).replace(r"\*", r"\w*")
+    return bool(re.fullmatch(shape, given[0].rpartition(".")[2])) and dims.count("]") == given[2]
 
 
 def _split(text: str, by: str) -> list[str]:

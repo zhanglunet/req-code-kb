@@ -158,6 +158,9 @@ class Chains(unittest.TestCase):
                                ("unknown", {"Web": security + chain % ("Web", ".securityMatcher(paths())" + login)}, []),
                                ("registered", {"Web": registered}, ["/open/orders"]),
                                ("secured", {"Web": secured}, ["/open/orders", "/orders"]),
+                               ("enabled", {"Web": registered.replace("    return", "    bean.setEnabled(true);\n    return")},
+                                ["/open/orders"]),
+                               ("disabled", {"Web": registered.replace("    return", "    bean.setEnabled(false);\n    return")}, []),
                                ("nowhere", {"Web": "class Web {}\n"}, []),
                                ("another", {"Web": security + chain % ("Web", login),
                                             "Open": security + chain % ("Open", '.securityMatcher("/open/**")')}, ["/orders"])):
@@ -171,14 +174,38 @@ class Chains(unittest.TestCase):
             "  Users users;\n  @Pointcut(\"%s\") public void cut() {}\n  @Before(\"cut()\") public void write() { users.findAll(); }\n}\n"
         controller = WEB + "@RestController class OrderController {\n  Orders orders;\n" \
             "  @Logged @GetMapping(\"/a\") public Object a() { return orders.findAll(); }\n" \
-            "  @GetMapping(\"/b\") public Object b() { return orders.findAll(); }\n}\n"
+            "  @GetMapping(\"/b\") public Object b() { return orders.findAll(); }\n" \
+            "  @GetMapping(\"/c/{id}\") public String c(Long id, String... more) { return this.a() + \"\"; }\n}\n"
         for cut, on in (("@annotation(shop.Logged)", ["/a"]), ("execution(public * shop.*Controller.b(..))", ["/b"]),
-                        ("within(shop..*) && !@annotation(Logged)", ["/b"]), ("execution(* other..*.*(..))", []),
-                        ("bean(orderController)", []), ("within(shop.OrderController)", ["/a", "/b"])):
+                        ("within(shop..*) && !@annotation(Logged)", ["/b", "/c/{id}"]), ("execution(* other..*.*(..))", []),
+                        ("execution(String shop.*.*(..))", ["/c/{id}"]), ("execution(void shop.*.*(..))", []),
+                        ("execution(* shop.*.*(java.lang.Long, ..))", ["/c/{id}"]),
+                        ("execution(* shop.*.*(Long, String...))", ["/c/{id}"]),
+                        ("execution(* shop.*.*(String, ..))", []), ("execution(* shop.*Controller.*())", ["/a", "/b"]),
+                        ("execution(java.util.List<String> shop.*.*(..))", []),
+                        ("bean(orderController)", []), ("within(shop.OrderController)", ["/a", "/b", "/c/{id}"])):
             with self.subTest(cut):
                 found = self.chains({**self.ORDER, "Logged": "public @interface Logged {}\n",
                                      "OrderController": controller, "Log": aspect % cut})
                 self.assertEqual(sorted(k[4:] for k, v in found.items() if "users" in v), on)
+
+    def test_an_aspect_of_a_service(self):
+        """Calls from outside run it, also by way of an interface; this.save() does not."""
+        aspect = "import org.aspectj.lang.annotation.*;\nimport org.springframework.stereotype.*;\n@Aspect @Component class Log {\n" \
+            "  Users users;\n  @Before(\"@annotation(shop.Logged)\") public void write() { users.findAll(); }\n}\n"
+        found = self.chains({
+            **self.ORDER, "Logged": "public @interface Logged {}\n", "Log": aspect,
+            "Saving": "interface Saving { Object save(); Object all(); }\n",
+            "Service": "import org.springframework.stereotype.*;\n@org.springframework.stereotype.Service "
+                "class Service implements Saving {\n  Orders orders;\n"
+                "  @Logged public Object save() { return orders.findAll(); }\n  public Object all() { return this.save(); }\n"
+                "  public Object bare() { return save(); }\n}\n",
+            "OrderController": WEB + "@RestController class OrderController {\n  Saving saving;\n  Service service;\n"
+                "  @GetMapping(\"/a\") Object a() { return saving.save(); }\n  @GetMapping(\"/b\") Object b() { return saving.all(); }\n"
+                "  @GetMapping(\"/c\") Object c() { return service.save(); }\n"
+                "  @GetMapping(\"/d\") Object d() { return service.bare(); }\n}\n"})
+        self.assertEqual({k: "users" in v for k, v in found.items()},
+                         {"GET /a": True, "GET /b": False, "GET /c": True, "GET /d": False})
 
     def test_signing_in(self):
         users = "import org.springframework.security.core.userdetails.*;\nimport org.springframework.stereotype.*;\n" \
