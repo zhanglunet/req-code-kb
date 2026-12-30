@@ -478,13 +478,12 @@ def _defined_seeds(info: FileInfo, seeds: set[str]) -> set[str]:
 
     Short seeds (`cli`, `test`) match half the repo -- every CLI module
     defines a `cli` object -- so a defined symbol only counts when it
-    is at least 6 characters (`ReplSkin`, `invoke`, `preview`). Nor do the
-    methods Python calls by itself: nearly every class has an `__init__`.
+    is at least 6 characters (`ReplSkin`, `invoke`, `preview`).
     """
     names = {q.rsplit(".", 1)[-1] for q in info.symbols}
     if info.language == "sql":
         names.update(info.symbols)
-    return {name for name in names & seeds if len(name) >= 6 and not _is_special(name)}
+    return {name for name in names & seeds if len(name) >= 6}
 
 
 def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
@@ -517,8 +516,14 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     def symbol_seeds(path: str) -> set[str]:
         return sql_seeds if files[path].language == "sql" else seed_set
 
+    defined = {
+        path: names for path, info in files.items()
+        if (names := _defined_seeds(info, symbol_seeds(path)))
+    }
+    # Nearly every class has an `__init__`: defining such a method makes a
+    # file a candidate, but neither a copy of another file nor a better one.
     defining_files = {
-        path for path, info in files.items() if _defined_seeds(info, symbol_seeds(path))
+        path for path, names in defined.items() if not all(map(_is_special, names))
     }
     index = TfIdfIndex(files)
     scores = score_files(files, index, req_text, ctx.seeds)
@@ -543,7 +548,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     def is_named(path: str) -> bool:
         return named_package(path) or _stem_matches_seed(_file_stem(path), seed_set)
 
-    seed_files = defining_files.copy()
+    seed_files = set(defined)
     seed_files.update(path for path in files if is_named(path))
     if level != "vibe":
         top_tfidf = sorted(scores, key=lambda p: (-scores[p], p))[:5]

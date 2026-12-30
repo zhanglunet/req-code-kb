@@ -205,6 +205,15 @@ def test_a_special_method_singles_out_no_file() -> None:
     assert got[0] == "lib/deep/base.py", got
 
 
+def test_a_special_method_is_enough_to_be_a_candidate() -> None:
+    """vibe has only the seed files, so the one that defines it must be there."""
+    files = {"model.py": "class Model:\n    def __repr__(self):\n        return 'model'\n",
+             "other.py": "def other():\n    return 1\n"}
+    for level in ("vibe", "lite", "full"):
+        got = build(files, "# r\nFix the formatting in `__repr__`.", level=level).file_paths()
+        assert got[:1] == ["model.py"], (level, got)
+
+
 def test_a_package_named_by_its_path() -> None:
     files = {"lib/tool/__init__.py": "VERSION = 1\n\ndef quiet():\n    return VERSION\n",
              **{f"lib/m{i}.py": f"def change_{i}():\n    return 'change the version'\n" for i in range(12)}}
@@ -282,6 +291,7 @@ def main() -> int:
     test_explicit_file_survives_stem_dedup()
     test_packages_are_not_copies_of_each_other()
     test_a_special_method_singles_out_no_file()
+    test_a_special_method_is_enough_to_be_a_candidate()
     test_a_package_named_by_its_path()
     print("保底：全部通过（定义文件进前排、同名只留最浅一份）")
     return 0
