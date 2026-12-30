@@ -205,6 +205,7 @@ def evaluation_html() -> str:
     sources = (("接口", "项目启动后，框架自己的路由表"),
                ("数据表", "跑项目自己的测试，记下处理每个请求时真正发出的 SQL"),
                ("函数调用（Python）", "跑测试时真正发生的调用"),
+               ("函数调用（Java）", "跑测试时真正发生的调用"),
                ("函数调用（TypeScript）", "TypeScript 编译器解析出的调用"))
     return (
         '<div class="page-header"><nav class="crumb" aria-label="面包屑导航"><a href="../index.html">首页</a>'

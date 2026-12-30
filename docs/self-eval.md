@@ -1,6 +1,6 @@
 # 自我评测
 
-`tools/selfeval/` 用 14 个 GitHub 上的开源项目给 reqkb 打分：接口、读写的表和函数调用，找到了多少，说错了多少。
+`tools/selfeval/` 用 19 个 GitHub 上的开源项目给 reqkb 打分：接口、读写的表和函数调用，找到了多少，说错了多少。
 改了分析代码以后跑一遍，几分钟就知道是变好还是变差，不用模型，也不用人看。背景见 [#78](https://github.com/zhanglunet/req-code-kb/issues/78)。
 
 ## 怎么跑
@@ -13,7 +13,7 @@ python tools/selfeval/score.py --write              # 把这次的分数存进 r
 
 - 第一次会把项目的那一个提交下载到 `.reqkb/selfeval/`，换地方用 `--cache` 或环境变量 `SELFEVAL_CACHE`。
 - 用 Python 3.14 或更新的版本跑。更旧的 Python 读不了项目里的新语法，分数会偏低。
-- TypeScript 项目要先装 `requirements-treesitter.txt`。
+- TypeScript 和 Java 项目要先装 `requirements-treesitter.txt`。
 - 有分数变差时退出码是 1，并列出是哪几项。
 - 给另一个版本打分：`REQKB_CODE=<那个版本的目录> python tools/selfeval/score.py`。
 - 改动 `reqkb/` 或 `tools/selfeval/` 的 PR 会自动跑一遍，对比表在 Actions 的运行摘要里，只作提醒，不拦合并。
@@ -27,9 +27,10 @@ python tools/selfeval/score.py --write              # 把这次的分数存进 r
 | 接口 | 项目启动后，框架自己的路由表 |
 | 接口读写哪些表 | 跑项目自己的测试，记下处理每个请求时真正发出的 SQL |
 | 函数调用（Python） | 跑测试时真正发生的调用 |
+| 函数调用（Java） | 跑测试时真正发生的调用。经过接口的调用，算到接口的方法 |
 | 函数调用（TypeScript） | TypeScript 编译器解析出的调用 |
 
-答案按提交记录一次，压缩后存在 `truth/`，总共约 1 MB，只有接口、表名、文件和行号，没有源码。平时打分不用再跑这些项目。
+答案按提交记录一次，压缩后存在 `truth/`，总共约 2 MB，只有接口、表名、文件和行号，没有源码。平时打分不用再跑这些项目。
 
 ## 分数怎么看
 
@@ -60,7 +61,7 @@ python tools/selfeval/score.py --write              # 把这次的分数存进 r
 - 只有表分层。接口没有“距离”，函数调用本来就都是一跳；TypeScript 项目只评函数调用，也不分层。
 - 自我评测不生成上下文，所以没有 token 数。
 
-现在的分层（2026-12-30）：
+现在的分层（2026-12-30，不含后来加的 Java 项目，见 [Java 的第一次分数](#java-的第一次分数)）：
 
 | 跳数 | 用途 | 样本 | 确定 | 可能 | 漏掉 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -118,8 +119,8 @@ python tools/selfeval/score.py --write              # 把这次的分数存进 r
 
 ## 开发用和只打分
 
-- **开发用**的 9 个项目可以看例子、找问题、对着改。
-- **只打分**的 5 个项目平时只看总分，`--examples` 也不会列出它们的例子，用来判断改进是不是只对开发用的项目有效。
+- **开发用**的 12 个项目可以看例子、找问题、对着改。
+- **只打分**的 7 个项目平时只看总分，`--examples` 也不会列出它们的例子，用来判断改进是不是只对开发用的项目有效。
 - 只打分的项目一旦拿来找问题，就要改成开发用，再补一个新的。
 - 一项改进要开发用的分数上升、只打分的不下降、说错的不增加；做不到时在 PR 里写明原因。
 
@@ -165,6 +166,24 @@ mealie 剩下漏掉的表，最多的是 AI 设置的两张：返回用户组时
 
 codex-lb 的“确定”比上一轮低，“漏掉”也低了：以前 `.options(selectinload(...))` 后面的查询会把关联表误算成确定读，现在统一按规则算“提到”。
 
+### Java 的第一次分数
+
+2026-12-30 第一次给 Java 打分，reqkb 的分析代码没有为它们改过：
+
+| 项目 | 用途 | 接口 | 表：确定 | 表：可能 | 表：漏掉 | 写表 | 调用 | 不存在的接口 / 可疑的表 / 可疑的调用 | 表的样本 | 秒 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
+| jhipster-sample-app | 开发用 | 37/37 | 64.6% | 16.9% | 18.5% | 19/27 | 96.9% | 0 / 0 / 4 | 65 | 6 |
+| apollo | 开发用 | 217/364 | 89.9% | 2.8% | 7.3% | 57/57 | 98.9% | 0 / 3 / 53 | 109 | 53 |
+| dolphinscheduler | 开发用 | 237/237 | 41.8% | 0.5% | 57.7% | 46/82 | 95.5% | 0 / 20 / 3 | 402 | 132 |
+| shopizer | 只打分 | 317/321 | 49.5% | 8.8% | 41.7% | 3/35 | 98.6% | 4 / 1 / 1 | 283 | 61 |
+| inlong | 只打分 | 317/317 | 94.4% | 0.0% | 5.6% | 8/8 | 96.9% | 17 / 1 / 1 | 18 | 218 |
+
+- **漏掉的多半是接口之外执行的代码**。dolphinscheduler 漏的 232 处里，大多是登录拦截器读的用户和会话两张表，以及写操作日志的切面。
+- apollo 没找到的 147 个接口都在 `/openapi/v1` 下，声明它们的接口类在构建时按另一个仓库里的文件生成，本仓库的源码里没有。
+- jhipster-sample-app 漏的表，一部分来自登录时由 Spring Security 调用的代码，一部分来自 Spring Data 自动接上的实现类。
+- inlong 和 jhipster-sample-app 的样本少，一两处就会让比例变化很大。
+- 表名不分大小写：实体类写 `PRODUCT`，SQL 里可能是 `product`，算同一张表。
+
 ## 限制
 
 - 测试没覆盖的接口没有表的答案，所以“表”只说明测试过的接口。
@@ -172,6 +191,8 @@ codex-lb 的“确定”比上一轮低，“漏掉”也低了：以前 `.optio
 - 一个装饰器用在几个函数上时，记录里分不清哪次调用走到了哪个函数，这些调用不算进“找到了多少”。目前的项目里，经过装饰器的调用都是这种情况，约 400 处。
 - 表的“漏掉”包括 ORM 自己加载的关系，源码里看不出来那次一定会查。
 - TypeScript 项目目前只评函数调用。
+- Java：Lombok 等工具生成的方法源码里没有，不算调用；`@Async` 等换了线程执行的代码，不知道属于哪个请求，不算进表。
+  测试把一整个用例放在一个事务里时，Hibernate 会推迟写入，记录工具在请求结束时让它写出，和真实运行一致。
 
 ## 加一个项目
 
@@ -183,11 +204,15 @@ codex-lb 的“确定”比上一轮低，“漏掉”也低了：以前 `.optio
    PYTHONPATH=<tools/selfeval> EV_ROOT=$PWD EV_OUT=<输出目录> python -m pytest -p evtrace
    # Django 的 manage.py test
    PYTHONPATH=<tools/selfeval> EV_ROOT=$PWD EV_OUT=<输出目录> python <tools/selfeval>/evdjango.py test
+   # Java：先做出记录工具（要 JDK 21 到 23，不用下载别的东西），再跑项目的测试
+   sh <tools/selfeval>/java/build.sh ev.jar
+   EV_ROOT=$PWD EV_OUT=<输出目录> JAVA_TOOL_OPTIONS=-javaagent:$PWD/ev.jar mvn test
    # TypeScript
    node tools/selfeval/tscalls.cjs <项目> <typescript 包的目录> <tsconfig.json> <输出.json>
    ```
 
-3. 整理成答案（要装 `sqlglot`）：`python tools/selfeval/pack.py <名字> <提交> tools/selfeval/truth/<名字>.json.gz <输出目录或文件> [sqlite|postgres]`
+3. 整理成答案（要装 `sqlglot`）：`python tools/selfeval/pack.py <名字> <提交> tools/selfeval/truth/<名字>.json.gz <输出目录或文件> [sqlite|postgres|mysql]`。
+   Java 项目后面再加上项目目录；测试没有用正式的 `context-path` 时，再加上它，例如 `/dolphinscheduler`。
 4. 跑 `score.py <名字> --label --write`。
 
 只收公开项目，私有项目的代码和名字不要放进来。

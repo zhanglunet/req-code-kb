@@ -1,7 +1,10 @@
 """Turn what was recorded into the reference answers of one project.
 
-    python pack.py <name> <commit> <out.json.gz> <dir of evtrace files> [sqlite|postgres]
+    python pack.py <name> <commit> <out.json.gz> <dir of evtrace files> [sqlite|postgres|mysql] [<Java project> [<front>]]
     python pack.py <name> <commit> <out.json.gz> <file of tscalls.cjs>
+
+<front> is the path that the project's settings put before every address, for
+a project whose tests run with other settings.
 
 Needs sqlglot, to read the tables out of the SQL. Neither the SQL nor any
 source code is kept, only places, names of tables and routes. Knows nothing
@@ -16,7 +19,7 @@ import re
 import sys
 
 # Tables of the framework and the database itself.
-IGNORED = re.compile(r"^(django_(session|content_type|migrations)|sqlite_|pg_|alembic|information_schema)")
+IGNORED = re.compile(r"^(django_(session|content_type|migrations)|sqlite_|pg_|alembic|information_schema|INFORMATION_SCHEMA|flyway_|DATABASECHANGELOG)")
 NO_TABLE = re.compile(r"\s*((RELEASE |ROLLBACK TO )?SAVEPOINT|BEGIN|COMMIT|ROLLBACK|PRAGMA|SET |SHOW )", re.IGNORECASE)
 
 
@@ -59,13 +62,26 @@ def ranges(lines: set[int]) -> list[list[int]]:
     return out
 
 
-def from_run(folder: str, dialect: str) -> dict:
+def fronted(key: str, row: tuple, front: str) -> tuple:
+    if key == "routes":
+        return row[0], front + row[1], row[2]
+    context = row if key == "served" else row[0]
+    context = context and (context[0], front + context[1])
+    return context if key == "served" else (context, *row[1:])
+
+
+def from_run(folder: str, dialect: str, java: str = "", front: str = "") -> dict:
     seen = collections.defaultdict(set)
     deep = lambda x: tuple(map(deep, x)) if isinstance(x, list) else x
     for path in glob.glob(os.path.join(folder, "*.json")):
         with open(path) as f:
             for key, rows in json.load(f).items():
                 seen[key] |= set(map(deep, rows))
+    if java:
+        from javarun import tidy
+        tidy(seen, java)
+        for key in ("served", "sql", "lines", "routes") if front else ():
+            seen[key] = {fronted(key, row, front) for row in seen[key]}
     known, served = {}, {}
     for context in seen["served"]:
         served[context] = {"all": set(), "own": set(), "lines": collections.defaultdict(set)}
@@ -100,7 +116,7 @@ def from_run(folder: str, dialect: str) -> dict:
 def main() -> None:
     name, commit, out, source, *dialect = sys.argv[1:]
     if os.path.isdir(source):
-        truth = from_run(source, dialect[0] if dialect else "sqlite")
+        truth = from_run(source, *(dialect or ["sqlite"]))
     else:
         with open(source) as f:
             truth = {"by": "compiler", "calls": sorted(json.load(f)["calls"])}
