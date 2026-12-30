@@ -284,6 +284,15 @@ class Command(unittest.TestCase):
         self.assertNotIn("没有标题就不改", out)
         self.assertIn("--check", err)
 
+    def test_a_step_that_the_arguments_rule_out_is_not_certain(self):
+        self.repo.commit("audit", {"app.py": APP.replace("        log()\n", '        db.execute("INSERT INTO log VALUES (1)")\n')})
+        self.commit = self.repo.git("rev-parse", "HEAD")
+        self.check(("没有标题就不改。`app.py:8-9`", "有时记日志。`app.py:26-27`"))
+        found = edges(self.run_cli("flow", "--words", str(self.file))[1])
+        self.assertEqual(found["① 按编号找到文章。", "② 有时记日志。"], (False, ""))
+        self.assertEqual(found["② 有时记日志。", "log"], (False, "写"))
+        self.assertEqual(found["② 有时记日志。", "③ 保存新的标题。"], (True, ""))
+
     def test_no_diagram_from_a_commit_that_is_not_there(self):
         self.check((self.commit, "0" * 40))
         code, out, err = self.run_cli("flow", "--words", str(self.file))

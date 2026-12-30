@@ -160,7 +160,7 @@ def story(data: dict, route: dict, told: list[Told], names: dict[str, str] | Non
                 step = data["steps"][at]
                 if step["path"] == path and step["line"] <= end and first <= step["end"]:
                     cited[at].append((first, end, key))
-                    sure |= way.sure
+                    sure |= way.sure and not _ruled_out(step, first, end, way.skipped)
         path, first, _ = one.places[0]
         drawn.nodes[key] = Node(STEP, [numbered(number, one.text), _shown_place({"path": path, "line": first})])
         drawn.link(last, key, sure)
@@ -201,6 +201,15 @@ def _unknown_start(drawn: Graph, route: dict) -> None:
     if route["unknown"]:
         drawn.nodes["u"] = Node(UNKNOWN, [_clean(text) for text in route["unknown"]])
         drawn.link("start", "u", False)
+
+
+def _ruled_out(step: dict, first: int, end: int, skipped: frozenset[int]) -> bool:
+    """Whether all that these lines call or do to tables is kept from
+    running by the arguments given."""
+    does = {line for a in step["tables"] for line in a.get("lines", (a["line"],))} \
+        | {line for c in step["calls"] for line in (c["line"], *(site[0] for site in c.get("sites", ())))}
+    does = {line for line in does if first <= line <= end}
+    return bool(does) and does <= skipped
 
 
 def _uses(step: dict) -> list[dict]:
