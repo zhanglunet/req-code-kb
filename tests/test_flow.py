@@ -284,6 +284,12 @@ class Command(unittest.TestCase):
         self.assertNotIn("没有标题就不改", out)
         self.assertIn("--check", err)
 
+    def test_no_diagram_from_a_commit_that_is_not_there(self):
+        self.check((self.commit, "0" * 40))
+        code, out, err = self.run_cli("flow", "--words", str(self.file))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("没有提交", err)
+
     def test_the_material(self):
         code, out, _ = self.run_cli("explain", "POST /posts/3")
         self.assertEqual(code, 0)

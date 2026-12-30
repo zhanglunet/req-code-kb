@@ -371,7 +371,7 @@ def told(checked: Checked, data: dict) -> tuple[list[Told], dict[str, str]]:
     """The steps and the names of tables for the diagram, only where the sources hold."""
     steps, names = [], {}
     for one in checked.description.statements:
-        holds = one.sources and not one.problems
+        holds = one.sources and not one.problems and all(s.now for s in one.sources)
         if one.section == _STEPS:
             steps.append(Told(one.text, [(s.path, *s.now) for s in one.sources] if holds else []))
         elif holds and one.section == _DATA and one.names and one.names[0] in data["tables"]:
