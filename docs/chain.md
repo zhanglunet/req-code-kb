@@ -156,6 +156,10 @@ reqkb chain --language java
 - **不是直接调用的**：`publishEvent` 会连到监听这个事件的方法，`@Async` 标“放到后台异步执行”，
   Feign 客户端的请求会连到同一个仓库里对应的接口。`@PreAuthorize("@ss.hasPermi(…)")` 里调用的方法（写在接口的方法或它的类上）、
   `@ModelAttribute` 的方法标为先执行。
+- **接口前后自动执行的**：拦截器（`addInterceptors` 里登记的，按 `addPathPatterns` 和 `excludePathPatterns` 挑接口）、过滤器
+  （`FilterRegistrationBean`、Spring Security 的 `addFilterBefore` 等、`@WebFilter`，以及本身就是 Bean 的）标为先执行；
+  切面（`@Aspect`，切点认得 `@annotation`、`@within`、`within`、`execution` 和它们的组合）从外面调用它管的方法时一起列出，类里自己调用自己的（`this.save()`）不算。只列会读写表的。
+  `authenticate(…)` 会接到项目自己写的 `UserDetailsService` 或 `AuthenticationProvider`。
 - **创建对象时**：`new` 会接着查构造函数、上一级的构造函数，以及字段的初始值和初始化代码块。Spring 自己创建的对象在启动时就建好了，不算进接口。
 - **SQL 的位置**：写在 XML 里的语句单独成为一步，标出 XML 文件和行号。`<if>` 里的部分也算，所以列出的是可能用到的表。
 - **读写**：JPA 默认会一起读出的关系算读，`LAZY` 的只在代码取它时算。级联保存或删除的表算“提到”。
@@ -163,7 +167,7 @@ reqkb chain --language java
 **看不到的：**
 
 - 反射、动态代理、字节码生成的代码，以及只按名字取的 Bean。
-- 拦截器、过滤器和切面，例如登录过滤器、写操作日志的 `@Aspect`。它们读写的表不会列在接口下。
+- 看不懂切点的切面（例如 `bean(…)`）和看不出路径的过滤器，不会列在接口下。过滤器里自己判断要不要跳过的条件（`shouldNotFilter`）和看不出的 `excludePathPatterns` 都不会用来排除，所以照样列出。
 - 运行时才拼出来的 SQL 和表名，写成 `<dynamic>` 或者没有。MyBatis 插件改写的 SQL（例如数据权限、分表）也看不到。
 - 编译时才生成的接口，例如 OpenAPI Generator 写出的控制器接口，仓库里没有它们的地址。会提示这些控制器的位置。
 - 用代码给一批控制器加前缀（`addPathPrefix`），会提示，不拼进地址。
@@ -425,7 +429,7 @@ TypeScript 和 JavaScript：
   但这次核对没有看出 ruoyi-vue-pro 漏了 `@PreAuthorize` 查的 4 张权限表，后来由代码审查指出，已补上，涉及 3,188 个入口。
   核对时发现的问题已经改了规则，所以这个数字不能当作没见过的项目的准确率。
 - 没查到表的接口，没有逐个核对。看过名字的多是登录信息、文件上传、缓存和验证码。
-- 过滤器和切面不算在内。例如 RuoYi-Vue 用切面写操作日志表，这张表不会列在各个接口下。
+- 上面这次核对时，过滤器和切面还不算在内；现在认得常见的写法，见上面的 [Java](#java)。
 - [spring-petclinic-rest](https://github.com/spring-petclinic/spring-petclinic-rest) 的控制器接口在编译时生成，只收录了 1 个接口，其余位置写在提示里。
 - WebFlux、Feign、Quartz 和多数消息监听只用自己写的小例子测过，或只在 ruoyi-vue-pro 上看过几处。
 

@@ -114,6 +114,140 @@ class Chains(unittest.TestCase):
         self.assertEqual([local[1] for local in module.locals], ["p", "e", "lp", "lp"])
         self.assertEqual([d[0] for d in parsed.definitions], ["T", "T.m", "T.E", "T.E.k", "T.R"])
 
+    ORDER = {
+        "App": "import org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication class App {}\n",
+        "Order": JPA + "@Entity @Table(name = \"orders\") class Order { @Id Long id; }\n",
+        "Orders": DATA + "interface Orders extends JpaRepository<Order, Long> {}\n",
+        "User": JPA + "@Entity @Table(name = \"users\") class User { @Id Long id; }\n",
+        "Users": DATA + "interface Users extends JpaRepository<User, Long> {}\n",
+        "OrderController": WEB + "@RestController class OrderController {\n  Orders orders;\n"
+            "  @GetMapping(\"/orders\") Object all() { return orders.findAll(); }\n"
+            "  @GetMapping(\"/open/orders\") Object open() { return orders.findAll(); }\n}\n"}
+
+    def test_an_interceptor(self):
+        found = self.chains({
+            **self.ORDER,
+            "LoginInterceptor": "import org.springframework.web.servlet.*;\nclass LoginInterceptor implements HandlerInterceptor {\n"
+                "  Users users;\n  public boolean preHandle(Object a, Object b, Object c) { users.findAll(); return true; }\n}\n",
+            "Web": "import org.springframework.web.servlet.config.annotation.*;\nimport org.springframework.context.annotation.*;\n"
+                "@Configuration class Web implements WebMvcConfigurer {\n  static final String[] OPEN = {\"/open/**\", \"/x\"};\n"
+                "  @Bean LoginInterceptor login() { return new LoginInterceptor(); }\n"
+                "  public void addInterceptors(InterceptorRegistry registry) {\n"
+                "    registry.addInterceptor(login()).addPathPatterns(\"/**\").excludePathPatterns(OPEN);\n  }\n}\n"})
+        self.assertEqual(found, {"GET /orders": {"orders": "r", "users": "r"}, "GET /open/orders": {"orders": "r"}})
+        found = self.chains({
+            "Web": "import org.springframework.web.servlet.config.annotation.*;\nimport org.springframework.context.annotation.*;\n"
+                "@Configuration class Web implements WebMvcConfigurer {\n"
+                "  public void addInterceptors(InterceptorRegistry registry) {\n"
+                "    registry.addInterceptor(new LoginInterceptor()).addPathPatterns(System.getenv(\"PATHS\"));\n  }\n}\n"})
+        self.assertFalse(any("users" in v for v in found.values()))  # for which paths is not known
+
+    def test_filters(self):
+        filters = "import jakarta.servlet.*;\n%sclass %s implements Filter {\n  Users users;\n" \
+                  "  public void doFilter(ServletRequest a, ServletResponse b, FilterChain c) { users.findAll(); }\n}\n"
+        registered = "import org.springframework.boot.web.servlet.*;\nimport org.springframework.context.annotation.*;\n" \
+            "@Configuration class Web {\n  @Bean FilterRegistrationBean<LoginFilter> login(Users users) {\n" \
+            "    FilterRegistrationBean<LoginFilter> bean = new FilterRegistrationBean<>();\n" \
+            "    bean.setFilter(new LoginFilter());\n    bean.addUrlPatterns(\"/open/*\");\n    return bean;\n  }\n}\n"
+        secured = "import org.springframework.security.config.annotation.web.builders.HttpSecurity;\n" \
+            "import org.springframework.context.annotation.*;\n@Configuration class Web {\n  LoginFilter login;\n" \
+            "  @Bean Object chain(HttpSecurity http) { http.addFilterBefore(login, Other.class); return http.build(); }\n}\n"
+        chain = "class %s {\n  LoginFilter login;\n  void configure(HttpSecurity http) { http%s; }\n}\n"
+        security = secured.split("@Conf")[0]
+        login = ".addFilterBefore(login, Other.class)"
+        for name, more, on in (("one path", {"Web": security + chain % ("Web", '.antMatcher("/open/**")' + login)}, ["/open/orders"]),
+                               ("several", {"Web": security + chain % (
+                                   "Web", '.requestMatchers().antMatchers("/x", "/orders").and()' + login)}, ["/orders"]),
+                               ("rules", {"Web": security + chain % (
+                                   "Web", '.authorizeRequests().antMatchers("/x").permitAll().and()' + login)},
+                                ["/open/orders", "/orders"]),
+                               ("unknown", {"Web": security + chain % ("Web", ".securityMatcher(paths())" + login)}, []),
+                               ("registered", {"Web": registered}, ["/open/orders"]),
+                               ("secured", {"Web": secured}, ["/open/orders", "/orders"]),
+                               ("enabled", {"Web": registered.replace("    return", "    bean.setEnabled(true);\n    return")},
+                                ["/open/orders"]),
+                               ("disabled", {"Web": registered.replace("    return", "    bean.setEnabled(false);\n    return")}, []),
+                               ("nowhere", {"Web": "class Web {}\n"}, []),
+                               ("first", {"Web": security + chain % ("Web", '.antMatcher("/**")' + login),
+                                          "Open": security + "@org.springframework.core.annotation.Order(1) "
+                                          + chain % ("Open", '.antMatcher("/open/**")')}, ["/orders"]),
+                               ("last", {"Web": security + "@org.springframework.core.annotation.Order(0) "
+                                         + chain % ("Web", '.antMatcher("/**")' + login)}, ["/open/orders", "/orders"]),
+                               ("another", {"Web": security + chain % ("Web", login),
+                                            "Open": security + chain % ("Open", '.securityMatcher("/open/**")')}, ["/orders"])):
+
+            with self.subTest(name):
+                found = self.chains({**self.ORDER, "LoginFilter": filters % ("", "LoginFilter"), **more})
+                self.assertEqual(sorted(k[4:] for k, v in found.items() if "users" in v), on)
+
+    def test_aspects(self):
+        aspect = "import org.aspectj.lang.annotation.*;\nimport org.springframework.stereotype.*;\n@Aspect @Component class Log {\n" \
+            "  Users users;\n  @Pointcut(\"%s\") public void cut() {}\n  @Before(\"cut()\") public void write() { users.findAll(); }\n}\n"
+        controller = WEB + "@RestController class OrderController {\n  Orders orders;\n" \
+            "  @Logged @GetMapping(\"/a\") public Object a() { return orders.findAll(); }\n" \
+            "  @GetMapping(\"/b\") public Object b() { return orders.findAll(); }\n" \
+            "  @GetMapping(\"/c/{id}\") public String c(Long id, String... more) { return this.a() + \"\"; }\n}\n"
+        for cut, on in (("@annotation(shop.Logged)", ["/a"]), ("execution(public * shop.*Controller.b(..))", ["/b"]),
+                        ("within(shop..*) && !@annotation(Logged)", ["/b", "/c/{id}"]), ("execution(* other..*.*(..))", []),
+                        ("execution(String shop.*.*(..))", ["/c/{id}"]), ("execution(void shop.*.*(..))", []),
+                        ("execution(* shop.*.*(java.lang.Long, ..))", ["/c/{id}"]),
+                        ("within(shop.*Controller) && args(java.lang.Long, ..)", ["/c/{id}"]),
+                        ("within(shop.*Controller) && args(String, ..)", []), ("within(shop.*Controller) && args()", ["/a", "/b"]),
+                        ("within(shop.*Controller) && !args(Long, ..)", ["/a", "/b"]),
+                        ("execution(* shop.*.*(Long, String...))", ["/c/{id}"]),
+                        ("execution(* shop.*.*(String, ..))", []), ("execution(* shop.*Controller.*())", ["/a", "/b"]),
+                        ("execution(java.util.List<String> shop.*.*(..))", []),
+                        ("bean(orderController)", []), ("within(shop.OrderController)", ["/a", "/b", "/c/{id}"])):
+            with self.subTest(cut):
+                found = self.chains({**self.ORDER, "Logged": "public @interface Logged {}\n",
+                                     "OrderController": controller, "Log": aspect % cut})
+                self.assertEqual(sorted(k[4:] for k, v in found.items() if "users" in v), on)
+        found = self.chains({"Log": aspect.replace("@Component ", "") % "within(shop.OrderController)"})
+        self.assertFalse(any("users" in v for v in found.values()))  # not made by Spring
+
+    def test_an_aspect_of_a_service(self):
+        """Calls from outside run it, also by way of an interface; this.save() does not."""
+        aspect = "import org.aspectj.lang.annotation.*;\nimport org.springframework.stereotype.*;\n@Aspect @Component class Log {\n" \
+            "  Users users;\n  @Before(\"@annotation(shop.Logged)\") public void write() { users.findAll(); }\n}\n"
+        found = self.chains({
+            **self.ORDER, "Logged": "public @interface Logged {}\n", "Log": aspect,
+            "Saving": "interface Saving { Object save(); Object all(); }\n",
+            "Service": "import org.springframework.stereotype.*;\n@org.springframework.stereotype.Service "
+                "class Service implements Saving {\n  Orders orders;\n"
+                "  @Logged public Object save() { return orders.findAll(); }\n  public Object all() { return this.save(); }\n"
+                "  public Object bare() { return save(); }\n}\n",
+            "OrderController": WEB + "@RestController class OrderController {\n  Saving saving;\n  Service service;\n"
+                "  @GetMapping(\"/a\") Object a() { return saving.save(); }\n  @GetMapping(\"/b\") Object b() { return saving.all(); }\n"
+                "  @GetMapping(\"/c\") Object c() { return service.save(); }\n"
+                "  @GetMapping(\"/d\") Object d() { return service.bare(); }\n}\n"})
+        self.assertEqual({k: "users" in v for k, v in found.items()},
+                         {"GET /a": True, "GET /b": False, "GET /c": True, "GET /d": False})
+
+    def test_signing_in(self):
+        users = "import org.springframework.security.core.userdetails.*;\nimport org.springframework.stereotype.*;\n" \
+            "@Service class Accounts implements UserDetailsService {\n  Users users;\n" \
+            "  public UserDetails loadUserByUsername(String name) { users.findAll(); return null; }\n}\n"
+        controller = WEB + "import org.springframework.security.authentication.*;\n" \
+            "import org.springframework.security.core.userdetails.*;\n@RestController class LoginController {\n" \
+            "  AuthenticationManager manager;\n  UserDetailsService service;\n" \
+            "  @PostMapping(\"/login\") Object login(Object token) { return manager.authenticate(token); }\n" \
+            "  @GetMapping(\"/me\") Object me() { return service.loadUserByUsername(\"me\"); }\n}\n"
+        found = self.chains({**self.ORDER, "Accounts": users, "LoginController": controller})
+        self.assertEqual((found["POST /login"], found["GET /me"]), ({"users": "r"}, {"users": "r"}))
+
+    def test_a_part_of_a_repository(self):
+        found = self.chains({
+            **self.ORDER,
+            "More": "import java.util.*;\ninterface More { List<User> more(); }\n",
+            "MoreImpl": "import java.util.*;\nclass MoreImpl implements More {\n  Users users;\n"
+                "  public List<User> more() { return users.findAll(); }\n}\n",
+            "Orders": DATA + "interface Orders extends JpaRepository<Order, Long>, More {\n"
+                "  default Object both() { return this.more(); }\n}\n",
+            "OrderController": WEB + "@RestController class OrderController {\n  Orders orders;\n"
+                "  @GetMapping(\"/a\") Object a() { return orders.both(); }\n"
+                "  @GetMapping(\"/b\") Object b() { return orders.more(); }\n}\n"})
+        self.assertEqual({k: set(v) for k, v in found.items()}, {"GET /a": {"users"}, "GET /b": {"users"}})
+
     def test_settings_of_one_environment(self):
         found = self.chains({
             "src/main/resources/application-dev.yml": "api:\n  prefix: dev\n  only: dev\n",

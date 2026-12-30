@@ -17,6 +17,7 @@ from typing import NamedTuple
 from .chain import ASYNC, BEFORE, CALL, CANDIDATES, FRAMEWORK, MENTION, OVERRIDE, REFERENCE, REQUEST, SURE as SURE_WAYS, \
     _SHOWN_SQL, Table
 from .interfaces import DYNAMIC
+from .javaaround import Advice, Around, matches
 from .javaproject import BELOW, ONE_OF, JavaProject, JType, Target, is_test_file
 from .javaread import JavaModule
 from .javaroutes import JavaRoute, JavaRoutes
@@ -66,6 +67,9 @@ class _Reader:
         self.ahead: list[Place] = []  # first values of fields being read
         self.listeners = self._listeners()
         self.asked = self._by_request()
+        self.around = Around(project)
+        self.advice: list[Advice] = []
+        self.beans_of: dict[str, list[str]] = {}  # an interface of a framework -> those that implement it
 
     # --- before anything is read ------------------------------------------------------
 
@@ -135,6 +139,91 @@ class _Reader:
         step.calls.pop(place, None)
         return step
 
+    # --- what Spring runs without a call ----------------------------------------------------
+
+    def surround(self) -> None:
+        """Interceptors and filters come before the endpoints they are for,
+        aspects with the methods they are for; of all these only those that
+        use tables."""
+        found = [one for one in self.around.advice() if self._uses_tables(one.target)]
+        self.done.clear()  # read without them
+        self.advice = found
+        hooks = [(hook, tuple(t for t in hook.targets if self._uses_tables(t))) for hook in self.around.hooks()]
+        for route in self.routes.routes:
+            if route.handler is not None:
+                route.before += [t for t in self._aspects(route.handler) if t not in route.before]
+            if route.kind != "http" or route.framework != "Spring":
+                continue
+            front = self.routes.front(route.path)
+            url = route.url.removeprefix(front) if front != "/" else route.url
+            for hook, targets in hooks:
+                if targets and (not hook.only or matches(hook.only, url)) and not matches(hook.never, url) \
+                        and self.around.together(hook.home, route.path):
+                    route.before += [t for t in targets if t not in route.before]
+
+    def _uses_tables(self, target: Target) -> bool:
+        waiting, seen = [self.place(target)], set()
+        while waiting:
+            place = waiting.pop()
+            if place not in seen:
+                seen.add(place)
+                step = self.read(place)
+                if step.tables:
+                    return True
+                waiting += step.calls
+        return False
+
+    def _aspects(self, target: Target) -> list[Target]:
+        """@Before("@annotation(log)") and the like. Spring gives an object of
+        its own only for beans, and only calls from outside go by way of it:
+        this.save() runs no aspect."""
+        method = self.project.of(target)
+        if not self.advice or not method["body"] or "public" not in method["mods"] \
+                or not self.project.is_bean(self.place(target).on.name):
+            return []
+        return [one.target for one in self.advice if one.fits(target) and one.target.owner != target.owner
+                and self.around.together(one.target.path, target.path)]
+
+    def _advised(self, step: _Step, target: Target, line: int) -> None:
+        for one in self._aspects(target):
+            self._lead(step, self.place(one), line, FRAMEWORK)
+
+    def _signs_in(self, step: _Step, path: str, line: int, inner: JType | None) -> None:
+        """authenticationManager.authenticate(token) asks for the user."""
+        if inner is not None and not inner.last.endswith(
+                ("AuthenticationManager", "AuthenticationManagerBuilder", "ProviderManager")) or not any(
+                name.startswith("org.springframework.security.") for name, _, _ in self.project.modules[path].imports):
+            return
+        found = []
+        for key in self.project.types:
+            on = JType(key, exact=True)
+            if is_test_file(self.project.paths[key]) or self.project.is_abstract(key) \
+                    or not self.around.together(self.project.paths[key], path):
+                continue
+            above = {t.last for t in self.project.external(on)}
+            name = "loadUserByUsername" if above & {"UserDetailsService", "UserDetailsManager"} else \
+                "authenticate" if "AuthenticationProvider" in above else ""
+            found += [t for t in self.project.look_up(on, name, None) if self.project.of(t)["body"]] if name else []
+        for target in found:
+            self._lead(step, self.place(target), line, FRAMEWORK if len(found) == 1 else CANDIDATES)
+
+    def _own_bean(self, step: _Step, path: str, line: int, inner: JType, name: str, args: list, on: JType) -> None:
+        """A call of an interface of a framework, such as UserDetailsService,
+        that a bean of the project implements."""
+        project = self.project
+        if not any((every or full.endswith("." + inner.last)) and not full.startswith(("java.", "javax."))
+                   for full, static, every in project.modules[path].imports if not static):
+            return
+        if inner.last not in self.beans_of:
+            self.beans_of[inner.last] = [
+                key for key in project.types if project.is_bean(key) and not project.is_abstract(key)
+                and not is_test_file(project.paths[key])
+                and any(t.last == inner.last for t in project.external(JType(key)))]
+        found = [t for key in self.beans_of[inner.last] if self.around.together(project.paths[key], path)
+                 for t in project.look_up(JType(key, exact=True), name, project.args(path, args, on)) if project.of(t)["body"]]
+        for target in found:
+            self._lead(step, self.place(target), line, CALL if len(found) == 1 else CANDIDATES)
+
     def _made(self, targets: list[tuple[Target, str]], depth: int = 0) -> Iterator[tuple[Target, str]]:
         """Without constructors that do nothing, but with what they imply."""
         for target, how in targets:
@@ -185,6 +274,11 @@ class _Reader:
         line, target = method["at"], Target(place.path, place.method, home, place.on)
         names = project.annotations(project.types[home]["annotations"]).keys()
         real = [t for t in project.implementations(target) if not is_test_file(t.path)]
+        part = not real and home != place.on.name and self.tables.row_of(place.on)
+        if part:
+            # A part of a repository that the project writes: Spring Data joins them.
+            whole = project.as_type(place.on, home) or JType(home)
+            real = [t for t in project.implementations(target._replace(on=whole)) if not is_test_file(t.path)]
         if (asked := self.routes.remote.get((place.path, place.method))) is not None:
             controls = [t for t in real if self.routes._controls(t.on.name)]
             found = controls or list(dict.fromkeys(
@@ -198,13 +292,16 @@ class _Reader:
             return
         for to in real:
             self._lead(step, self.place(to), line, CALL if len(real) == 1 else CANDIDATES)
+            if project.types[home]["kind"] == "interface":
+                self._advised(step, to, line)
         full = [f"{project.modules[project.paths[t.name]].package}.{project.types[t.name]['name']}"
                 for t in project.lineage(place.on) if t.ours]
         for name in dict.fromkeys(full):
             if to := self.statement(f"{name}.{method['name']}"):
                 self._lead(step, to, line, CALL)
                 return
-        known = self.tables.declared(place.on.name, place.path, place.method) if place.on.ours else None
+        known = self.tables.declared(place.on.name, place.path, place.method) \
+            if place.on.ours and not (part and real) else None
         if known is not None:
             uses, sql = known
             for at, text in sql:
@@ -289,6 +386,8 @@ class _Reader:
             elif kind == "ref" and way == CALL and given_to is not None and project.targets(path, given_to, on):
                 way = REFERENCE
             self._lead(step, self.place(target), line, way)
+            if kind != "new" and rest[0] is not None and project.node(path, rest[0])[0] not in ("this", "super"):
+                self._advised(step, target, line)
         if kind == "new":
             self._handed_over(step, path, rest[0][0] if rest[0] else "", rest[1], line, on)
             return
@@ -318,7 +417,12 @@ class _Reader:
                 for above in project.lineage(one) if one else ():
                     for target in self.listeners.get(above.name, ()):
                         self._lead(step, self.place(target), line, FRAMEWORK)
+                        self._advised(step, target, line)
             return
+        if name == "authenticate" and len(args) == 1:
+            self._signs_in(step, path, line, inner)
+        elif inner is not None and not inner.ours:
+            self._own_bean(step, path, line, inner, name, args, on)
         if name in _RUNNERS:
             self._handed_over(step, path, name, args, line, on)
         if args and inner is not None and inner.last in ("SqlSession", "SqlSessionTemplate"):
@@ -417,6 +521,7 @@ def java_chains(modules: dict[str, JavaModule], settings: dict[str, str], texts:
     routes = JavaRoutes(project, tables)
     routes.find()
     reader = _Reader(project, tables, routes)
+    reader.surround()
     steps: dict[Place, _Step] = {}
     starts = [reader.place(t) for r in routes.routes for t in (r.handler, *r.before) if t]
     waiting = deque(starts)
