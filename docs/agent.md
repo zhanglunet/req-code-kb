@@ -42,6 +42,8 @@ reqkb impact PRD-31                       # 一条需求改了哪些代码
 reqkb chain "POST /orders"                # 一个接口经过哪些函数，读写哪些表
 ```
 
+用户要流程图，或要一份给业务同事看的说明：运行 `reqkb explain "POST /orders"`，照它输出的要求写，写完用 `reqkb explain --check <文件>` 核对。
+
 - 项目里有 TypeScript 或 JavaScript：每条命令都加 `--language typescript --language javascript`。有 Java：加 `--language java`。
 - 第一次要分析整个仓库，大项目可能要几分钟。同一个提交再查就很快。结果存在仓库的 `.reqkb` 目录，Git 不会把它算作改动。
 - 接口用 `chain` 查，不能用 `impact`。

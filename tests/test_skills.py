@@ -57,7 +57,7 @@ class Skills(unittest.TestCase):
                                  "run: python tools/skill_docs.py")
 
     def test_options_exist(self):
-        for command in ("impact", "chain", "trace", "ontology", "confirm"):
+        for command in ("impact", "chain", "flow", "explain", "trace", "ontology", "confirm"):
             usage = subprocess.run([sys.executable, "-m", "reqkb", command, "--help"], cwd=ROOT,
                                    check=True, capture_output=True, text=True, encoding="utf-8").stdout
             for path in SKILLS:
