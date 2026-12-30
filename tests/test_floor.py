@@ -195,6 +195,16 @@ def test_packages_are_not_copies_of_each_other() -> None:
     assert build(files, "# r\nFix `render_page`").file_paths() == ["skin/__init__.py"]
 
 
+def test_a_special_method_singles_out_no_file() -> None:
+    """Files that share a name and define an __init__ are not copies (#124)."""
+    def style(word: str) -> str:
+        return f"class {word.title()}Style:\n    def __init__(self):\n        self.{word} = '{word}'\n"
+
+    files = {"base.py": style("apple"), "lib/deep/base.py": style("napoleon"), "lib/pear/base.py": style("pear")}
+    got = build(files, "# r\nThe `__init__` of napoleon forgets napoleon").file_paths()
+    assert got[0] == "lib/deep/base.py", got
+
+
 def test_a_package_named_by_its_path() -> None:
     files = {"lib/tool/__init__.py": "VERSION = 1\n\ndef quiet():\n    return VERSION\n",
              **{f"lib/m{i}.py": f"def change_{i}():\n    return 'change the version'\n" for i in range(12)}}
@@ -271,6 +281,7 @@ def main() -> int:
     test_weak_exact_name()
     test_explicit_file_survives_stem_dedup()
     test_packages_are_not_copies_of_each_other()
+    test_a_special_method_singles_out_no_file()
     test_a_package_named_by_its_path()
     print("保底：全部通过（定义文件进前排、同名只留最浅一份）")
     return 0

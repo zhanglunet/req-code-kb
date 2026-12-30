@@ -463,17 +463,22 @@ def _stem_matches_seed(stem: str, seeds: set[str]) -> bool:
     return any(len(s) >= 6 and stem.startswith(s) for s in seeds)
 
 
+def _is_special(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
+
+
 def _defined_seeds(info: FileInfo, seeds: set[str]) -> set[str]:
     """Seed symbols this file defines, specific ones only.
 
     Short seeds (`cli`, `test`) match half the repo -- every CLI module
     defines a `cli` object -- so a defined symbol only counts when it
-    is at least 6 characters (`ReplSkin`, `invoke`, `preview`).
+    is at least 6 characters (`ReplSkin`, `invoke`, `preview`). Nor do the
+    methods Python calls by itself: nearly every class has an `__init__`.
     """
     names = {q.rsplit(".", 1)[-1] for q in info.symbols}
     if info.language == "sql":
         names.update(info.symbols)
-    return {name for name in names & seeds if len(name) >= 6}
+    return {name for name in names & seeds if len(name) >= 6 and not _is_special(name)}
 
 
 def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
