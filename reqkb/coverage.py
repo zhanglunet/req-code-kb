@@ -16,7 +16,8 @@ from dataclasses import dataclass
 
 from .parse import FileInfo
 from .retrieve import (
-    _CJK_RE, _TOKEN_RE, TfIdfIndex, _outside_fences, extract_seed_identifiers, tokenize)
+    _CJK_RE, _IDENTIFIER_PART_RE, _TOKEN_RE, TfIdfIndex, _outside_fences,
+    extract_seed_identifiers, tokenize)
 from .words import is_test_path
 
 MAX_UNCOVERED = 10
@@ -65,19 +66,25 @@ def features(index: TfIdfIndex, req_text: str) -> list[Feature]:
     found: dict[str, Feature] = {}
     quoted = extract_seed_identifiers(_outside_fences(text))
     for name in quoted:
-        if words := tokenize(name):
-            weight = max(index.idf.get(word, rarest) for word in words)
+        words = tokenize(name)
+        if words or _compound(name):
+            weight = max((index.idf.get(word, rarest) for word in words), default=1.0)
             found.setdefault(name.lower(), Feature(name, weight * _NAMED, True))
     for raw in _TOKEN_RE.findall(text):
         words = tokenize(raw)
-        if raw in quoted or not words:
+        if raw in quoted:
             continue
-        if len(words) > 1:  # a name such as max_width, not two words
-            weight = max(index.idf.get(word, 1.0) for word in words)
+        if _compound(raw):  # a name such as max_width, not two words
+            weight = max((index.idf.get(word, 1.0) for word in words), default=1.0)
             found.setdefault(raw.lower(), Feature(raw, weight, True))
-        else:
+        elif words:
             found.setdefault(words[0], Feature(words[0], index.idf.get(words[0], 1.0), False))
     return list(found.values())
+
+
+def _compound(name: str) -> bool:
+    """Counts every part: ``tokenize`` drops the "use" of use_cache."""
+    return len(_IDENTIFIER_PART_RE.findall(name)) > 1
 
 
 def percent(share: float) -> str:
@@ -90,10 +97,12 @@ class _File:
         self._text = f"{path}\n{info.text}".lower()
         self._words = words.keys() | set(tokenize(path))
 
-    def has(self, term: str) -> bool:
-        term = term.lower()
+    def has(self, feature: Feature) -> bool:
+        term = feature.term.lower()
         if len(term) < _MIN_PART:
-            return term in self._words
+            # `id` is not the name user_id, but that is about an id.
+            return bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", self._text)) \
+                if feature.named else term in self._words
         if len(term) > _MIN_PART and term.endswith("s") and not term.endswith("ss"):
             term = term[:-1]  # "options" is covered by "option"
         return term in self._text
@@ -108,7 +117,7 @@ def measure(files: dict[str, FileInfo], index: TfIdfIndex, req_text: str,
         return _File(path, files[path], index.doc_tokens[path])
 
     inside = [read(path) for path in sorted(chosen)]
-    missing = [f for f in wanted if not any(file.has(f.term) for file in inside)]
+    missing = [f for f in wanted if not any(file.has(f) for file in inside)]
     missing.sort(key=lambda f: (-round(f.weight, 9), f.term))
     shown = missing[:MAX_UNCOVERED]
     where: dict[str, list[str]] = {f.term: [] for f in shown}
@@ -116,9 +125,9 @@ def measure(files: dict[str, FileInfo], index: TfIdfIndex, req_text: str,
         for path in sorted(files.keys() - chosen, key=lambda p: (
                 is_test_path(p), -round(scores[p], 9), p)):
             file = read(path)
-            for term, paths in where.items():
-                if file.has(term):
-                    paths.append(path)
+            for feature in shown:
+                if file.has(feature):
+                    where[feature.term].append(path)
     # Whole sums, so that the order of adding cannot change the result.
     weigh = lambda found: sum(round(f.weight * 10**6) for f in found)  # noqa: E731
     total = weigh(wanted)

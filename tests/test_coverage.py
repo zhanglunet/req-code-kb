@@ -70,6 +70,15 @@ class CoverageTest(unittest.TestCase):
         # "eve" is short and only part of "events".
         self.assertEqual(self.missing("eve"), ["eve"])
 
+    def test_names_with_everyday_words_stay_whole(self):
+        self.assertEqual(sorted(self.missing("export use_calendar, is_on, `to_do`")),
+                         ["is_on", "to_do", "use_calendar"])
+
+    def test_a_short_name_is_no_part_of_another(self):
+        # app/limits.py has MAX_WIDTH, but nothing called max.
+        self.assertEqual(self.missing("`max`", chosen=["app/limits.py"]), ["max"])
+        self.assertEqual(self.missing("max", chosen=["app/limits.py"]), [])
+
     def test_a_gap_says_where_to_look(self):
         gaps = self.measure("`MAX_WIDTH` `unheard_of`", scores={
             "app/export.py": 9.0, "tests/test_limits.py": 5.0,
