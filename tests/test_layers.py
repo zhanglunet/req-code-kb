@@ -68,6 +68,10 @@ class Labels(unittest.TestCase):
     def test_a_file_named_by_the_text(self):
         self.assertEqual(self.of("Change `settings`", "settings.py"), ("0", None))
 
+    def test_the_method_init_does_not_name_a_package(self):
+        self.assertEqual(label({**self.files, "p/__init__.py": self.files["settings.py"]},
+                               "Fix `start` and `__init__`", ["p/__init__.py"])["hops"], {"p/__init__.py": None})
+
     def test_the_nearest_of_several_targets_counts(self):
         found = label(self.files, "Fix `start`", ["d.py", "b.py", "alone.py"])
         self.assertEqual(found["hops"], {"d.py": 3, "b.py": 1, "alone.py": None})

@@ -161,10 +161,12 @@ def explain(files: dict, issue: str, source: list[str]) -> str:
                     "no-node": "要改的文件不在图里"}[told["why"]])
     else:
         target = min((p for p in source if told["hops"][p] is not None), key=lambda p: told["hops"][p])
-        steps = told["way"].get(target, [target])
-        name = steps[0].rsplit(":", 1)[-1].rsplit(".", 1)[-1]
-        same = sum(any(q.rsplit(".", 1)[-1] == name for q in info.symbols) for info in files.values())
-        out += [" > ".join(steps), f"{same} 个文件定义了 {name}"]
+        if steps := told["way"].get(target):
+            name = steps[0].rsplit(":", 1)[-1].rsplit(".", 1)[-1]
+            same = sum(any(q.rsplit(".", 1)[-1] == name for q in info.symbols) for info in files.values())
+            out += [" > ".join(steps), f"{same} 个文件定义了 {name}"]
+        else:
+            out.append(f"{target} 的文件名就是种子")
     out.append("2 跳以内占代码文件的 {:.0%}".format(told["within"][2]))
     scores = score_files(files, TfIdfIndex(files), issue, seeds)
     order = sorted(scores, key=lambda path: (-scores[path], path))

@@ -74,7 +74,9 @@ def label(files: dict, text: str, targets: list[str]) -> dict:
     for node, (hops, _) in found.items():
         nearest[node[0]] = min(nearest.get(node[0], (hops, node)), (hops, node))
     for path in files:
-        if path.rsplit("/", 1)[-1].rsplit(".", 1)[0] in seeds:
+        # A text that names the method __init__ does not name every package.
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        if stem in seeds and stem != "__init__":
             nearest[path] = 0, None
     hops = {path: nearest[path][0] if path in nearest else None for path in targets}
     out = {"hops": hops}

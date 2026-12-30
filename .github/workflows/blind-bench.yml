@@ -14,6 +14,9 @@ on:
       against:
         description: Commit or branch to compare with
         default: main
+      repo:
+        description: Only the cases of this repository (owner/name)
+        default: ""
       label:
         description: Work out the layers of the cases again
         type: boolean
@@ -29,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.against }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.against }}-${{ inputs.repo }}
   cancel-in-progress: true
 
 jobs:
@@ -51,9 +54,10 @@ jobs:
         env:
           SETS: ${{ inputs.all && '--all' || '--cases --click' }}
           LABEL: ${{ inputs.label && '--label' || '' }}
+          REPO: ${{ inputs.repo }}
         run: |
           # shellcheck disable=SC2086
-          bench() { python tools/blind_bench.py $SETS --cache "$RUNNER_TEMP/bench" "$@"; }
+          bench() { python tools/blind_bench.py $SETS ${REPO:+--repo "$REPO"} --cache "$RUNNER_TEMP/bench" "$@"; }
           mkdir results
           # The new side first: both are split by the layers it works out.
           bench $LABEL --baseline --explain --json results/new.json > results/cases.txt
