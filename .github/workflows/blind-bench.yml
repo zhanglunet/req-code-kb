@@ -52,15 +52,17 @@ jobs:
           SETS: ${{ inputs.all && '--all' || '--cases --click' }}
           LABEL: ${{ inputs.label && '--label' || '' }}
         run: |
-          set -o pipefail
           # shellcheck disable=SC2086
           bench() { python tools/blind_bench.py $SETS --cache "$RUNNER_TEMP/bench" "$@"; }
           mkdir results
+          # The new side first: both are split by the layers it works out.
+          bench $LABEL --baseline --explain --json results/new.json > results/cases.txt
           REQKB_CODE="$RUNNER_TEMP/old" bench --json results/old.json > /dev/null
-          bench --baseline $LABEL --against results/old.json --json results/new.json | tee out.txt
+          python tools/blind_bench.py --from results/new.json --against results/old.json > results/report.md
           cp tools/blind_layers.json results/
-          # The tables are Markdown; the line of each case comes after them.
-          { sed '1,/^$/d' out.txt; echo; echo '```'; sed '/^$/q' out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat results/report.md | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo; echo '```'; sed '/^$/q' results/cases.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$LABEL" ]; then cat tools/blind_layers.json; fi
       - uses: actions/upload-artifact@v7
         with:
           name: blind-bench

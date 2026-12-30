@@ -104,6 +104,27 @@ class Scores(unittest.TestCase):
         # The line that deletes from draft ran, and draft was not touched.
         self.assertEqual((found["said seen"], found["said doubtful"]), (2, 1))
 
+    def test_tables_by_distance_from_the_handler(self):
+        # posts > load reads post; the ORM read user by itself; save writes
+        # post; nothing is known of /hidden.
+        marks = score.label(self.truth, self.said)
+        self.assertEqual(marks, ["1p", "0", "s"])
+        self.assertEqual(self.found["layers"], {
+            "0": {"real": 1, "sure": 1, "maybe": 0, "missed": 0},
+            "1": {"real": 1, "sure": 1, "maybe": 0, "missed": 0},
+            "2": {"real": 0, "sure": 0, "maybe": 0, "missed": 0},
+            "3+": {"real": 0, "sure": 0, "maybe": 0, "missed": 0},
+            "∞": {"real": 2, "sure": 0, "maybe": 0, "missed": 2}})
+        # Kept marks are used as they are, so that two versions can be compared.
+        kept = score.compare(self.truth, self.said, ["2p", "0", "n"])[0]["layers"]
+        self.assertEqual((kept["1"]["real"], kept["2"]["sure"], kept["∞"]["missed"]), (0, 1, 2))
+
+    def test_the_table_of_layers_compares_both_sides(self):
+        now, project = {"p": self.found}, [{"name": "p", "use": "development"}]
+        self.assertIn("| 1 | development | 1 | 1 (100.0%) | 0 (0.0%) | 0 (0.0%) |", score.layer_table(now, now, project))
+        old = {"p": {"layers": {**self.found["layers"], "1": {"real": 1, "sure": 0, "maybe": 0, "missed": 1}}}}
+        self.assertIn("| 1 | development | 1 | 0 (0.0%) → **1 (100.0%)** |", score.layer_table(now, old, project))
+
     def test_not_run_is_not_wrong(self):
         truth = {**self.truth, "served": [{**s, "lines": {}} for s in self.truth["served"]]}
         found = score.compare(truth, self.said)[0]["tables"]
@@ -145,6 +166,7 @@ class Kept(unittest.TestCase):
         self.assertEqual([p["name"] for p in projects], list(results))
         for p in projects:
             self.assertIn(p["use"], ("development", "held-out"))
+            self.assertEqual("layers" in results[p["name"]], "tables" in results[p["name"]])
             with gzip.open(HERE / "truth" / f"{p['name']}.json.gz", "rt", encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["commit"], p["commit"], p["name"])
 

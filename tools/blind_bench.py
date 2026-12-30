@@ -13,7 +13,7 @@ answer or favour this tool.
 Compare two versions of reqkb, layer by layer:
 
     REQKB_CODE=/path/to/old python3 tools/blind_bench.py --json old.json
-    python3 tools/blind_bench.py --against old.json
+    python3 tools/blind_bench.py --against old.json    # --from new.json: do not run again
 
 Needs git and network on the first run (GitHub for sources, Hugging
 Face for issue texts); both are kept in --cache. Issue texts are not
@@ -55,7 +55,8 @@ sys.path[:0] = [os.environ.get("REQKB_CODE") or str(ROOT), str(HERE)]
 from layers import FEW, LAYERS, label, layer, nearest_layer  # noqa: E402
 
 from reqkb.parse import parse_repo  # noqa: E402
-from reqkb.retrieve import LEVELS, TfIdfIndex, build_context, tokenize  # noqa: E402
+from reqkb.retrieve import (  # noqa: E402
+    LEVELS, TfIdfIndex, build_context, extract_seed_identifiers, score_files, tokenize)
 
 CASES_PATH = HERE / "blind_cases.json"
 LAYERS_PATH = HERE / "blind_layers.json"
@@ -145,8 +146,34 @@ def tfidf_baselines(files: dict, issue: str) -> dict[str, list[str]]:
     return {"top": top, "budget": budgeted}
 
 
-def run_case(job: tuple[dict, str, str, bool, str, bool]) -> dict:
-    case, issue, cache, baseline, level, relabel = job
+def explain(files: dict, issue: str, source: list[str]) -> str:
+    """Why a case may have been missed: the way from the text to the nearest
+    file of the fix, how special the name is that starts it, and the place of
+    that file when all files are ordered by score."""
+    from reqkb.retrieve import _outside_fences
+
+    told = label(files, issue, source)
+    seeds = extract_seed_identifiers(issue)
+    inline = extract_seed_identifiers(_outside_fences(issue))
+    out = [f"正文点名 {len(inline)} 个标识符，代码块带出 {len(set(seeds) - set(inline))} 个"]
+    if "why" in told:
+        out.append({"no-seed": "没有一个是仓库里的定义", "no-path": "图上无路",
+                    "no-node": "要改的文件不在图里"}[told["why"]])
+    else:
+        target = min((p for p in source if told["hops"][p] is not None), key=lambda p: told["hops"][p])
+        steps = told["way"].get(target, [target])
+        name = steps[0].rsplit(":", 1)[-1].rsplit(".", 1)[-1]
+        same = sum(any(q.rsplit(".", 1)[-1] == name for q in info.symbols) for info in files.values())
+        out += [" > ".join(steps), f"{same} 个文件定义了 {name}"]
+    out.append("2 跳以内占代码文件的 {:.0%}".format(told["within"][2]))
+    scores = score_files(files, TfIdfIndex(files), issue, seeds)
+    order = sorted(scores, key=lambda path: (-scores[path], path))
+    out.append("按分数排第 " + "、".join(str(order.index(path) + 1) for path in source) + f" 名（共 {len(order)} 个文件）")
+    return "；".join(out)
+
+
+def run_case(job: tuple[dict, str, str, bool, str, bool, bool]) -> dict:
+    case, issue, cache, baseline, level, relabel, explained = job
     # Old sources are full of invalid escapes; ast.parse warns on each.
     warnings.simplefilter("ignore", SyntaxWarning)
     root = checkout(case, Path(cache))
@@ -163,6 +190,8 @@ def run_case(job: tuple[dict, str, str, bool, str, bool]) -> dict:
     }
     if relabel:
         result["label"] = label(files, issue, source)
+    if explained and result["first_hit"] is None:
+        result["explain"] = explain(files, issue, source)
     if baseline:
         result["baseline"] = {
             name: score(output, source, tests)
@@ -243,6 +272,46 @@ def format_summary(name: str, s: dict) -> str:
             f"{s['hit_any']}/{s['cases']}，前 3 名命中 {s['hit_top3']}/{s['cases']}")
 
 
+def load_old(path: Path | None, cases: list[dict], parser: argparse.ArgumentParser) -> dict | None:
+    """The results to compare with, which have to cover these cases."""
+    if path is None:
+        return None
+    old = {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))}
+    if lacking := [case["id"] for case in cases if case["id"] not in old]:
+        parser.error(f"--against lacks {len(lacking)} of these cases, such as {lacking[0]}")
+    return old
+
+
+def report(results: list[dict], old: dict[str, dict] | None) -> None:
+    baseline = all("baseline" in r for r in results)
+    names = list(dict.fromkeys(r["set"] for r in results))
+    groups = [(SETS[name], [r for r in results if r["set"] == name]) for name in names]
+    if len(groups) > 1:
+        groups.append(("全部", results))
+    for title, rows in groups:
+        print(f"{title}，按需求点名的标识符到要改的文件的跳数：\n\n{by_layer(rows, old, baseline)}\n")
+        print(by_file(rows))
+        if old:
+            print(changed(rows, old))
+        print()
+    if any("explain" in r for r in results):
+        print("没命中的用例：\n")
+        for r in results:
+            if "explain" in r:
+                print(f"- {r['id']}（{r['layer']} 跳）漏掉 {'、'.join(r['missed'])}：{r['explain']}")
+        print()
+    for repo in sorted({r["repo"] for r in results}):
+        print(format_summary(repo, summarize([r for r in results if r["repo"] == repo])))
+    print()
+    for title, rows in groups:
+        print(format_summary(f"reqkb，{title}", summarize(rows)))
+    if baseline:
+        for name, title in (("top", "对照：TF-IDF 前 10，不限 token"),
+                            ("budget", "对照：TF-IDF 前 10，同样预算")):
+            print(format_summary(
+                title, summarize([r["baseline"][name] for r in results])))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -269,8 +338,16 @@ def main() -> int:
                         help="results of another version (--json) to compare with")
     parser.add_argument("--label", action="store_true",
                         help="work out the layers of these cases again and keep them")
+    parser.add_argument("--explain", action="store_true",
+                        help="tell more about the cases without a hit")
+    parser.add_argument("--from", type=Path, dest="kept", metavar="JSON",
+                        help="show these results (--json) again instead of running")
     args = parser.parse_args()
 
+    if args.kept:
+        results = json.loads(args.kept.read_text(encoding="utf-8"))
+        report(results, load_old(args.against, results, parser))
+        return 0
     data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     chosen = [name for name in SETS if args.all or getattr(args, name)]
     cases = [{**case, "set": name} for name in chosen or ["cases"] for case in data[name]]
@@ -278,16 +355,14 @@ def main() -> int:
         cases = [case for case in cases if case["repo"] in args.repo]
     if not cases:
         parser.error("no case matches --repo")
+    labels = json.loads(LAYERS_PATH.read_text(encoding="utf-8")) if LAYERS_PATH.exists() else {}
+    if os.environ.get("REQKB_CODE") and (args.label or any(case["id"] not in labels for case in cases)):
+        parser.error("the layers have to come from this checkout: run --label without REQKB_CODE first")
+    old = load_old(args.against, cases, parser)
     args.cache.mkdir(parents=True, exist_ok=True)
     issues = load_issues(cases, args.cache)
-    labels = json.loads(LAYERS_PATH.read_text(encoding="utf-8")) if LAYERS_PATH.exists() else {}
-    old = None
-    if args.against:
-        old = {r["id"]: r for r in json.loads(args.against.read_text(encoding="utf-8"))}
-        if lacking := [case["id"] for case in cases if case["id"] not in old]:
-            parser.error(f"--against lacks {len(lacking)} of these cases, such as {lacking[0]}")
     jobs = [(case, issues[case["id"]], str(args.cache), args.baseline, args.level,
-             args.label or case["id"] not in labels) for case in cases]
+             args.label or case["id"] not in labels, args.explain) for case in cases]
     results = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         # The largest repositories sort last; start them first.
@@ -305,30 +380,11 @@ def main() -> int:
                   + (f" 漏掉 {r['missed']}" if r["missed"] else ""), flush=True)
     if args.label:
         write_labels(labels)
-    print()
-    names = list(dict.fromkeys(r["set"] for r in results))
-    groups = [(SETS[name], [r for r in results if r["set"] == name]) for name in names]
-    if len(groups) > 1:
-        groups.append(("全部", results))
-    for title, rows in groups:
-        print(f"{title}，按需求点名的标识符到要改的文件的跳数：\n\n{by_layer(rows, old, args.baseline)}\n")
-        print(by_file(rows))
-        if old:
-            print(changed(rows, old))
-        print()
-    for repo in sorted({r["repo"] for r in results}):
-        print(format_summary(repo, summarize([r for r in results if r["repo"] == repo])))
-    print()
-    for title, rows in groups:
-        print(format_summary(f"reqkb，{title}", summarize(rows)))
-    if args.baseline:
-        for name, label in (("top", "对照：TF-IDF 前 10，不限 token"),
-                            ("budget", "对照：TF-IDF 前 10，同样预算")):
-            print(format_summary(
-                label, summarize([r["baseline"][name] for r in results])))
     if args.json:
         args.json.write_text(json.dumps(results, ensure_ascii=False, indent=1) + "\n",
                              encoding="utf-8")
+    print()
+    report(results, old)
     return 0
 
 

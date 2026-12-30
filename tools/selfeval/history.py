@@ -10,10 +10,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from score import layers  # noqa: E402
+
 KEPT = {"routes": ("found", "real", "wrong"),
         "tables": ("real", "sure", "maybe", "missed", "said seen", "said doubtful"),
         "calls": ("real", "sure", "maybe", "missed", "said seen", "said doubtful")}
@@ -24,6 +29,13 @@ def scores(results: dict) -> dict:
     return {name: {kind: {key: found[kind].get(key, 0) for key in keys}
                    for kind, keys in KEPT.items() if kind in found}
             for name, found in results.items()}
+
+
+def by_layer(results: dict) -> dict:
+    """[certain, maybe, missed] tables at each distance from the handler, over
+    all projects (docs/self-eval.md)."""
+    return {name: [found["sure"], found["maybe"], found["missed"]]
+            for name, found in layers(results, set(results)).items()}
 
 
 def write(rounds: list[dict], path: Path) -> None:
@@ -47,6 +59,7 @@ def main() -> None:
     path = HERE / "history.json"
     rounds = [r for r in json.loads(path.read_text(encoding="utf-8")) if r["name"] != args.name]
     rounds.append({"name": args.name, "date": args.date, "prs": args.prs, "note": args.note,
+                   "layers": by_layer(results),
                    "scores": scores(results)})
     write(rounds, path)
 
