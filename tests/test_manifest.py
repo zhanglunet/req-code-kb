@@ -108,7 +108,8 @@ def main() -> int:
 
         check(list(meta) == ["type", "req_id", "generated_at",
                              "source_sha", "budget_tokens",
-                             "total_tokens", "file_count", "tool"],
+                             "total_tokens", "file_count", "tool",
+                             "coverage", "uncovered", "uncovered_total"],
               "meta field order")
         check(meta["type"] == "meta" and meta["req_id"] == "test-manifest",
               "meta identity")

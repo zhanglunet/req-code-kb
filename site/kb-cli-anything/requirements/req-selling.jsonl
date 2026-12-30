@@ -1,4 +1,4 @@
-{"type":"meta","req_id":"req-selling","generated_at":"2026-12-23T08:58:11+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7979,"file_count":10,"tool":"reqkb"}
+{"type":"meta","req_id":"req-selling","generated_at":"2026-12-30T16:37:56+00:00","source_sha":"34f519533bc175d2fe287ab8316b0dd99bb9cc43","budget_tokens":8000,"total_tokens":7979,"file_count":10,"tool":"reqkb","coverage":1.0,"uncovered":[],"uncovered_total":0}
 {"type":"file","path":"README.md","tokens":1500,"reason":"seed","hop":0,"score":60.435,"shared_with":["req-hub","req-overview"]}
 {"type":"file","path":"cli-anything-plugin/HARNESS.md","tokens":1500,"reason":"seed","hop":0,"score":33.155,"shared_with":["req-core","req-overview"]}
 {"type":"file","path":"cli-hub-meta-skill/SKILL.md","tokens":1108,"reason":"doc","hop":0,"score":30.411,"anchor":"CLI-Hub Meta-Skill / Quick Start","lines":"L12-L31","shared_with":[]}
