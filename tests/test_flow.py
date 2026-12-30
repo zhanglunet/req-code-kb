@@ -108,7 +108,7 @@ class Diagram(unittest.TestCase):
 
     def test_holds_what_the_chain_holds(self):
         found = edges(flow.flowchart(flow.graph(self.data, self.route)))
-        start = "接口 POST /posts/#60;int:id#62;"
+        start = "接口 POST /posts/＜int:id＞"
         self.assertEqual(found, {
             (start, "update"): (True, ""),
             ("update", "get_post"): (True, ""),
@@ -188,9 +188,13 @@ class Diagram(unittest.TestCase):
 
     def test_text_of_others_cannot_break_out(self):
         text = flow.escape('a"] --> b; click x <script> #1 `style:x#gt;')
-        self.assertNotRegex(text, r'["<>`]|style')
-        self.assertEqual(re.sub(r"#(\d+);", lambda m: chr(int(m[1])), text),
-                         'a"] --> b; click x <script> #1 `style:x#gt;')
+        self.assertEqual(text, "a＂] --＞ b； click x ＜script＞ ＃1 ｀style:x＃gt；")
+
+    def test_no_codes_in_place_of_signs(self):
+        # Not every reader of Mermaid turns "#60;" back into "<".
+        for drawing in (flow.flowchart(flow.graph(self.data, self.route)), flow.sequence(self.data, self.route)[0]):
+            self.assertIn("/posts/＜int:id＞", drawing)
+            self.assertNotRegex(drawing, r"#\w+;|&\w+;")
 
 
 class Reading(unittest.TestCase):
@@ -345,6 +349,7 @@ class Command(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("GET /posts/<int:id>  app.py:44", err)
         self.assertEqual(self.run_cli("flow", "app.py:44")[0], 0)
+        self.assertEqual(self.run_cli("flow", "GET /posts/＜int:id＞")[0], 0)
         self.assertEqual(self.run_cli("flow", "POST /none")[0], 2)
         self.assertEqual(self.run_cli("flow")[0], 1)
         self.assertEqual(self.run_cli("explain")[0], 1)

@@ -11,7 +11,7 @@ reqkb 自己不调用大模型。画图和核对都只看源码，写说明由�
 
 ```mermaid
 flowchart TD
-  start(["接口 POST /〈运行时确定〉checks/#60;uuid:code#62;/pause/"])
+  start(["接口 POST /〈运行时确定〉checks/＜uuid:code＞/pause/"])
   ahead[["每次都先经过的公共步骤（3 个中间件）"]]
   n1["① 确认这个人已经登录。<br/>hc/front/views.py:831"]
   n2["② 找到监控项，并确认这个人能看到它。<br/>hc/front/views.py:129"]
@@ -84,6 +84,8 @@ reqkb flow --words orders.md --out orders.md               # 4. 按说明里的�
 
 `orders.md` 是普通的 Markdown。图用 [Mermaid](https://mermaid.js.org) 的写法，GitHub 和 GitLab 会直接显示成图。
 别的地方看到的是文字时，把图那一段贴到支持 Mermaid 的工具里。
+图里的 `<`、`>`、`#`、`&` 和引号等写成了全角，例如 `/posts/＜id＞`，因为有的工具（例如飞书画板）会把它们的转义显示成乱码。
+从图里复制带全角尖括号的地址，也能直接用来查。
 
 ## 只画图
 
