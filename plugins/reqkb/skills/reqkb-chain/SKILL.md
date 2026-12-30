@@ -1,6 +1,6 @@
 ---
 name: reqkb-chain
-description: 从接口、页面、定时任务、命令或数据表查调用链。用户问“这个接口经过哪些代码”“它执行什么 SQL、读写哪些表”“哪些接口在读写这张表”“改这张表、这个字段会影响什么”时使用。Use to trace an endpoint, page, scheduled job or command through its functions down to SQL and tables, or to find which endpoints read or write a table.
+description: 从接口、页面、定时任务、命令或数据表查调用链。用户问“这个接口经过哪些代码”“它执行什么 SQL、读写哪些表”“哪些接口在读写这张表”“改这张表、这个字段会影响什么”，或要一个接口的流程图、时序图、业务说明时使用。Use to trace an endpoint, page, scheduled job or command through its functions down to SQL and tables, to find which endpoints read or write a table, or to draw or explain one endpoint for non-developers.
 ---
 
 # 从接口或表查调用链
@@ -57,6 +57,20 @@ reqkb chain                          # 列出全部起点和它们的表
 | `<dynamic>` | 要运行时才知道的一段，例如路径前缀 |
 
 一个接口列出的是它**可能**用到的表，不是每次请求都会用到。
+
+## 4. 画流程图，写给业务同事看的说明
+
+用户要流程图、时序图，或者要“用大白话说清这个接口做了什么”时：
+
+```bash
+reqkb flow "POST /orders"                          # 只要图：Mermaid 流程图，加 --sequence 是时序图
+reqkb explain "POST /orders" --out <临时目录>/material.md   # 要说明：先取材料
+reqkb explain --check orders.md                    # 写完核对出处，改到没有问题
+reqkb flow --words orders.md --out orders.md       # 按说明里的步骤画图，放进同一个文件
+```
+
+照材料开头的要求和格式写，每一条都带出处。核对只能查出处在不在、有没有过期，不能查意思对不对：交给用户之前，自己对着每一处代码再看一遍，并告诉用户还要由懂业务的人确认。
+没有 `flow` 这个子命令，说明版本太旧，征得同意后升级。
 
 ## 没列出来不等于没有
 

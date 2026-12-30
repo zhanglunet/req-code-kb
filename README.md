@@ -149,6 +149,16 @@ reqkb impact PRD-31              # 一条需求涉及的接口和表
 
 用法、判断规则、查不到什么和准确程度，见[调用链](docs/chain.md)。
 
+想让业务同事也看懂一个接口做了什么，可以把调用链画成流程图，再让你自己的 AI 工具写成平常的话。每一条说明都带文件和行号，`reqkb` 会核对它们是不是真的存在、有没有过期：
+
+```bash
+reqkb flow "POST /posts"                          # 流程图，Mermaid 格式
+reqkb explain "POST /posts" --out material.md     # 给 AI 工具写说明用的材料和要求
+reqkb explain --check posts.md                    # 核对写好的说明
+```
+
+做法和三份样例见[流程图和业务说明](docs/flow.md)。
+
 项目里有 [ontology-core](https://github.com/zhanglunet/ontology-core) 格式的 `ontology/` 目录时，还能直接用业务名称查，例如 `reqkb impact 订单`，
 见[按业务对象查](docs/ontology.md)。还没有这个目录时，`reqkb ontology` 可以从代码写出一份初稿，并附带一个网页，业务人员不懂技术也能填，填完再写回初稿。
 

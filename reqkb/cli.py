@@ -15,6 +15,9 @@ Usage:
     python -m reqkb evidence --q CliRunner.invoke --budget 4000
     python -m reqkb trace --repo <path-or-URL> --out trace.html
     python -m reqkb impact src/click/testing.py
+    python -m reqkb flow "POST /posts" --out flow.md
+    python -m reqkb explain "POST /posts" --out material.md
+    python -m reqkb explain --check posts.md
     python -m reqkb ontology --out ontology-draft
     python -m reqkb confirm ontology-draft --answers answers.txt
     python -m reqkb export --system shop --release 2027.1 --commit <sha> --out facts.jsonl
@@ -34,13 +37,15 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import partial
 from urllib.parse import quote
 
-from . import __version__, byname, capabilities, chain, confirm, draft, facts, impact, ontology, pending, schema
-from .atoms import KINDS, Snapshot, SnapshotError, build_snapshot, one_at_a_time
+from . import __version__, byname, capabilities, chain, confirm, draft, explain, facts, flow, impact, ontology, \
+    pending, schema
+from .atoms import KINDS, Snapshot, SnapshotError, _lines, build_snapshot, one_at_a_time
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
 from .parse import decode_text, parse_repo
@@ -688,7 +693,10 @@ def cmd_mcp(args) -> int:
     return 0
 
 
-def cmd_chain(args) -> int:
+@contextmanager
+def _chains(args):
+    """The call chains of a commit, with the repository they were read
+    from, and whether that lacks old commits."""
     args.repo = _repo_root(args.repo)
     db = args.db or _default_db(args.repo)
     repo_path, tmp = _repo_local_path(args.repo, history=True)
@@ -707,9 +715,15 @@ def cmd_chain(args) -> int:
                   file=sys.stderr)
         else:
             mark_chains(repo_path, data, pattern, outline)
+        yield data, repo_path, shallow
     finally:
         if tmp:
             subprocess.run(["rm", "-rf", tmp], check=False)
+
+
+def cmd_chain(args) -> int:
+    with _chains(args) as (data, _, shallow):
+        pass
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
             fh.write(chain.render_html(data))
@@ -739,6 +753,137 @@ def cmd_chain(args) -> int:
     if args.out:
         print(f"已写入：{args.out}（用浏览器打开）", file=sys.stderr if args.json else sys.stdout)
     return 2 if args.q and answer["kind"] == "none" else 0
+
+
+def _starting_points(data: dict, query: str) -> list[dict]:
+    """Those a question names, by address, by name, or by where they are declared."""
+    if there := [r for r in data["routes"] if flow.place(r) == query]:
+        return there
+    answer = chain.look_up(data, query)
+    return answer["routes"] if answer["kind"] == "routes" else []
+
+
+def _one_start(data: dict, query: str) -> dict | None:
+    """The one meant; else says what to ask for instead."""
+    found = _starting_points(data, query)
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        print(f"没有找到这个起点：{query}。流程图和业务说明从一个接口、页面、任务或命令开始，"
+              "用 reqkb chain 列出全部。", file=sys.stderr)
+    else:
+        print(f"有 {len(found)} 个起点符合，请写全其中一个，或者写它声明的位置：", file=sys.stderr)
+        for route in found[:20]:
+            print(f"  {flow.title(route)}  {flow.place(route)}", file=sys.stderr)
+        if len(found) > 20:
+            print(f"  …… 还有 {len(found) - 20} 个", file=sys.stderr)
+    if missed := data["incomplete"]:
+        print(f"注意：{missed['text']}", file=sys.stderr)
+    return None
+
+
+def _write(path: str, text: str) -> None:
+    if not path:
+        print(text, end="")
+        return
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    except OSError as exc:
+        raise SnapshotError(f"写不了 {path}：{exc}") from exc
+    print(f"已写入：{path}")
+
+
+def _read_description(path: str) -> str:
+    try:
+        with open(path, "rb") as fh:
+            text, decoded = decode_text(fh.read())
+    except OSError as exc:
+        raise SnapshotError(f"读不了 {path}：{exc}") from exc
+    if not decoded:
+        raise SnapshotError(f"无法识别 {path} 的编码，请另存为 UTF-8。")
+    return text.replace("\r\n", "\n")
+
+
+def _lines_of(repo: str, commit: str, path: str) -> list[str] | None:
+    """A file of a commit; without a path, whether there is that commit."""
+    if not path:
+        found = subprocess.run(["git", "-C", repo, "cat-file", "-e", commit + "^{commit}"],
+                               capture_output=True, check=False)
+        return None if found.returncode else []
+    shown = subprocess.run(["git", "-C", repo, "cat-file", "blob", f"{commit}:{path}"],
+                           capture_output=True, check=False)
+    return None if shown.returncode else _lines(decode_text(shown.stdout)[0])
+
+
+def _positive(text: str) -> int:
+    if (number := int(text)) < 1:
+        raise ValueError
+    return number
+
+
+def cmd_flow(args) -> int:
+    told = _read_description(args.words) if args.words else ""
+    query = args.q or (explain.read(told).start if told else "")
+    if not query:
+        raise SnapshotError("要写明从哪个接口、任务或命令开始画。")
+    if told and args.sequence:
+        raise SnapshotError("--words 只用在流程图上，不能和 --sequence 一起用。")
+    with _chains(args) as (data, repo, _):
+        if (route := _one_start(data, query)) is None:
+            return 2
+        steps = names = checked = None
+        if told:
+            checked = explain.check(told, data, [route], partial(_lines_of, repo))
+            asked = _starting_points(data, checked.description.start)
+            if route not in asked:
+                raise SnapshotError(f"{args.words} 写的是 {checked.description.start or '另一个起点'}，"
+                                    f"不是 {flow.title(route)}。")
+            steps, names = explain.told(checked, data)
+            if not any(step.places for step in steps):
+                print(explain.report(args.words, checked), end="", file=sys.stderr)
+                raise SnapshotError(f"{args.words} 的“步骤”里没有出处对得上的说明，画不了。")
+    if args.sequence:
+        drawing, notes = flow.sequence(data, route, middleware=args.middleware, most=args.most)
+    else:
+        drawn = flow.story(data, route, steps, names) if steps else \
+            flow.graph(data, route, middleware=args.middleware, most=args.most)
+        drawing, notes = flow.flowchart(drawn), drawn.notes
+    if checked and not checked.good:
+        print(f"提醒：{args.words} 里有问题的步骤没有画进去。先运行 reqkb explain --check {shlex.quote(args.words)}。",
+              file=sys.stderr)
+    if args.out.lower().endswith((".mmd", ".mermaid")) or not args.out:
+        _write(args.out, drawing + "".join(f"%% {note}\n" for note in notes))
+    elif told:
+        _write(args.out, flow.with_description(told, data, route, drawing, notes))
+    else:
+        _write(args.out, flow.document(data, route, drawing, notes, flow.ORDER if args.sequence else flow.CHAIN))
+    return 0
+
+
+def cmd_explain(args) -> int:
+    if bool(args.q) == bool(args.check):
+        raise SnapshotError("写明一个起点，给出写说明用的材料；或者用 --check 核对写好的说明。")
+    if args.check:
+        texts = {path: _read_description(path) for path in args.check}
+        with _chains(args) as (data, repo, _):
+            results = {path: explain.check(
+                text, data, _starting_points(data, start) if (start := explain.read(text).start) else [],
+                partial(_lines_of, repo)) for path, text in texts.items()}
+        if args.json:
+            print(json.dumps({"repo": data["repo"], "commit": data["commit"], "limit": explain.LIMIT,
+                              "files": [explain.as_json(*one) for one in results.items()]},
+                             ensure_ascii=False, indent=2))
+        else:
+            print("".join(explain.report(*one) for one in results.items()) + explain.LIMIT)
+        return 0 if all(checked.good for checked in results.values()) else 1
+    if args.json:
+        raise SnapshotError("--json 只用在 --check 上。要用程序读调用链，用 reqkb chain --json。")
+    with _chains(args) as (data, _, _):
+        if (route := _one_start(data, args.q)) is None:
+            return 2
+    _write(args.out, explain.pack(data, route, args.budget))
+    return 0
 
 
 def cmd_ontology(args) -> int:
@@ -1049,6 +1194,36 @@ def main(argv=None) -> int:
     p_chain.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
     p_chain.set_defaults(func=cmd_chain)
 
+    p_flow = sub.add_parser("flow", help="one call chain as a Mermaid diagram")
+    p_flow.add_argument("q", nargs="?", default="",
+                        help="接口（\"POST /posts\"）、页面、任务名、命令名，或者它声明的位置（路径:行号）")
+    p_flow.add_argument("--sequence", action="store_true", help="画时序图，默认画流程图")
+    p_flow.add_argument("--words", default="", metavar="FILE",
+                        help="按这份业务说明里的步骤画，出处对不上的不画（见 explain）")
+    p_flow.add_argument("--middleware", action="store_true", help="展开每个请求都先经过的中间件，默认合成一个框")
+    p_flow.add_argument("--most", type=_positive, default=flow.MOST, help="最多画多少个函数，默认 %(default)s")
+    p_flow.add_argument("--out", default="", help="写到哪个文件：.mmd 只有图，别的是 Markdown，和 --words 一起用时也带上说明。默认只输出图")
+    p_flow.set_defaults(func=cmd_flow)
+
+    p_explain = sub.add_parser(
+        "explain", help="material for an AI tool to describe one call chain in plain words, and a check of the result")
+    p_explain.add_argument("q", nargs="?", default="", help="起点，写法和 flow 一样")
+    p_explain.add_argument("--check", nargs="+", default=[], metavar="FILE",
+                           help="核对写好的说明：每条有没有出处，出处在不在、有没有过期")
+    p_explain.add_argument("--budget", type=_positive, default=explain.BUDGET,
+                           help="代码最多放多少 tokens（估算），默认 %(default)s")
+    p_explain.add_argument("--out", default="", help="材料写到哪个文件，默认直接输出")
+    p_explain.add_argument("--json", action="store_true", help="核对的结果输出成 JSON")
+    p_explain.set_defaults(func=cmd_explain)
+
+    for command in (p_flow, p_explain):
+        command.add_argument("--repo", default=".", help="本地路径或 URL，默认当前目录")
+        command.add_argument("--commit", default="HEAD")
+        command.add_argument("--db", default="", help="索引文件，默认在仓库的 .reqkb 目录里")
+        command.add_argument("--id", default="",
+                             help="提交里需求编号的写法（正则表达式），默认认 PRD-12 和 REQ-12")
+        command.set_defaults(repo_url="")
+
     p_ontology = sub.add_parser("ontology", help="a first draft of ontology/ from the tables of the code")
     p_ontology.add_argument("--out", default="ontology-draft", help="写到哪个目录，要是空的或还不存在")
     p_ontology.add_argument("--table", action="append", default=[],
@@ -1101,11 +1276,12 @@ def main(argv=None) -> int:
                              help=f"图谱文件，默认用仓库根目录的 {MAP_NAME}")
         command.add_argument("--repo-url", default="", help="网页里链接用的仓库地址")
 
-    for command in (p_trace, p_impact, p_chain, p_ontology):
+    for command in (p_trace, p_impact, p_chain, p_flow, p_explain, p_ontology):
         command.add_argument("--ontology", default="",
                              help=f"业务对象目录，默认用仓库根目录的 {ontology.FOLDER}/（docs/ontology.md）")
 
-    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_ontology, p_export):
+    for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_flow, p_explain, p_ontology,
+                    p_export):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
                              help="启用一种可选代码语言，可重复传入")
 
