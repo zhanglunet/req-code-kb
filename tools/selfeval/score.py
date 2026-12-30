@@ -72,7 +72,7 @@ def checkout(project: dict, cache: Path) -> tuple[Path, str]:
 def export(project: dict, where: Path, commit: str, out: Path) -> str:
     """Why there is no export, or nothing."""
     # A new index each time: the one in the project may be of other code.
-    env = {**os.environ, "PYTHONPATH": os.environ.get("REQKB_CODE") or str(ROOT), "PYTHONHASHSEED": "0"}
+    env = {**os.environ, "PYTHONPATH": os.path.abspath(os.environ.get("REQKB_CODE") or ROOT), "PYTHONHASHSEED": "0"}
     languages = [x for name in project.get("languages", ()) for x in ("--language", name)]
     with tempfile.TemporaryDirectory() as fresh:
         try:
@@ -212,8 +212,8 @@ def label(truth: dict, said: Said) -> list[str]:
     functions that reqkb says use it and that ran for this request. The calls
     are those of reqkb and those recorded, between functions that ran for this
     request: with reqkb's alone, a table missed for want of a call would never
-    have a distance. The marks are kept in
-    layers.json, so that a later version is scored by the same ones.
+    have a distance. The marks are kept in layers.json, so that a later version
+    is scored by the same ones.
 
         s  no handler: the route is not found
         p  no function that ran is known to use the table; mostly the
@@ -500,6 +500,8 @@ def main() -> int:
 
     marks = HERE / "layers.json"
     labels = json.loads(marks.read_text(encoding="utf-8")) if marks.exists() else {}
+    if args.label and os.environ.get("REQKB_CODE"):
+        ap.error("the distances have to come from this checkout: run --label without REQKB_CODE")
 
     def one(project: dict) -> tuple[str, dict, dict]:
         with gzip.open(HERE / "truth" / f"{project['name']}.json.gz", "rt", encoding="utf-8") as f:

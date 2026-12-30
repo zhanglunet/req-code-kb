@@ -163,12 +163,18 @@ class Kept(unittest.TestCase):
     def test_projects(self):
         projects = json.loads((HERE / "repos.json").read_text(encoding="utf-8"))
         results = json.loads((HERE / "results.json").read_text(encoding="utf-8"))
+        layers = json.loads((HERE / "layers.json").read_text(encoding="utf-8"))
         self.assertEqual([p["name"] for p in projects], list(results))
         for p in projects:
             self.assertIn(p["use"], ("development", "held-out"))
             self.assertEqual("layers" in results[p["name"]], "tables" in results[p["name"]])
             with gzip.open(HERE / "truth" / f"{p['name']}.json.gz", "rt", encoding="utf-8") as f:
-                self.assertEqual(json.load(f)["commit"], p["commit"], p["name"])
+                truth = json.load(f)
+            self.assertEqual(truth["commit"], p["commit"], p["name"])
+            if truth["by"] == "run":  # one mark for each table of each request
+                self.assertEqual(layers[p["name"]]["commit"], p["commit"])
+                self.assertEqual([len(marks) for marks in layers[p["name"]]["hops"]],
+                                 [len({t for _, t, _ in served["tables"]}) for served in truth["served"]])
 
 
 if __name__ == "__main__":
