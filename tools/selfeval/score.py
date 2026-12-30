@@ -95,6 +95,11 @@ def plain(route: str) -> str:
     return re.sub("//+", "/", route)
 
 
+def named(table: str) -> str:
+    """SQL does not tell PRODUCT from product; neither do the scores."""
+    return table.lower()
+
+
 class Said:
     """The export of one project."""
 
@@ -120,7 +125,7 @@ class Said:
         for kind, how in (("reads", "read"), ("writes", "write"), ("mentions", "mention")):
             for r in self.rows[kind]:
                 if r["from"].startswith("endpoint:"):
-                    self.tables[r["from"]][how, r["to"].removeprefix("table:")] = r
+                    self.tables[r["from"]][how, named(r["to"].removeprefix("table:"))] = r
         self.links = {}
         for r in self.rows["calls"] + self.rows["uses"]:
             key = r["from"], r["to"]
@@ -228,7 +233,7 @@ def label(truth: dict, said: Said) -> list[str]:
     for kind in ("reads", "writes", "mentions"):
         for row in said.rows[kind]:
             if row["from"] in said.code:
-                places_of[row["to"].removeprefix("table:")].add(row["from"])
+                places_of[named(row["to"].removeprefix("table:"))].add(row["from"])
     around = functools.lru_cache(None)(said.around)  # the same lines run for many requests
     out = []
     for served in truth["served"]:
@@ -239,7 +244,7 @@ def label(truth: dict, said: Said) -> list[str]:
         found = distances(starts, lambda nodes: ((a, b) for a in nodes for b in sorted(follow[a] & walked)))
         marks = ""
         for table in sorted({t for _, t, _ in served["tables"]}):
-            known = places_of[table] & ran
+            known = places_of[named(table)] & ran
             hops = min((found[place][0] for place in known if place in found), default=None)
             marks += "s" if not starts else "p" if not known else "n" if hops is None else str(min(hops, 3))
         out.append(marks)
@@ -273,11 +278,11 @@ def tables(truth: dict, said: Said, examples: dict, hops: list[str]) -> tuple[Co
         if not entries and not of_project & {(m, plain(served["route"])) for m in ("ANY", served["method"])}:
             continue
         name = f"{served['method']} {served['route']}"
-        real = {(how, table): own for how, table, own in served["tables"]}
+        real = {(how, named(table)): own for how, table, own in served["tables"]}
         have = {k: r for e in entries for k, r in said.tables[e].items()}
         any_, sure = {t for _, t in have}, {t for (how, t), r in have.items() if how != "mention" and r["basis"] == "certain"}
         by_itself = {t for (_, t), own in real.items() if own}
-        for table, mark in zip(sorted({t for _, t in real}), marks, strict=True):
+        for table, mark in zip(map(named, sorted({t for _, t, _ in served["tables"]})), marks, strict=True):
             how = "sure" if table in sure else "maybe" if table in any_ else "missed"
             count["real"] += 1
             count[how] += 1

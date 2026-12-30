@@ -6,6 +6,9 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +25,9 @@ HERE = ROOT / "tools" / "selfeval"
 spec = importlib.util.spec_from_file_location("selfeval_score", HERE / "score.py")
 score = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(score)
+spec = importlib.util.spec_from_file_location("selfeval_javarun", HERE / "javarun.py")
+javarun = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(javarun)
 
 APP = '''\
 import sqlite3
@@ -157,6 +163,157 @@ class Scores(unittest.TestCase):
         self.assertEqual(score.worse("p", {"tables": {"sure": 5, "missed": 1}, "seconds": 3}, before), [])
         self.assertEqual(len(score.worse("p", {"tables": {"sure": 4, "missed": 3}, "seconds": 3}, before)), 2)
         self.assertEqual(score.worse("p", {"error": "timeout"}, before), ["p: timeout"])
+
+
+class JavaRun(unittest.TestCase):
+    """What the recorder of Java wrote, in the terms of the source."""
+
+    SHOP = """package shop;
+
+@Data
+public class Shop {
+    private Orders orders;
+    private Pay pay;
+
+    public Shop(Orders orders) {
+        this.orders = orders;
+    }
+
+    @Transactional
+    public void buy(long id) {
+        orders.add(id);
+        pay.charge(id);
+        getOrders();
+        new Note();
+    }
+}
+"""
+    ORDERS = """package shop;
+
+public interface Orders {
+    @Options(useGeneratedKeys = true)
+    int add(long id);
+}
+"""
+    PAY = """package shop;
+
+public interface Pay {
+    void charge(long id);
+}
+
+class Card implements Pay {
+    public void charge(long id) {
+        System.out.println(id);
+    }
+}
+
+class Note {}
+"""
+    XML = """<mapper namespace="shop.Orders">
+  <insert id="add">
+    insert into orders values (#{id})
+  </insert>
+</mapper>
+"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.front = "src/main/java/shop/"
+        for name, text in (("Shop.java", self.SHOP), ("Orders.java", self.ORDERS), ("Pay.java", self.PAY),
+                           ("Orders.xml", self.XML)):
+            path = Path(tmp.name) / self.front / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        shop, orders, pay = (self.front + n for n in ("Shop.java", "Orders.java", "Pay.java"))
+        served = ("POST", "/buy")
+        self.seen = {
+            "edges": {(shop, 14, "Shop.buy", pay, 9, "Card.charge", True),
+                      (shop, 15, "Shop.buy", shop, 3, "Shop.getOrders", True),
+                      (shop, 16, "Shop.buy", pay, 13, "Note.<init>", True)},
+            "asked": {(shop, 13, "Shop.buy", "shop/Orders", "add", 1), (shop, 14, "Shop.buy", "shop/Pay", "charge", 1)},
+            "declared": {("shop/Orders", "add", 1, orders), ("shop/Pay", "charge", 1, pay)},
+            "written": set(), "lines": {(served, shop, 13), (served, pay, 9)},
+            "routes": {(("POST",), "/buy", "shop.Shop$$SpringCGLIB$$0"), (("GET",), "/error", "org.lib.Errors")}}
+        javarun.tidy(self.seen, tmp.name)
+
+    def test_calls(self):
+        shop, orders, pay = (self.front + n for n in ("Shop.java", "Orders.java", "Pay.java"))
+        self.assertEqual(self.seen["edges"], {
+            # What a mapper does is nowhere in the code that ran.
+            (shop, 13, "Shop.buy", orders, 5, "Orders.add", True),
+            # By way of the interface; getOrders is written by Lombok.
+            (shop, 14, "Shop.buy", pay, 4, "Pay.charge", True),
+            (pay, 4, "Pay.charge", pay, 8, "Card.charge", False),
+            (shop, 14, "Shop.buy", pay, 8, "Card.charge", False),
+            (shop, 16, "Shop.buy", pay, 13, "Note.__init__", True)})
+
+    def test_the_statement_of_a_mapper_ran(self):
+        ran = {(path.removeprefix(self.front), line) for context, path, line in self.seen["lines"] if context}
+        self.assertLessEqual({("Orders.java", 4), ("Orders.java", 5), ("Orders.xml", 2), ("Orders.xml", 4)}, ran)
+        self.assertNotIn(("Orders.xml", 5), ran)
+
+    def test_routes_of_the_project(self):
+        self.assertEqual(self.seen["routes"], {(("POST",), "/buy", True), (("GET",), "/error", False)})
+
+
+def javac() -> bool:
+    if not shutil.which("javac"):
+        return False
+    said = subprocess.run(["javac", "-version"], capture_output=True, text=True)
+    return bool(re.search(r"javac (21|22|23)\b", said.stdout + said.stderr))
+
+
+@unittest.skipUnless(javac(), "needs JDK 21 to 23")
+class JavaAgent(unittest.TestCase):
+    """The recorder itself, on a program that it has to leave as it is."""
+
+    APP = """package app;
+
+import java.util.List;
+
+public class Main {
+    interface Pay { int charge(int n); }
+    static class Card implements Pay {
+        public int charge(int n) {
+            if (n > 1) throw new IllegalStateException();
+            return n;
+        }
+    }
+    static int total(Pay pay) {
+        int sum = 0;
+        for (int n : List.of(1, 2)) {
+            try { sum += pay.charge(n); }
+            catch (IllegalStateException e) { sum += after(n); }
+        }
+        return sum;
+    }
+    static int after(int n) { return n * 10; }
+    public static void main(String[] args) {
+        System.out.println(total(new Card()));
+    }
+}
+"""
+
+    def test_records_calls_and_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = Path(tmp) / "app", Path(tmp) / "out"
+            source = root / "src/main/java/app/Main.java"
+            source.parent.mkdir(parents=True)
+            out.mkdir()
+            source.write_text(self.APP, encoding="utf-8")
+            subprocess.run(["sh", HERE / "java" / "build.sh", Path(tmp) / "ev.jar"], check=True, capture_output=True)
+            subprocess.run(["javac", "-d", root / "target", source], check=True, capture_output=True)
+            done = subprocess.run(["java", f"-javaagent:{tmp}/ev.jar", "-cp", root / "target", "app.Main"], text=True,
+                                  capture_output=True, env={**os.environ, "EV_ROOT": str(root), "EV_OUT": str(out)})
+            self.assertEqual(done.stdout.strip(), "21", done.stderr)
+            seen = json.loads(next(out.iterdir()).read_text(encoding="utf-8"))
+        self.assertEqual(seen["problems"], [])
+        edges = {(line, caller, name, direct) for _, line, caller, _, _, name, direct in seen["edges"]}
+        self.assertEqual(edges, {
+            (23, "Main.main", "Main.Card.<init>", True), (23, "Main.main", "Main.total", True),
+            (16, "Main.total", "Main.Card.charge", True), (17, "Main.total", "Main.after", True)})
+        self.assertIn([None, "src/main/java/app/Main.java", 10], seen["lines"])
 
 
 class Kept(unittest.TestCase):

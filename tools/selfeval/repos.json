@@ -12,5 +12,10 @@
  {"name": "DocsGPT", "url": "https://github.com/arc53/DocsGPT", "commit": "5a247278277fba23939a033480a74506ae633162", "use": "held-out"},
  {"name": "unleash", "url": "https://github.com/Unleash/unleash", "commit": "74cacb59eede6eb3ee428df1558415fb081ab6ae", "use": "development", "languages": ["typescript", "javascript"]},
  {"name": "Django-CRM", "url": "https://github.com/MicroPyramid/Django-CRM", "commit": "79119dac3e37507c5632ff4526a1fd009be78c6f", "use": "held-out"},
- {"name": "karakeep", "url": "https://github.com/karakeep-app/karakeep", "commit": "1ebfb1dc7dd39a05686309a36d3850162000c5b6", "use": "held-out", "languages": ["typescript", "javascript"]}
+ {"name": "karakeep", "url": "https://github.com/karakeep-app/karakeep", "commit": "1ebfb1dc7dd39a05686309a36d3850162000c5b6", "use": "held-out", "languages": ["typescript", "javascript"]},
+ {"name": "jhipster-sample-app", "url": "https://github.com/jhipster/jhipster-sample-app", "commit": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2", "use": "development", "languages": ["java"], "graph": false},
+ {"name": "apollo", "url": "https://github.com/apolloconfig/apollo", "commit": "a8eeeb618a0d598bfac17b8888b869b2793db19f", "use": "development", "languages": ["java"], "graph": false},
+ {"name": "dolphinscheduler", "url": "https://github.com/apache/dolphinscheduler", "commit": "8d6a475ef7933c847bad362a54be76780955cf78", "use": "development", "languages": ["java"], "graph": false},
+ {"name": "shopizer", "url": "https://github.com/shopizer-ecommerce/shopizer", "commit": "6a4a0a65a3408ee8f62597b51d1b3aac24b77dee", "use": "held-out", "languages": ["java"], "graph": false},
+ {"name": "inlong", "url": "https://github.com/apache/inlong", "commit": "904158dd2414aa3734e408d3a85d526ac128f68a", "use": "held-out", "seconds": 1500, "languages": ["java"], "graph": false}
 ]

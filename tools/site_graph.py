@@ -5,7 +5,8 @@
     python tools/site_graph.py <cache folder> --jobs 4       # at the same time, about 4 GB each
 
 The projects are those of the self-evaluation (tools/selfeval/repos.json)
-and those of site/graph/more.json, which has the same fields. To add one, add
+and those of site/graph/more.json, which has the same fields; one with
+"graph": false is left out. To add one, add
 a line there and run this with its name. Each is cloned with its history,
 ``reqkb export`` runs on it, and its facts are kept in a smaller form, one
 file each, with places as links to the project on GitHub. No source code is
@@ -50,7 +51,7 @@ LICENSES = (("AGPL-3.0", "AFFERO GENERAL PUBLIC LICENSE"), ("Apache-2.0", "Apach
 
 def projects() -> list[dict]:
     return [p for path in (ROOT / "tools/selfeval/repos.json", OUT / "more.json")
-            for p in json.loads(path.read_text(encoding="utf-8"))]
+            for p in json.loads(path.read_text(encoding="utf-8")) if p.get("graph", True)]
 
 
 def run(*command, cwd: Path | None = None, env: dict | None = None) -> str:
