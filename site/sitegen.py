@@ -33,6 +33,7 @@ from evaluation import evaluation_html
 from home import GUIDE, MOVED_SCRIPT, guide_html, home_html
 from menu import footer_html, menu_html
 from knowledge import build_graph
+from wiki import build_wiki
 
 ROOT = Path(__file__).resolve().parent
 CJK = r"\u4e00-\u9fff"
@@ -486,6 +487,7 @@ DOCS = (
     ("ontology", "业务人员说“订单”，直接查到相关的表、接口、代码和需求，不用先知道表名。"),
     ("facts", "上线后导出这个版本的接口、函数、表和需求，给别的系统比对或存档。"),
     ("mcp", "让 AI 工具和智能体查已上线版本，只读，不需要源码。"),
+    ("repo-wiki-plan", "用码需知搭建类似 DeepWiki 的可核验开源百科站：架构、核验流水线、成本预算与三阶段路线。"),
 )
 _MD_LINK = re.compile(r"(\]\()([^)\s]+)(\))")
 
@@ -526,7 +528,7 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
     for name, summary in DOCS:
         md = (DOCS_DIR / f"{name}.md").read_text(encoding="utf-8")
         title = extract_title(md)
-        body, _, headings = md_to_html(doc_links(md), strip_first_h1=True)
+        body, has_mermaid, headings = md_to_html(doc_links(md), strip_first_h1=True)
         header = (
             f'<div class="page-header">{crumb}<a href="index.html">使用文档</a>'
             f'<span class="crumb-sep">/</span><span>{html.escape(title)}</span></nav>'
@@ -541,7 +543,8 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
             body_class="page-doc", root="../",
             content=header + f'<div class="doc-layout"><article class="doc-main">{body}</article>'
             + toc_html(headings) + "</div>",
-            generated=generated, mermaid=""), encoding="utf-8")
+            generated=generated,
+            mermaid='<script src="../assets/mermaid.min.js"></script>' if has_mermaid else ""), encoding="utf-8")
         cards.append(
             f'<article class="card"><div class="card-top"><h2><a href="{name}.html">'
             f'{html.escape(title)}</a></h2></div>'
@@ -555,11 +558,23 @@ def build_docs(out_dir: Path, generated: str) -> list[str]:
     # The address in the text people paste to an agent (home.AGENT_ASK).
     shutil.copy(DOCS_DIR / "agent.md", out_dir / "agent.md")
     # What AI tools look for at the root of a site (llmstxt.org).
+    wiki_llms = ""
+    wiki_dir = ROOT / "wiki"
+    if wiki_dir.is_dir():
+        items = []
+        for p in sorted(wiki_dir.glob("*.json")):
+            ov = json.loads(p.read_text(encoding="utf-8"))
+            items.append(
+                f"- [{ov['project']} 代码百科](https://req-code-kb.pages.dev/wiki/{ov['project']}/llms.txt): {ov['tagline']}\n"
+            )
+        if items:
+            wiki_llms = "\n## 代码百科样板\n\n" + "".join(items)
     (out_dir / "llms.txt").write_text(
         "# 码需知 reqkb（需求代码知识库，Requirement Code Knowledge Base）\n\n> 查一条需求改了哪些代码、改一个文件会波及哪里的命令行工具 reqkb。"
         "马上要用，先读“给 agent 的快速上手”；要给整个项目接入，读“给 AI 的接入说明”。\n\n## 文档\n\n"
         + "".join(f"- [{extract_title((DOCS_DIR / f'{name}.md').read_text(encoding='utf-8'))}]"
-                  f"({RAW_URL}/docs/{name}.md): {summary}\n" for name, summary in DOCS),
+                  f"({RAW_URL}/docs/{name}.md): {summary}\n" for name, summary in DOCS)
+        + wiki_llms,
         encoding="utf-8")
     return ["docs/", *(f"docs/{name}.html" for name, _ in DOCS)]
 
@@ -640,6 +655,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
 
     doc_urls = build_docs(out_dir, generated)
     build_graph(out_dir, generated, render_template)
+    wiki_urls = build_wiki(out_dir, generated, render_template, base_url)
     demo, demo_urls = build_demo(out_dir, generated)
     build_evaluation(out_dir, generated)
 
@@ -855,7 +871,7 @@ def build_site(config_path: Path, out_dir: Path, base_url: str) -> dict:
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base_url}/</loc></url>\n"
         + "".join(
-            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*(f"{page[0]}/" for page in GUIDE), "developers/", *doc_urls, *demo_urls, "evaluation/", "graph/", *l2_urls]
+            f"  <url><loc>{base_url}/{u}</loc></url>\n" for u in [*(f"{page[0]}/" for page in GUIDE), "developers/", *doc_urls, *demo_urls, "evaluation/", "graph/", *wiki_urls, *l2_urls]
         )
         + "".join(
             f"  <url><loc>{base_url}/{p['url']}</loc></url>\n" for p in all_pages

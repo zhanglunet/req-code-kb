@@ -1,0 +1,150 @@
+{
+  "project": "healthchecks",
+  "repo_slug": "healthchecks/healthchecks",
+  "tagline": "简洁可靠的定时任务与后台作业心跳监控系统（Django）",
+  "overview": {
+    "summary": "Healthchecks 替运维和开发团队盯着各种定时任务与后台作业（如每晚备份、每小时同步、批处理脚本）。每个任务分配一个专属 Ping 地址或 slug，运行完成后向系统报到；若超过预期周期加宽限时间仍未收到报到，守护命令会检测状态翻转并向绑定的邮件、Slack、Webhook、短信等渠道发出告警。",
+    "how_it_works": [
+      "用户或脚本在项目中创建监控任务（api_check），配置运行周期、宽限时间与绑定的通知渠道（api_channel_checks）。",
+      "定时任务执行前后向 /ping/<uuid:code> 或 /ping/<slug> 上报开始、成功、失败或日志，视图层写入报到记录（api_ping）并更新任务状态。",
+      "独立后台命令 manage.py sendalerts 持续扫描即将超时或已翻转的任务，生成状态变化（api_flip），再通过 transports.py 调用各渠道发送并记下投递结果（api_notification）。",
+      "另一个后台命令 manage.py sendreports 按账号偏好（accounts_profile）汇总近期监控状态，定期发送日报或周报。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 运维负责人",
+        "desc": "先看系统总览与业务对象模型，理解任务、报到、状态翻转与渠道的对应关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "后端开发",
+        "desc": "重点查看系统分层与 4 条核心调用链，改接口或告警逻辑前核对涉及的数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "排障 / 测试",
+        "desc": "直奔演化热点与改动风险点，掌握最常被改动且影响面最广的文件和 PR。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "项目是典型的模块化 Django 单体应用，业务代码集中在 hc/ 目录下，按 API/告警核心、Web 控制台、账号权限、计费四个子应用切分，配合独立的 templates/ 模板目录与 stuff/ 辅助脚本。",
+    "layers": [
+      {
+        "name": "心跳接收与告警核心（hc/api）",
+        "role": "承担全部心跳上报端点、REST API v1/v2/v3、状态机模型、30+ 渠道投递实现以及后台守护命令。",
+        "dirs": ["hc/api"],
+        "key_files": [
+          "hc/api/urls.py",
+          "hc/api/views.py",
+          "hc/api/models.py",
+          "hc/api/transports.py",
+          "hc/api/management/commands/sendalerts.py"
+        ]
+      },
+      {
+        "name": "Web 控制台与页面视图（hc/front）",
+        "role": "提供项目管理后台、监控详情页、徽章页、集成配置页和站内帮助文档检索。",
+        "dirs": ["hc/front", "templates"],
+        "key_files": [
+          "hc/front/urls.py",
+          "hc/front/views.py"
+        ]
+      },
+      {
+        "name": "项目、成员与账号权限（hc/accounts）",
+        "role": "管理用户登录、两步验证安全密钥、团队项目划分、成员角色以及账号配额设置。",
+        "dirs": ["hc/accounts"],
+        "key_files": [
+          "hc/accounts/models.py"
+        ]
+      },
+      {
+        "name": "订阅计费与辅助脚本（hc/payments、stuff）",
+        "role": "托管版套餐订阅状态及维护、图标、静态资源等辅助脚本。",
+        "dirs": ["hc/payments", "stuff"],
+        "key_files": [
+          "hc/payments/models.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "监控任务与心跳状态",
+      "desc": "系统的核心状态机：记录每个需要按时运行的任务、每次报到信号、正常与故障之间的每次翻转，以及接口防刷的限流计数。",
+      "tables": ["api_check", "api_ping", "api_flip", "api_tokenbucket"],
+      "key_files": ["hc/api/models.py", "hc/api/views.py"]
+    },
+    {
+      "name": "通知渠道与告警投递",
+      "desc": "保存各种告警通道配置、任务与渠道的多对多绑定关系，以及每一次实际告警投递的成功或失败记录。",
+      "tables": ["api_channel", "api_channel_checks", "api_notification"],
+      "key_files": ["hc/api/transports.py", "hc/api/management/commands/sendalerts.py"]
+    },
+    {
+      "name": "项目协作、账号与安全",
+      "desc": "按项目隔离监控任务和渠道，通过项目成员控制只读、普通与管理员权限，并保存两步验证凭证和账号配额。",
+      "tables": ["accounts_project", "accounts_member", "accounts_profile", "accounts_credential", "auth_user", "auth_user_groups", "auth_user_user_permissions"],
+      "key_files": ["hc/accounts/models.py"]
+    },
+    {
+      "name": "订阅计费、文档索引与日志",
+      "desc": "支撑付费套餐记录、内置帮助文档全文搜索和程序运行错误日志。",
+      "tables": ["payments_subscription", "docs", "logs_record"],
+      "key_files": ["hc/payments/models.py"]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:ANY /<dynamic>ping/<uuid:code>",
+      "title": "心跳上报主入口（Ping by UUID）",
+      "summary": "所有外部定时任务最常调用的高频入口：按任务 UUID 定位监控项，记录本次报到并刷新下次预期超时时间；支持成功、失败、开始与附加日志多种子路径。",
+      "impact": "改动此链路会直接影响所有监控任务的可用性与状态判断，上线前务必核对 api_check 与 api_ping 的写入语义和并发锁。"
+    },
+    {
+      "entry_id": "command:manage.py sendalerts",
+      "title": "后台告警调度命令（sendalerts）",
+      "summary": "常驻后台的管理命令，持续检测超时或状态翻转的任务，生成翻转记录并调用 transports.py 向各通知渠道异步发送告警。",
+      "impact": "影响告警延迟、重试策略和重复通知保护，涉及 api_flip、api_channel 和 api_notification 的状态一致性。"
+    },
+    {
+      "entry_id": "endpoint:ANY /<dynamic>api/v3/checks/<uuid:code>",
+      "title": "v3 管理 API：查询 / 更新单个监控任务",
+      "summary": "外部脚本和自动化平台通过 API Key 读取、修改或删除单个监控任务的统一入口，经过认证与项目权限中间件后操作任务及渠道关联。",
+      "impact": "直接关系到 CI/CD 与基础设施即代码（IaC）接入兼容性，注意保持返回字段与项目权限校验稳定。"
+    },
+    {
+      "entry_id": "command:manage.py sendreports",
+      "title": "周期报告汇总命令（sendreports）",
+      "summary": "定期扫描开启日报或周报偏好的账号，统计项目内监控任务状态并发送汇总邮件。",
+      "impact": "改动会影响定时汇总的触发窗口、账号限额判断与邮件模板渲染。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频写入核心表：api_check 与 api_ping",
+      "body": "几乎所有心跳上报、状态查询和告警任务都读写 api_check 与 api_ping。修改 hc/api/models.py 或 hc/api/views.py 的字段与事务逻辑时，需同时评估心跳接收接口和 sendalerts 守护进程。",
+      "files": ["hc/api/models.py", "hc/api/views.py"],
+      "tables": ["api_check", "api_ping"]
+    },
+    {
+      "title": "通知渠道投递与失败记录耦合",
+      "body": "所有告警渠道实现集中在 hc/api/transports.py，关联 api_channel 与 api_notification。调整超时、错误处理或重试逻辑可能影响多种集成渠道的送达率。",
+      "files": ["hc/api/transports.py"],
+      "tables": ["api_channel", "api_notification"]
+    },
+    {
+      "title": "项目与成员权限是跨模块边界",
+      "body": "Web 控制台和 REST API 都依赖 accounts_project 与 accounts_member 做访问隔离；修改 hc/accounts/models.py 或权限中间件时，需复核 API v1/v2/v3 与前端视图的越权边界。",
+      "files": ["hc/accounts/models.py"],
+      "tables": ["accounts_project", "accounts_member"]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 healthchecks 的图谱，帮我分析：如果在 hc/api/models.py 给 api_check 增加一个新字段，哪些心跳入口、管理 API 和管理命令会受影响？",
+    "我想给告警通知新增一种 Webhook 投递渠道，请沿 manage.py sendalerts 到 hc/api/transports.py 的调用链，列出必须改动的文件和关联数据表。",
+    "请核查哪些入口会同时写入 accounts_project 和 api_channel，帮我确认一次项目级渠道批量开关变更的测试范围。"
+  ]
+}

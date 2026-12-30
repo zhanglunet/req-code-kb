@@ -21,6 +21,7 @@ import menu
 import object_map
 import site_graph
 import sitegen
+import wiki
 
 
 class Site(unittest.TestCase):
@@ -259,6 +260,75 @@ class Site(unittest.TestCase):
         for command in commands:
             with self.subTest(command=command):
                 self.assertIn(command.replace("[languages,mcp]", "[mcp]"), docs)
+
+
+    def test_the_wiki(self):
+        overlays = wiki.load_overlays()
+        self.assertGreaterEqual(len(overlays), 2)
+        projects = {p["name"]: p for p in wiki.knowledge.load()}
+        portal = self.out / "wiki" / "index.html"
+        self.assertTrue(portal.is_file())
+        pages = [portal]
+
+        for ov in overlays:
+            name = ov["project"]
+            self.assertIn(name, projects)
+            verif = wiki.verify_overlay(projects[name], ov)
+            self.assertGreater(verif["total"], 0)
+            self.assertEqual(verif["passed"], verif["total"])
+            page = self.out / "wiki" / name / "index.html"
+            llms = self.out / "wiki" / name / "llms.txt"
+            self.assertTrue(page.is_file())
+            self.assertTrue(llms.is_file())
+            pages.append(page)
+
+            text = page.read_text(encoding="utf-8")
+            self.assertIn('id="wiki-map-data"', text)
+            self.assertIn('class="mermaid"', text)
+            self.assertIn("源码事实", text)
+            self.assertIn("业务解读", text)
+            self.assertIn(f"{verif['passed']}/{verif['total']}", text)
+
+        home_html_text = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="wiki"', home_html_text)
+        self.assertIn('href="wiki/index.html"', home_html_text)
+        self.assertIn('href="wiki/healthchecks/index.html"', home_html_text)
+        self.assertIn('href="wiki/mealie/index.html"', home_html_text)
+
+        for page in pages:
+            text = page.read_text(encoding="utf-8")
+            no_script = re.sub(r"<script.*?</script>", "", text, flags=re.S)
+            with self.subTest(page=str(page.relative_to(self.out))):
+                self.assertEqual(len(re.findall(r"<h1\b[^>]*>", no_script)), 1)
+                self.assertNotIn("{{", no_script)
+                self.assertNotRegex(no_script, r"/home/|/tmp/|file://")
+                for link in re.findall(r'(?:href|src)="([^"]+)"', no_script):
+                    path, _, anchor = unquote(html.unescape(link)).partition("#")
+                    if "://" in path or anchor.startswith("/"):
+                        continue
+                    target = (page.parent / path).resolve() if path else page
+                    self.assertTrue(target.is_file(), f"broken link {link} in {page}")
+                    if anchor:
+                        self.assertIn(f'id="{anchor}"', target.read_text(encoding="utf-8"),
+                                      f"missing anchor #{anchor} in {target}")
+
+        # Negative tests: verify_overlay must fail on missing file, table, or entry_id
+        hc_graph = projects["healthchecks"]
+        hc_ov = next(o for o in overlays if o["project"] == "healthchecks")
+        bad_file = json.loads(json.dumps(hc_ov))
+        bad_file["domains"][0]["key_files"].append("hc/api/does_not_exist.py")
+        with self.assertRaises(ValueError):
+            wiki.verify_overlay(hc_graph, bad_file)
+
+        bad_table = json.loads(json.dumps(hc_ov))
+        bad_table["domains"][0]["tables"].append("no_such_table")
+        with self.assertRaises(ValueError):
+            wiki.verify_overlay(hc_graph, bad_table)
+
+        bad_entry = json.loads(json.dumps(hc_ov))
+        bad_entry["featured_chains"][0]["entry_id"] = "endpoint:GET /no-such-route"
+        with self.assertRaises(ValueError):
+            wiki.verify_overlay(hc_graph, bad_entry)
 
 
 if __name__ == "__main__":

@@ -16,8 +16,10 @@ import json
 import re
 
 from figures import _box, _column, _lines, _steps
+import knowledge
 from menu import REPO_URL, directory_html
 from object_map import object_map_html
+import wiki
 
 EXAMPLE_PAGE = "demo/map.html#/r/CHAPTER-8"
 
@@ -82,7 +84,8 @@ def _hero() -> str:
         '<div class="hero-text"><p class="fullname"><b>码需知</b>需求代码知识库<span lang="en">reqkb · Requirement Code Knowledge Base</span></p>'
         '<p class="lead">软件里的功能是连在一起的。码需知从系统的代码和修改记录里，'
         "<b>列出一个功能当初为什么做、现在连着哪些页面、任务和数据</b>，让你在动手之前就能讨论清楚。</p>"
-        '<div class="hero-actions"><a class="btn btn-primary" href="#use">怎么用</a>'
+        '<div class="hero-actions"><a class="btn btn-accent" href="wiki/index.html">开源代码百科 →</a>'
+        '<a class="btn btn-primary" href="#use">怎么用</a>'
         f'<a class="btn btn-secondary" href="{EXAMPLE_PAGE}">看真实结果</a>'
         '<a class="btn btn-secondary" href="developers/index.html">我是开发人员</a></div>'
         f'{_agent()}</div>'
@@ -324,8 +327,69 @@ def _start_here() -> str:
     return "<section>" + _head("pages", "想看什么，从这里进") + directory_html() + "</section>"
 
 
+def _wiki_spotlight() -> str:
+    overlays = wiki.load_overlays()
+    if not overlays:
+        return ""
+    all_projects = knowledge.load()
+    by_name = {p["name"]: p for p in all_projects}
+    cards = []
+    for ov in overlays:
+        name = ov["project"]
+        graph = by_name.get(name)
+        if graph is None:
+            continue
+        verif = wiki.verify_overlay(graph, ov)
+        counts = knowledge.counts(graph)
+        slug = html.escape(ov["repo_slug"])
+        esc_name = html.escape(name)
+        tagline = html.escape(ov["tagline"])
+        cards.append(
+            '<article class="wiki-spot-card">'
+            '<div class="wiki-spot-top">'
+            f'<span class="wiki-spot-slug">{slug}</span>'
+            f'<span class="wiki-spot-verified">✓ {verif["passed"]}/{verif["total"]} 已核验</span>'
+            '</div>'
+            f'<h3><a href="wiki/{esc_name}/index.html">{esc_name}</a></h3>'
+            f'<p class="wiki-spot-desc">{tagline}</p>'
+            '<div class="wiki-spot-stats">'
+            f'<span><b>{counts["entry"]}</b> 入口</span>'
+            f'<span><b>{counts["table"]}</b> 数据表</span>'
+            f'<span><b>{counts["requirement"]}</b> PR</span>'
+            f'<span><b>{counts["relations"]:,}</b> 关系</span>'
+            '</div>'
+            '<div class="wiki-spot-chips">'
+            f'<a class="chip" href="wiki/{esc_name}/index.html#section-architecture">架构与三维图</a>'
+            f'<a class="chip" href="wiki/{esc_name}/index.html#section-models">数据模型</a>'
+            f'<a class="chip" href="wiki/{esc_name}/index.html#section-chains">调用链</a>'
+            '</div>'
+            '<div class="wiki-spot-actions">'
+            f'<a class="btn btn-primary" href="wiki/{esc_name}/index.html">阅读百科 →</a>'
+            f'<a class="btn btn-secondary" href="wiki/{esc_name}/llms.txt">llms.txt</a>'
+            '</div>'
+            '</article>'
+        )
+    other_count = max(0, len(all_projects) - len(cards))
+    return (
+        '<section class="wiki-spot" id="wiki">'
+        '<div class="wiki-spot-head">'
+        '<span class="wiki-spot-kicker">开源代码百科 · 类似 DeepWiki，但每处引用可核验</span>'
+        '<h2>边读分章文档，边看三维图谱</h2>'
+        '<p class="sub">把公开仓库整理成六章中文百科，严格区分「源码事实」与「业务解读」，'
+        '所有目录、文件、数据表与入口引用都在构建期核验，并同步输出供 AI 读取的 <code>llms.txt</code>。</p>'
+        '</div>'
+        f'<div class="wiki-spot-grid">{"".join(cards)}</div>'
+        '<div class="wiki-spot-foot">'
+        '<a class="btn btn-accent" href="wiki/index.html">进入开源代码百科门户 →</a>'
+        f'<a href="graph/index.html">浏览其余 {other_count} 个已建图谱项目 →</a>'
+        '<a href="docs/repo-wiki-plan.html">查看三阶段架构规划 →</a>'
+        '</div>'
+        '</section>'
+    )
+
+
 def home_html() -> str:
-    return _hero() + _use() + _start_here()
+    return _hero() + _wiki_spotlight() + _use() + _start_here()
 
 
 # The pages next to the homepage: address, name, title, one line about it, the
