@@ -1030,6 +1030,9 @@ class JavaProject:
                     a + b for a in of(obj) for b in of(numbers[0])][:8]
             if name == "concat" and obj is not None and numbers:
                 return [a + b for a in of(obj) for b in of(numbers[0])][:8]
+            if name in ("asList", "of") and obj is not None and self.node(path, obj)[0] == "n" \
+                    and self.node(path, obj)[1] in ("Arrays", "List", "Set"):
+                return [t for part in numbers for t in of(part)] or [""]
             if name in ("format", "formatted"):
                 shape = numbers[0] if name == "format" and numbers else obj
                 return [re.sub(r"%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z]", HOLE, t) for t in of(shape)] \

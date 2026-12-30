@@ -1,0 +1,338 @@
+"""What Spring runs around the code of a Java project without a call that
+says so: interceptors and filters before a request, and aspects around a
+method.
+
+Only what is registered in a way that can be read counts. A pointcut or a
+condition that is not understood matches nothing: rather nothing than a
+table that is not used.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from typing import NamedTuple
+
+from .javaproject import JavaProject, JType, Target, is_test_file
+from .sqltables import HOLE
+
+_INTERCEPTS = ("preHandle", "postHandle", "afterCompletion")
+_FILTERS = ("doFilter", "doFilterInternal")
+_INTO_CHAIN = {"addFilterBefore", "addFilterAfter", "addFilterAt", "addFilter"}  # of Spring Security
+_ADVICE = {"Before", "After", "Around", "AfterReturning", "AfterThrowing"}
+_APPS = {"SpringBootApplication", "EnableAutoConfiguration"}
+
+
+class Hook(NamedTuple):
+    """Methods that run for each request to certain paths."""
+
+    targets: tuple[Target, ...]
+    only: tuple[str, ...]  # patterns; every path without one
+    never: tuple[str, ...]
+    home: str  # the file that registers it
+    how: str = ""
+
+
+class _Chain(NamedTuple):
+    """One of Spring Security. A request goes through the first that is for
+    its path; one for certain paths is taken to come before one for all."""
+
+    only: tuple[str, ...]
+    filters: list[JType]
+    home: str
+
+
+class Advice(NamedTuple):
+    target: Target
+    fits: Callable[[Target], bool | None]
+
+
+class Around:
+    def __init__(self, project: JavaProject) -> None:
+        self.project = project
+        self.apps = list(self._apps())
+        self.registered: set[str] = set()  # filters
+
+    # --- which program a file belongs to ---------------------------------------------
+
+    def _apps(self) -> Iterator[list[str]]:
+        """For each program in the repository, the packages it looks for beans in."""
+        project = self.project
+        for key, made in project.types.items():
+            path = project.paths[key]
+            listed = project.annotations(made["annotations"])
+            if is_test_file(path) or not listed.keys() & _APPS:
+                continue
+            own = project.modules[path].package
+            found = [text for word, names in (("SpringBootApplication", ("scanBasePackages",)),
+                                              ("ComponentScan", ("value", "basePackages")))
+                     for name in names if name in listed.get(word, {})
+                     for text in project.texts(path, listed[word][name], JType(key)) if HOLE not in text and "$" not in text]
+            yield found or [own]
+
+    def _covers(self, app: list[str], path: str) -> int:
+        """How closely; 0 if not."""
+        package = self.project.modules[path].package + "."
+        return max((len(one) + 1 for one in app if package.startswith(one.rstrip(".*") + ".") or not one), default=0)
+
+    def together(self, one: str, other: str) -> bool:
+        """Whether what one file registers is there for the code of another.
+        A repository may hold several programs."""
+        by = [(self._covers(app, other), app) for app in self.apps]
+        best = max((n for n, _ in by), default=0)
+        if not best or not any(self._covers(app, one) for app in self.apps):
+            # No program names it: a part that each program brings in by itself.
+            return bool(self.apps) or one.partition("/src/")[0] == other.partition("/src/")[0]
+        return any(self._covers(app, one) for n, app in by if n == best)
+
+    # --- requests --------------------------------------------------------------------
+
+    def hooks(self) -> list[Hook]:
+        found: list[Hook] = []
+        chains: list[_Chain] = []
+        project = self.project
+        for key, made in project.types.items():
+            path = project.paths[key]
+            if is_test_file(path) or made["kind"] != "class":
+                continue
+            on = JType(key, exact=True)
+            for number in made["methods"]:
+                method = project.method(path, number)
+                calls = [(n, node) for n in method["uses"] if (node := project.node(path, n))[0] in ("c", "new")]
+                if method["name"] == "addInterceptors":
+                    found += self._interceptors(path, on, calls)
+                found += self._registered(path, on, method, calls)
+                if any(p[0] and p[0][0].rpartition(".")[2] == "HttpSecurity" for p in method["params"]):
+                    chains.append(self._chain(path, on, calls))
+            if not project.is_abstract(key) and self._is_filter(on):
+                listed = project.annotations(made["annotations"])
+                if (given := listed.get("WebFilter")) is not None:
+                    value = given.get("urlPatterns", given.get("value"))
+                    self._add(found, on, _FILTERS, self._servlet(self._texts(path, value, on)), (), path)
+                elif listed.keys() & {"Component", "Service"}:
+                    self._add(found, on, _FILTERS, (), (), path, "bean")
+        # Spring Boot runs each filter that is a bean, for all paths, unless
+        # it is registered another way; also one that is in a chain too.
+        found = [hook for hook in found if hook.how != "bean" or hook.targets[0].on.name not in self.registered]
+        for chain in chains:
+            others = () if chain.only else tuple(
+                p for other in chains if self.together(other.home, chain.home) for p in other.only)
+            for one in chain.filters:
+                self._add(found, one, _FILTERS, chain.only, others, chain.home)
+        return list(dict.fromkeys(found))
+
+    def _chain(self, path: str, on: JType, calls: list[tuple[int, list]]) -> _Chain:
+        """http.securityMatcher("/api/**").addFilterBefore(filter, …)"""
+        node = self.project.node
+        only: list[str] = []
+        filters: list[JType] = []
+        for _, call in calls:
+            if call[0] != "c":
+                continue
+            before = node(path, call[1]) if call[1] is not None else ["x"]
+            if call[2] in _INTO_CHAIN and call[3] and (one := self._filter(path, call[3][0], on)):
+                filters.append(one)
+            elif call[2] in ("securityMatcher", "antMatcher", "mvcMatcher", "regexMatcher") and self._is_http(before) \
+                    or call[2] in ("antMatchers", "mvcMatchers", "requestMatchers") and before[0] == "c" and (
+                        before[2] == "requestMatchers" and not before[3]):
+                texts = [t for a in call[3] for t in self._texts(path, a, on)]
+                # Not readable: for no path, rather than for all.
+                only += texts if texts and call[2] != "regexMatcher" else ["/<unknown>"]
+        return _Chain(tuple(only), filters, path)
+
+    @staticmethod
+    def _is_http(before: list) -> bool:
+        """Not AntPathRequestMatcher.antMatcher(…), which is only a value."""
+        return not (before[0] == "n" and before[1][:1].isupper() or before[0] == "x")
+
+    def _is_filter(self, on: JType) -> bool:
+        return any(t.last in ("Filter", "OncePerRequestFilter", "GenericFilterBean", "OrderedFilter", "HttpFilter",
+                              "BasicAuthenticationFilter", "OrderedRequestContextFilter") for t in self.project.external(on))
+
+    def _add(self, found: list[Hook], on: JType | None, names: tuple[str, ...], only: tuple[str, ...],
+             never: tuple[str, ...], home: str, how: str = "") -> None:
+        if on is None or not on.ours:
+            return
+        targets = tuple(t for name in names for t in self.project.look_up(on, name, None) if self.project.of(t)["body"])
+        if targets:
+            found.append(Hook(targets, only, never, home, how))
+
+    def _texts(self, path: str, number: int | None, on: JType) -> tuple[str, ...]:
+        found = self.project.texts(path, number, on) if number is not None else []
+        return tuple(t for t in found if t and HOLE not in t)
+
+    def _interceptors(self, path: str, on: JType, calls: list[tuple[int, list]]) -> Iterator[Hook]:
+        """registry.addInterceptor(x).addPathPatterns("/**").excludePathPatterns("/login")"""
+        for number, node in calls:
+            if node[0] != "c" or node[2] != "addInterceptor" or not node[3]:
+                continue
+            only: list[str] = []
+            never: list[str] = []
+            for _, other in calls:
+                if other[0] == "c" and other[2] in ("addPathPatterns", "excludePathPatterns"):
+                    inner = other[1]
+                    while inner is not None and inner != number and self.project.node(path, inner)[0] == "c":
+                        inner = self.project.node(path, inner)[1]
+                    if inner == number:
+                        texts = [t for a in other[3] for t in self._texts(path, a, on)]
+                        (only if other[2] == "addPathPatterns" else never).extend(texts)
+            found: list[Hook] = []
+            self._add(found, self.project.args(path, node[3][:1], on)[0], _INTERCEPTS, tuple(only), tuple(never), path)
+            yield from found
+
+    def _registered(self, path: str, on: JType, method: dict, calls: list[tuple[int, list]]) -> Iterator[Hook]:
+        """Filters: a FilterRegistrationBean, or a bean."""
+        project = self.project
+        found: list[Hook] = []
+        given = []
+        for _, node in calls:
+            if node[0] == "c" and node[2] == "setFilter" and node[3]:
+                given.append(node[3][0])
+            elif node[0] == "new" and node[1] and node[1][0].rpartition(".")[2] == "FilterRegistrationBean" and node[2]:
+                given.append(node[2][0])
+        for number in given:
+            only = [t for _, node in calls if node[0] == "c" and node[2] in ("addUrlPatterns", "setUrlPatterns")
+                    for a in node[3] for t in self._texts(path, a, on)]
+            if (one := self._filter(path, number, on)) is not None:
+                self.registered.add(one.name)
+                if not any(node[0] == "c" and node[2] == "setEnabled" for _, node in calls):  # mostly false
+                    self._add(found, one, _FILTERS, self._servlet(only), (), path)
+        if "Bean" in project.annotations(method["annotations"]):
+            made = project.type_of(method["returns"], path, project.types[on.name]["name"])
+            if made and made.ours and self._is_filter(made):
+                self._add(found, made, _FILTERS, (), (), path, "bean")
+        yield from found
+
+    def _filter(self, path: str, number: int, on: JType) -> JType | None:
+        made = self.project.args(path, [number], on)[0]
+        return made if made and made.ours and self._is_filter(made) else None
+
+    @staticmethod
+    def _servlet(patterns) -> tuple[str, ...]:
+        """Those of servlets in the way of Spring: /apps/* is all below /apps."""
+        return tuple("/**/" + p if p.startswith("*.") else p + "*" if p.endswith("/*") else p for p in patterns)
+
+    # --- methods ---------------------------------------------------------------------
+
+    def advice(self) -> list[Advice]:
+        """The methods of aspects, each with what tells whether it runs for a method."""
+        project, found = self.project, []
+        for key, made in project.types.items():
+            path = project.paths[key]
+            if is_test_file(path) or "Aspect" not in project.annotations(made["annotations"]):
+                continue
+            for number in made["methods"]:
+                method = project.method(path, number)
+                for name, given in project.annotations(method["annotations"]).items():
+                    value = given.get("value", given.get("pointcut"))
+                    if name not in _ADVICE or value is None:
+                        continue
+                    text = project.text(path, value, JType(key))
+                    if HOLE not in text:
+                        found.append(Advice(Target(path, number, key, JType(key, exact=True)),
+                                            self._pointcut(text, key, method)))
+        return found
+
+    def _pointcut(self, text: str, key: str, method: dict, depth: int = 0) -> Callable[[Target], bool | None]:
+        """True, False, or None where it is not understood."""
+        def unknown(_: Target) -> None:
+            return None
+
+        parts = _split(text, "||")
+        if len(parts) > 1:
+            inner = [self._pointcut(p, key, method, depth) for p in parts]
+            return lambda target: True if True in (said := [f(target) for f in inner]) else None if None in said else False
+        parts = _split(text, "&&")
+        if len(parts) > 1:
+            inner = [self._pointcut(p, key, method, depth) for p in parts]
+            return lambda target: False if False in (said := [f(target) for f in inner]) else None if None in said else True
+        text = text.strip()
+        if text.startswith("!"):
+            one = self._pointcut(text[1:], key, method, depth)
+            return lambda target: None if (said := one(target)) is None else not said
+        if text.startswith("(") and text.endswith(")"):
+            return self._pointcut(text[1:-1], key, method, depth)
+        if not (m := re.fullmatch(r"(@?[\w.]+)\s*\((.*)\)", text, re.S)):
+            return unknown
+        name, inside = m[1], m[2].strip()
+        if name in ("@annotation", "@within", "@target"):
+            types = {p[1]: p[0][0] for p in method["params"] if p[0]}
+            wanted = types.get(inside, inside).rpartition(".")[2]
+            if name == "@annotation":
+                return lambda target: wanted in self.project.annotations(self.project.of(target)["annotations"])
+            return lambda target: wanted in self.project.annotations(self.project.types[target.owner]["annotations"])
+        if name == "args":  # only gives names to what is passed
+            return lambda target: True
+        if name == "within":
+            return lambda target: self._is_type(inside, target)
+        if name == "execution":
+            return self._execution(inside) or unknown
+        if name[0] == "@" or name in ("bean", "this", "target") or depth > 5:
+            return unknown
+        owner, _, short = name.rpartition(".")
+        home = self.project.named(owner, self.project.paths[key], self.project.types[key]["name"]) if owner else key
+        for one in self.project.lineage(JType(home)) if ":" in home else ():
+            for number in self.project.methods[one.name].get(short, ()) if one.ours else ():
+                path = self.project.paths[one.name]
+                other = self.project.method(path, number)
+                given = self.project.annotations(other["annotations"]).get("Pointcut", {})
+                if "value" in given and HOLE not in (said := self.project.text(path, given["value"], JType(one.name))):
+                    return self._pointcut(said, one.name, other if other["params"] else method, depth + 1)
+        return unknown
+
+    def _execution(self, text: str) -> Callable[[Target], bool] | None:
+        """public * com.shop..*Service.add*(..)"""
+        if not (m := re.fullmatch(r"((?:@\S+\s+)*)(.*?)([^\s()]+)\s*\((.*?)\)(?:\s*throws.*)?", text.strip(), re.S)):
+            return None
+        marks = [a.strip("@() ").rpartition(".")[2] for a in m[1].split()]
+        words = m[2].split()
+        owner, _, name = m[3].rpartition(".")
+        params = [p.strip() for p in m[4].split(",")] if m[4].strip() else []
+        named = re.compile(re.escape(name).replace(r"\*", r"\w*") + r"\Z")
+
+        def fits(target: Target) -> bool:
+            made = self.project.of(target)
+            if not named.match(made["name"]) or ".." not in params and len(params) != len(made["params"]):
+                return False
+            if "public" in words and self.project.types[target.owner]["kind"] != "interface" and "public" not in made["mods"]:
+                return False
+            return all(a in self.project.annotations(made["annotations"]) for a in marks) and (
+                not owner or self._is_type(owner, target))
+        return fits
+
+    def _is_type(self, pattern: str, target: Target) -> bool:
+        below = pattern.endswith("+")
+        text = re.escape(pattern.rstrip("+")).replace(r"\.\.", r"\.(?:\w+\.)*").replace(r"\*", r"\w*")
+        shape = re.compile(text + r"\Z")
+        owners = [t.name for t in self.project.lineage(target.on) if t.ours] if below else [target.owner]
+        return any(shape.match(f"{self.project.modules[self.project.paths[k]].package}.{self.project.types[k]['name']}")
+                   for k in owners)
+
+
+def _split(text: str, by: str) -> list[str]:
+    """At a sign or the word for it, outside of brackets."""
+    text = re.sub(r"\s+" + {"||": "or", "&&": "and"}[by] + r"\s+", f" {by} ", text)
+    parts, depth, at = [""], 0, 0
+    while at < len(text):
+        depth += (text[at] == "(") - (text[at] == ")")
+        if not depth and text.startswith(by, at):
+            parts.append("")
+            at += 2
+            continue
+        parts[-1] += text[at]
+        at += 1
+    return parts
+
+
+def matches(patterns: tuple[str, ...], url: str) -> bool:
+    """Whether a path of an endpoint fits a pattern of Spring: ** is any
+    number of parts, * one of them or a piece of it."""
+    url = re.sub(r"\{\w+:path\}", "x/x", url)
+    url = re.sub(r"\{[^}]*\}|<dynamic>", "x", url)
+    for pattern in patterns:
+        text = re.sub(r"\{\*\w+\}", "**", pattern)
+        text = re.escape(re.sub(r"\{[^}]*\}", "*", text if text.startswith("/") else "/" + text))
+        text = text.replace(r"/\*\*", "(?:/.*)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+        if re.fullmatch(text, url):
+            return True
+    return False
