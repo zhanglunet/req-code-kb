@@ -439,8 +439,15 @@ LEVELS: dict[str, dict] = {
 
 
 def _file_stem(path: str) -> str:
-    """Filename without directory or extension ("" for extensionless)."""
-    name = path.rsplit("/", 1)[-1]
+    """Filename without directory or extension ("" for extensionless).
+
+    Every package has an ``__init__.py``, so that name says nothing: such a
+    file goes by its package. The slash in front keeps it from matching a
+    seed, which would be the method ``__init__`` or a word like the package.
+    """
+    folder, _, name = path.rpartition("/")
+    if name == "__init__.py":
+        return f"/{folder.rpartition('/')[2]}/__init__"
     return name.rsplit(".", 1)[0] if "." in name else name
 
 
@@ -515,11 +522,17 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     # would flood the list, so the name rule needs a 6-character seed.
     # vibe keeps only seed files (defining + name-matched), no TF-IDF
     # top-5: a one-line fix shouldn't drag in "probably relevant" files.
+    named_paths = {span.strip().removeprefix("./") for span in _BACKTICK_RE.findall(req_text)}
+
+    def named_package(path: str) -> bool:
+        """An ``__init__.py`` is named by its path only (see _file_stem)."""
+        return path.endswith("__init__.py") and path in named_paths
+
+    def is_named(path: str) -> bool:
+        return named_package(path) or _stem_matches_seed(_file_stem(path), seed_set)
+
     seed_files = defining_files.copy()
-    seed_files.update(
-        path for path in files
-        if _stem_matches_seed(_file_stem(path), seed_set)
-    )
+    seed_files.update(path for path in files if is_named(path))
     if level != "vibe":
         top_tfidf = sorted(scores, key=lambda p: (-scores[p], p))[:5]
         seed_files.update(p for p in top_tfidf if scores[p] > 0)
@@ -599,10 +612,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     # the highest score. The copies are dropped from the walk, not
     # demoted: a demoted copy would re-enter right behind on score
     # (safari's HARNESS.md scores 47) and eat the budget again.
-    named_paths = {span.strip().removeprefix("./") for span in _BACKTICK_RE.findall(req_text)}
-    floor_set = {
-        p for p in ctx.hops if p in defining_files or _stem_matches_seed(_file_stem(p), seed_set)
-    }
+    floor_set = {p for p in ctx.hops if p in defining_files or is_named(p)}
     keep_floor: dict[tuple[str | None, str], str] = {}
 
     def name_priority(path: str) -> int:
@@ -637,7 +647,7 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
              also starts with `search`, and it is just an app command.
         """
         stem = _file_stem(path)
-        if stem in seed_set and len(stem) >= 6:
+        if named_package(path) or stem in seed_set and len(stem) >= 6:
             return 0
         if path in defining_files:
             return 1

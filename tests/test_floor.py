@@ -167,6 +167,41 @@ def test_explicit_file_survives_stem_dedup() -> None:
             assert "src/rendering.py" in context.file_paths(), context.file_paths()
 
 
+def build(files: dict[str, str], text: str, **options):
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, content in files.items():
+            path = Path(tmp) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        return build_context(parse_repo(tmp), "r", text, **options)
+
+
+def test_packages_are_not_copies_of_each_other() -> None:
+    """Every package has an __init__.py; naming the method __init__, or a
+    name that two packages define, must not leave one of them (#124)."""
+    def package(word: str) -> str:
+        return (f"class {word.title()}Config:\n    def __init__(self):\n        self.{word} = '{word}'\n\n"
+                f"def render_page():\n    return '{word}'\n")
+
+    files = {"a/__init__.py": package("apple"), "lib/deep/napoleon/__init__.py": package("napoleon"),
+             "lib/other/__init__.py": package("pear")}
+    for seeds in ("`__init__`", "`render_page`", "`__init__` and `render_page`"):
+        got = build(files, f"# r\nnapoleon skips {seeds} of napoleon").file_paths()
+        assert "lib/deep/napoleon/__init__.py" in got, (seeds, got)
+        assert got[0] == "lib/deep/napoleon/__init__.py", (seeds, got)
+
+    # Copies of one package are still copies.
+    files = {"skin/__init__.py": package("skin"), "app/x/skin/__init__.py": package("skin")}
+    assert build(files, "# r\nFix `render_page`").file_paths() == ["skin/__init__.py"]
+
+
+def test_a_package_named_by_its_path() -> None:
+    files = {"lib/tool/__init__.py": "VERSION = 1\n\ndef quiet():\n    return VERSION\n",
+             **{f"lib/m{i}.py": f"def change_{i}():\n    return 'change the version'\n" for i in range(12)}}
+    got = build(files, "# r\nChange the version, see `lib/tool/__init__.py`").file_paths()
+    assert got[0] == "lib/tool/__init__.py", got
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         req_path = os.path.join(tmp, "req.md")
@@ -235,6 +270,8 @@ def main() -> int:
         return 1
     test_weak_exact_name()
     test_explicit_file_survives_stem_dedup()
+    test_packages_are_not_copies_of_each_other()
+    test_a_package_named_by_its_path()
     print("保底：全部通过（定义文件进前排、同名只留最浅一份）")
     return 0
 
