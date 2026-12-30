@@ -713,6 +713,10 @@
   border-bottom: 1px solid var(--line);
 }
 
+.wiki-entry-list li[hidden] {
+  display: none;
+}
+
 .wiki-entry-list li:last-child {
   border-bottom: none;
 }

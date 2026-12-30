@@ -312,6 +312,43 @@ class Site(unittest.TestCase):
                         self.assertIn(f'id="{anchor}"', target.read_text(encoding="utf-8"),
                                       f"missing anchor #{anchor} in {target}")
 
+        # Every diagram has the entry's real handler, and a table hangs only on
+        # a function that gets to it.
+        for ov in overlays:
+            idx = wiki.GraphIndex(projects[ov["project"]])
+            for chain in ov["featured_chains"]:
+                ei, erow = idx.entry_by_id[chain["entry_id"]]
+                info = idx.entry_chain(ei)
+                code = wiki._chain_mermaid(idx, erow, info)
+                with self.subTest(entry=chain["entry_id"]):
+                    self.assertEqual(info["handlers"][0]["way"], "handler")
+                    self.assertIn(f'H0["{wiki._mermaid_label(info["handlers"][0]["name"], 40)}"]', code)
+                    steps = {f"{letter}{n}": step["ci"]
+                             for letter, kind in (("H", "handlers"), ("P", "depends"), ("M", "middleware"))
+                             for n, step in enumerate(info[kind])}
+                    tables = dict(re.findall(r'  (T\d+)\[\("(写|读): ', code))
+                    names = dict(re.findall(r'  (T\d+)\[\("(.*?)"\)\]', code))
+                    for source, target in re.findall(r"  (\w+) (?:-->|-\.->) (T\d+)", code):
+                        if source == "E0":
+                            continue
+                        way = "writes" if tables[target] == "写" else "reads"
+                        reached = idx.tables_reached(idx.offsets["code"] + steps[source])
+                        self.assertTrue(any(
+                            w == way and names[target] == wiki._mermaid_label(
+                                f"{tables[target]}: {idx.biz_name(t)[0]} ({t})", 32)
+                            for w, t in reached), (source, names[target]))
+        recipe = next(html.unescape(p) for p in re.findall(
+            r'<pre class="mermaid">(.*?)</pre>',
+            (self.out / "wiki" / "mealie" / "index.html").read_text(encoding="utf-8"), re.S)
+            if "recipes/create/url" in p)
+        self.assertIn("RecipeController.parse_recipe_url", recipe)
+        written = re.findall(r'  (T\d+)\[\("写: ', recipe)
+        self.assertTrue(written)
+        for tid in written:  # the login check writes nothing
+            self.assertRegex(recipe, rf"  H0 -\S+ {tid}\b")
+        css = (ROOT / "site" / "templates" / "wiki.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"\.wiki-entry-list li\[hidden\]\s*\{\s*display: none")
+
         # Negative tests: verify_overlay must fail on missing file, table, or entry_id
         hc_graph = projects["healthchecks"]
         hc_ov = next(o for o in overlays if o["project"] == "healthchecks")

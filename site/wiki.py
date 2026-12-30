@@ -200,13 +200,19 @@ class GraphIndex:
         }
 
     def entry_chain(self, entry_idx: int) -> dict:
-        """Collect 1-hop handlers/middleware, 2-hop called functions, and touched tables."""
+        """What one entry runs, what that calls, and the tables it touches.
+
+        The graph keeps an entry's tables on the entry itself. ``table_steps``
+        says which of the functions it runs get to each one, certain ones first,
+        so that a page never credits a table to a function that cannot.
+        """
         nid = self.offsets["entry"] + entry_idx
         c_off = self.offsets["code"]
         t_off = self.offsets["table"]
         e_off = self.offsets["entry"]
 
         handlers: list[dict] = []
+        depends: list[dict] = []
         middleware: list[dict] = []
         seen_code: set[int] = set()
 
@@ -244,8 +250,11 @@ class GraphIndex:
             }
             if way == "middleware":
                 middleware.append(item)
+            elif way == "depends":
+                depends.append(item)
             else:
                 handlers.append(item)
+        handlers.sort(key=lambda h: h["way"] != "handler")
 
         reads: list[tuple[str, int]] = []
         writes: list[tuple[str, int]] = []
@@ -264,12 +273,41 @@ class GraphIndex:
         reads = sorted(seen_r.items(), key=lambda x: (-x[1], x[0]))
         writes = sorted(seen_w.items(), key=lambda x: (-x[1], x[0]))
 
+        steps = [(h["ci"], self.tables_reached(c_off + h["ci"]))
+                 for h in handlers + depends + middleware]
+        table_steps: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        for et, seen in (("reads", seen_r), ("writes", seen_w)):
+            for tname, entry_sure in seen.items():
+                table_steps[et, tname] = sorted(
+                    ((ci, min(entry_sure, reached[et, tname]))
+                     for ci, reached in steps if (et, tname) in reached),
+                    key=lambda step: -step[1])
+
         return {
             "handlers": handlers,
+            "depends": depends,
             "middleware": middleware,
             "reads": reads,
             "writes": writes,
+            "table_steps": table_steps,
         }
+
+    def tables_reached(self, start: int) -> dict[tuple[str, str], int]:
+        """(reads or writes, table) -> 1 when every step there is certain, else 0."""
+        c_off, t_off, e_off = (self.offsets[k] for k in ("code", "table", "entry"))
+        found: dict[tuple[str, str], int] = {}
+        for certain in (1, 0):
+            seen, todo = {start}, [start]
+            while todo:
+                for et, dst, sure, _, _ in self.out_edges[todo.pop()]:
+                    if sure < certain:
+                        continue
+                    if et == "calls" and c_off <= dst < t_off and dst not in seen:
+                        seen.add(dst)
+                        todo.append(dst)
+                    elif et in ("reads", "writes") and t_off <= dst < e_off:
+                        found.setdefault((et, self.data["table"][dst - t_off][0]), certain)
+        return found
 
     def top_prs(self, limit: int = 12) -> list[dict]:
         r_start = self.offsets["requirement"]
@@ -541,31 +579,35 @@ def _arch_mermaid(idx: GraphIndex, overlay: dict) -> str:
     return "\n".join(lines)
 
 
+# Middleware and dependencies drawn in one diagram; the table under it has them all.
+CHAIN_SIDE_STEPS = 3
+
+
 def _chain_mermaid(idx: GraphIndex, entry_row: list, info: dict) -> str:
     lines = ["flowchart LR"]
     lines.append(f'  E0(["{_mermaid_label(_short_entry(entry_row, 30), 34)}"])')
 
-    prev_nodes = ["E0"]
-    for mi, mw in enumerate(info["middleware"][:3]):
-        mid = f"M{mi}"
+    drawn: dict[int, str] = {}
+    for mi, mw in enumerate(info["middleware"][:CHAIN_SIDE_STEPS]):
+        drawn[mw["ci"]] = mid = f"M{mi}"
         lines.append(f'  {mid}["{_mermaid_label("中间件: " + mw["name"], 30)}"]')
-        lines.append(f"  E0 --> {mid}")
-        prev_nodes = [mid] if mi == 0 else prev_nodes + [mid]
+        lines.append(f"  E0 {'-->' if mw['sure'] else '-.->'} {mid}")
+    for di, dep in enumerate(info["depends"][:CHAIN_SIDE_STEPS]):
+        drawn[dep["ci"]] = did = f"P{di}"
+        lines.append(f'  {did}["{_mermaid_label("依赖: " + dep["name"], 30)}"]')
+        lines.append(f"  E0 {'-->' if dep['sure'] else '-.->'} {did}")
 
-    h_nodes: list[str] = []
     for hi, h in enumerate(info["handlers"][:3]):
-        hid = f"H{hi}"
-        lines.append(f'  {hid}["{_mermaid_label(h["name"], 30)}"]')
+        drawn[h["ci"]] = hid = f"H{hi}"
+        lines.append(f'  {hid}["{_mermaid_label(h["name"], 40)}"]')
         arrow = "-->" if h["sure"] else "-.->"
         lines.append(f"  E0 {arrow} {hid}")
-        h_nodes.append(hid)
         for ci, c in enumerate(h["calls"][:3]):
             cid = f"C{hi}_{ci}"
             lines.append(f'  {cid}["{_mermaid_label(c["name"], 26)}"]')
             c_arrow = "-->" if c["sure"] else "-.->"
             lines.append(f"  {hid} {c_arrow} {cid}")
 
-    t_sources = h_nodes or prev_nodes
     shown_tables: list[tuple[str, str, int]] = []
     seen: set[str] = set()
     for tname, sure in info["writes"][:4]:
@@ -580,8 +622,13 @@ def _chain_mermaid(idx: GraphIndex, entry_row: list, info: dict) -> str:
         bname, _ = idx.biz_name(tname)
         lbl = _mermaid_label(f"{mode}: {bname} ({tname})", 32)
         lines.append(f'  {tid}[("{lbl}")]')
-        t_arrow = "-->" if sure else "-.->"
-        lines.append(f"  {t_sources[0]} {t_arrow} {tid}")
+        # From a drawn function that gets to the table; from the entry
+        # when only functions left out of the diagram do.
+        way = "writes" if mode == "写" else "reads"
+        source, t_sure = next(
+            ((drawn[ci], s) for ci, s in info["table_steps"][way, tname] if ci in drawn),
+            ("E0", sure))
+        lines.append(f"  {source} {'-->' if t_sure else '-.->'} {tid}")
 
     return "\n".join(lines)
 
@@ -796,7 +843,10 @@ def _render_project_page(
         epath = idx.file_path(erow[4])
         eloc = f'{epath}:{erow[5]}' if epath else ""
         step_rows = []
-        for h in info["handlers"][:5]:
+        steps = ([("处理函数", h) for h in info["handlers"]]
+                 + [("依赖", d) for d in info["depends"]]
+                 + [("中间件", m) for m in info["middleware"]])
+        for role, h in steps:
             sub = "、".join(f'<code>{_esc(c["name"])}</code>' for c in h["calls"][:4]) or '<span class="muted">—</span>'
             badge = '<span class="wiki-sure">确定</span>' if h["sure"] else '<span class="wiki-maybe">可能</span>'
             hloc = (
@@ -805,17 +855,7 @@ def _render_project_page(
                 if h["file"] else "—"
             )
             step_rows.append(
-                f'<tr><td>处理函数</td><td><code>{_esc(h["name"])}</code></td><td>{badge}</td><td>{hloc}</td><td>{sub}</td></tr>'
-            )
-        for mw in info["middleware"][:3]:
-            badge = '<span class="wiki-sure">确定</span>' if mw["sure"] else '<span class="wiki-maybe">可能</span>'
-            mloc = (
-                f'<a href="{_esc(idx.github_blob(mw["file"], mw["line"]))}" target="_blank" rel="noopener noreferrer">'
-                f'<code>{_esc(mw["file"])}:{mw["line"]}</code></a>'
-                if mw["file"] else "—"
-            )
-            step_rows.append(
-                f'<tr><td>中间件</td><td><code>{_esc(mw["name"])}</code></td><td>{badge}</td><td>{mloc}</td><td><span class="muted">先执行</span></td></tr>'
+                f'<tr><td>{role}</td><td><code>{_esc(h["name"])}</code></td><td>{badge}</td><td>{hloc}</td><td>{sub}</td></tr>'
             )
         table_chips = "".join(
             f'<a class="chip is-write" href="{_esc(idx.graph_href("table", t))}">写 · {_esc(idx.biz_name(t)[0])} ({_esc(t)})</a>'
@@ -835,6 +875,8 @@ def _render_project_page(
             f'<p class="wiki-prose">{_badge_guide()} {_esc(chain["summary"])}</p>'
             f'<p class="wiki-impact"><strong>改动影响提示：</strong>{_esc(chain["impact"])}</p>'
             f'{_mermaid_card("静态调用链与读写表 · 实线=确定 / 虚线=可能", _chain_mermaid(idx, erow, info))}'
+            + f'<p class="muted">图中最多画 {CHAIN_SIDE_STEPS} 个依赖、{CHAIN_SIDE_STEPS} 个中间件和读写各 4 张表；'
+            '表从能查到它的函数连出，中间可能隔着没画出的调用。全部函数见下表，全部数据表见图谱。</p>'
             + (f'<div class="wiki-chip-wrap">{table_chips}</div>' if table_chips else "")
             + (
                 '<div class="table-wrap"><table><thead><tr><th>角色</th><th>符号</th><th>依据</th><th>源码位置</th><th>下游调用</th></tr></thead>'
