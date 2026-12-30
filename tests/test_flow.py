@@ -163,6 +163,16 @@ class Diagram(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertEqual(text.count("写 log"), 1)  # not opened again
 
+    def test_sequence_keeps_to_the_arguments_of_each_call(self):
+        app = APP.replace("    helper()\n", "    audit(id, False)\n").replace("audit(id)\n", "audit(id, True)\n") \
+            .replace("    later(id)\n    return", "    audit(id, False)\n    return")
+        data = chain.chains_of({"app.py": app})
+        text, _ = flow.sequence(data, chain.look_up(data, "POST /posts/3")["routes"][0])
+        first, second, third = (text.index(f"audit（第 {line} 行）") for line in (10, 12, 13))
+        self.assertIn("写 log（第 31 行）（不一定走到）", text[first:second])
+        self.assertIn("写 log（第 31 行）\n", text[second:third])
+        self.assertNotIn("log", text[third:])
+
     def test_middleware_is_one_box(self):
         data = {"routes": [], "tables": {"log": {}, "post": {}}, "steps": [
             {"name": name, "path": "a.ts", "line": line, "end": line + 1, "code": "", "calls": [], "sql": [],

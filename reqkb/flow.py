@@ -360,12 +360,13 @@ def _edge_text(edge: Edge) -> str:
 
 def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = MOST) -> tuple[str, list[str]]:
     """The same as who calls whom, in the order of the source. A
-    function called again is not opened a second time."""
+    function called again is opened again only if more of it is certain
+    to run than the times before."""
     found, leading = reach(data, route), _leading(data)
     ahead = set() if middleware else ahead_of(data, route)
     people: dict[str, str] = {}
     out: list[str] = []
-    drawn: set[int] = set()
+    drawn: dict[int, list[tuple[bool, frozenset[int]]]] = {}
     cut: dict[str, None] = {}
 
     def who(at: int) -> str:
@@ -377,15 +378,15 @@ def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = M
     def say(one: str, other: str, sure: bool, text: str) -> None:
         out.append(f"  {one}{'->>' if sure else '-->>'}{other}: {escape(text)}" + ("" if sure else "（不一定走到）"))
 
-    def walk(origin: str, at: int, sure: bool, text: str) -> None:
+    def walk(origin: str, at: int, sure: bool, text: str, skipped: frozenset[int] = frozenset()) -> None:
         step, me = data["steps"][at], who(at)
         if at not in drawn and len(drawn) >= most:
             cut[step["name"]] = None
             return
         say(origin, me, sure, f"{step['name']}{text}")
-        if at in drawn:
+        if any(was >= sure and less <= skipped for was, less in drawn.get(at, ())):
             return
-        drawn.add(at)
+        drawn.setdefault(at, []).append((sure, skipped))
         # Each line that does it, also those that do it again.
         does = [(line, 0, a | {"line": line, "lines": [line]}) for a in _uses(step)
                 for line in a.get("lines", (a["line"],))]
@@ -397,11 +398,12 @@ def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = M
             if kind == 0:
                 name = "".join(_table(data, one["table"], None)[:1])
                 said = f"{OPERATIONS[one['how']]} {name}" + (f"（{one['table']}）" if name != _clean(one["table"]) else "")
-                say(me, "db", found[at].runs(one), f"{said}（第 {line} 行）")
+                say(me, "db", sure and line not in skipped, f"{said}（第 {line} 行）")
             elif kind == 1:
                 way = _way(one)
-                walk(me, one["to"], found[at].sure and led_to(one, found[at].skipped) is not None,
-                     f"（第 {line} 行{'，' + way if way else ''}）")
+                skips = led_to(one, skipped) if sure else None
+                walk(me, one["to"], skips is not None, f"（第 {line} 行{'，' + way if way else ''}）",
+                     skips or frozenset())
             elif kind == 2:
                 out.append(f"  {me}--xlost: {escape(_short(one['what']))}（第 {line} 行，查不到去向）")
             else:
@@ -432,7 +434,7 @@ def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = M
 CHAIN, ORDER, STORY = "chain", "order", "story"  # what a diagram shows
 _LEGENDS = {
     CHAIN: "实线是确定会走到的，虚线是不一定走到的。黄色的框没有查清，绿色的是数据表。条件和分支没有画出。",
-    ORDER: "实线是确定会走到的，虚线是不一定走到的。从上到下按源码里的行号排，不等于每次运行的先后。再次调用的函数不重复展开。条件和分支没有画出。",
+    ORDER: "实线是确定会走到的，虚线是不一定走到的。从上到下按源码里的行号排，不等于每次运行的先后。再次调用的函数，只在确定会走到更多内容时再展开一次。条件和分支没有画出。",
     STORY: "步骤和先后来自下面的说明，读写哪些表来自调用链。"
            "实线是确定会走到的，虚线是不一定走到的。黄色的框没有查清，绿色的是数据表。条件写在步骤的话里，没有画成分支。"}
 
