@@ -289,6 +289,12 @@ class Site(unittest.TestCase):
             self.assertIn("业务解读", text)
             self.assertIn(f"{verif['passed']}/{verif['total']}", text)
 
+        home_html_text = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="wiki"', home_html_text)
+        self.assertIn('href="wiki/index.html"', home_html_text)
+        self.assertIn('href="wiki/healthchecks/index.html"', home_html_text)
+        self.assertIn('href="wiki/mealie/index.html"', home_html_text)
+
         for page in pages:
             text = page.read_text(encoding="utf-8")
             no_script = re.sub(r"<script.*?</script>", "", text, flags=re.S)
