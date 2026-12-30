@@ -76,8 +76,11 @@ def build_graph(out_dir: Path, generated: str, render: Callable[..., str]) -> di
     total = Counter()
     for p in found["projects"]:
         total.update(p["counts"])
+    wiki_projects = {p.stem for p in (ROOT / "wiki").glob("*.json")} if (ROOT / "wiki").is_dir() else set()
     rows = "".join(
-        f'<tr><td><a href="#/{html.escape(p["name"])}">{html.escape(p["name"])}</a><br><span class="muted">{html.escape(p["about"][0])}</span></td>'
+        f'<tr><td><a href="#/{html.escape(p["name"])}">{html.escape(p["name"])}</a>'
+        + (f' · <a href="../wiki/{html.escape(p["name"])}/index.html">代码百科</a>' if p["name"] in wiki_projects else "")
+        + f'<br><span class="muted">{html.escape(p["about"][0])}</span></td>'
         f'<td>{html.escape("、".join(p["frameworks"]))}</td>'
         + "".join(f'<td class="num">{p["counts"][k]:,}</td>' for k in ("entry", "code", "table", "requirement", "relations"))
         + f'<td><a href="{html.escape(p["url"])}/blob/{p["commit"]}/{html.escape(p["license"][1])}">'

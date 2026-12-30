@@ -1,0 +1,216 @@
+{
+  "project": "mealie",
+  "repo_slug": "mealie-recipes/mealie",
+  "tagline": "支持多家庭协作的自托管菜谱、菜单计划与购物清单系统（FastAPI + Nuxt）",
+  "overview": {
+    "summary": "Mealie 是前后端分离的自托管菜谱管理平台：后端用 FastAPI + SQLAlchemy 提供 REST API，前端用 Nuxt 构建 Web 应用。它以「群组（Group）— 家庭（Household）」两级结构组织多租户数据，支持从网页 URL、图片、压缩包或 AI 助手导入菜谱，并将菜谱一键排入菜单计划、汇总为家庭购物清单。",
+    "how_it_works": [
+      "几乎所有 API 请求都经由 mealie/core/dependencies/dependencies.py 解析用户令牌（users、long_live_tokens），并绑定所属群组（groups）和家庭（households）上下文。",
+      "菜谱既可手工录入，也可通过 URL/HTML/图片/AI 等入口自动抓取解析后写入 recipes 及其用料、步骤、分类、标签关联表。",
+      "家庭成员按日期排定菜单计划（group_meal_plans）或配置随机抽菜规则（group_meal_plan_rules），并把选中的菜谱批量展开为购物清单条目（shopping_lists、shopping_list_items）。",
+      "关键变更可经事件通知（group_events_notifiers）和定时推送（webhook_urls）发出，管理员还支持全量数据导出与备份恢复。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看多租户与核心业务域，理清群组、家庭、菜谱、菜单计划与购物清单的关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看 FastAPI + Nuxt 分层架构与 4 条核心 API 调用链，快速定位路由、依赖与数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "重构 / 测试",
+        "desc": "查看高频变更 PR 热点与高影响表提醒，评估跨租户或菜谱模型调整的回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "Mealie 采用清晰的前后端分离 + 后端分层架构：前端位于 frontend/app（Nuxt），后端位于 mealie/，自上而下分为路由控制器（routes）、业务服务（services）、依赖与核心配置（core）、仓储与 ORM 模型（repos / db / alembic）。",
+    "layers": [
+      {
+        "name": "REST API 路由与控制器层（mealie/routes）",
+        "role": "定义近 300 个 FastAPI 接口，按菜谱、家庭（菜单/购物清单）、用户、管理后台等业务域组织。",
+        "dirs": ["mealie/routes"],
+        "key_files": [
+          "mealie/app.py",
+          "mealie/routes/recipe/recipe_crud_routes.py",
+          "mealie/routes/households/controller_shopping_lists.py",
+          "mealie/routes/households/controller_mealplan.py"
+        ]
+      },
+      {
+        "name": "业务服务与依赖注入（mealie/services、mealie/core）",
+        "role": "封装菜谱解析、事件通知、AI 调用与备份逻辑，并通过依赖注入统一完成认证与多租户上下文解析。",
+        "dirs": ["mealie/services", "mealie/core"],
+        "key_files": [
+          "mealie/core/dependencies/dependencies.py"
+        ]
+      },
+      {
+        "name": "数据仓储、ORM 与迁移（mealie/repos、mealie/db、mealie/alembic）",
+        "role": "统一封装数据库访问仓储、60 余张 SQLAlchemy 数据表模型以及 Alembic 数据库迁移脚本。",
+        "dirs": ["mealie/repos", "mealie/db", "mealie/alembic"],
+        "key_files": [
+          "mealie/db/models/users/users.py",
+          "mealie/db/models/recipe/recipe.py"
+        ]
+      },
+      {
+        "name": "Nuxt 前端应用（frontend/app）",
+        "role": "独立的前端工程（近 600 个源码文件），通过 REST API 与 FastAPI 后端交互。",
+        "dirs": ["frontend/app"],
+        "key_files": []
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "多租户与用户认证",
+      "desc": "两级数据隔离边界：群组（groups）隔离完整空间，家庭（households）在群组内共享菜谱并各自管理菜单和购物清单。",
+      "tables": [
+        "groups",
+        "households",
+        "users",
+        "long_live_tokens",
+        "group_preferences",
+        "household_preferences",
+        "invite_tokens",
+        "password_reset_tokens"
+      ],
+      "key_files": [
+        "mealie/db/models/users/users.py",
+        "mealie/core/dependencies/dependencies.py",
+        "mealie/routes/users/registration.py"
+      ]
+    },
+    {
+      "name": "菜谱核心与分类组织",
+      "desc": "覆盖菜谱本体、步骤、用料、营养成分、评分评论、分享令牌，以及分类、标签、厨具和自动菜谱集。",
+      "tables": [
+        "recipes",
+        "recipe_instructions",
+        "recipes_ingredients",
+        "categories",
+        "tags",
+        "tools",
+        "cookbooks",
+        "recipe_nutrition",
+        "recipe_comments",
+        "recipe_share_tokens"
+      ],
+      "key_files": [
+        "mealie/db/models/recipe/recipe.py",
+        "mealie/routes/recipe/recipe_crud_routes.py"
+      ]
+    },
+    {
+      "name": "食材库、单位与替代",
+      "desc": "结构化食材与计量单位词典，支持别名匹配、缺失替代以及购物清单分区所需的通用标签。",
+      "tables": [
+        "ingredient_foods",
+        "ingredient_foods_aliases",
+        "ingredient_foods_substitutions",
+        "ingredient_units",
+        "ingredient_units_aliases",
+        "multi_purpose_labels"
+      ],
+      "key_files": [
+        "mealie/routes/recipe/recipe_crud_routes.py"
+      ]
+    },
+    {
+      "name": "家庭菜单计划与购物清单",
+      "desc": "把菜谱转换为日常餐饮安排与采购任务，记录菜单规则以及清单条目和来源菜谱的双向追溯。",
+      "tables": [
+        "group_meal_plans",
+        "group_meal_plan_rules",
+        "shopping_lists",
+        "shopping_list_items",
+        "shopping_list_recipe_reference",
+        "shopping_list_item_recipe_reference"
+      ],
+      "key_files": [
+        "mealie/routes/households/controller_mealplan.py",
+        "mealie/routes/households/controller_shopping_lists.py"
+      ]
+    },
+    {
+      "name": "事件推送、备份报告与 AI 集成",
+      "desc": "支撑每日定时菜单推送、变动事件通知、导入导出任务报告以及按群组配置的 AI 服务和自定义提示词。",
+      "tables": [
+        "webhook_urls",
+        "group_events_notifiers",
+        "group_events_notifier_options",
+        "group_reports",
+        "group_data_exports",
+        "ai_providers",
+        "ai_provider_settings",
+        "ai_prompt_overrides"
+      ],
+      "key_files": [
+        "mealie/routes/admin/admin_backups.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/recipes/create/url",
+      "title": "从网页 URL 抓取并创建菜谱",
+      "summary": "Mealie 最具代表性的核心入口之一：通过认证与仓储依赖后抓取外部网页内容、解析结构化菜谱信息并落盘至菜谱及关联字典表。",
+      "impact": "涉及面极广（覆盖认证、菜谱、食材单位、AI 覆盖配置与事件通知），修改解析链路时要重点关注可选外部依赖与异常回滚。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/households/shopping/lists",
+      "title": "创建家庭购物清单",
+      "summary": "在当前家庭上下文中新建购物清单，读取家庭设置、通用分区标签与单位信息，并在变更后可能触发事件通知。",
+      "impact": "直接影响家庭协作采购体验以及与菜谱用料汇总的联动。"
+    },
+    {
+      "entry_id": "endpoint:GET /api/households/mealplans",
+      "title": "查询家庭菜单计划",
+      "summary": "按当前用户所属群组与家庭边界查询菜单安排，是首页日程、日历订阅与定时推送的基础查询入口。",
+      "impact": "修改筛选参数或权限依赖会影响 Web 日历视图与家庭间数据隔离。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/admin/backups",
+      "title": "管理员触发全量数据备份",
+      "summary": "仅管理员可调用的运维入口，汇总群组、家庭、菜谱、食材、单位、购物清单与用户等核心业务表生成备份。",
+      "impact": "每当新增核心业务表时，需核查备份与恢复链路是否已纳入新表。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "多租户底座表：groups / households / users 贯穿全站",
+      "body": "几乎所有 API 都会通过 mealie/core/dependencies/dependencies.py 校验用户与群组/家庭归属。改动用户模型或依赖注入函数会波及 260+ 个端点。",
+      "files": [
+        "mealie/core/dependencies/dependencies.py",
+        "mealie/db/models/users/users.py"
+      ],
+      "tables": ["groups", "households", "users"]
+    },
+    {
+      "title": "菜谱创建链路横跨 AI 配置与事件通知",
+      "body": "mealie/routes/recipe/recipe_crud_routes.py 里的 URL/HTML/图片/AI 导入接口关联的表数量最多（可达 30+ 张），部分关联在静态图谱中标为“可能”，排查时需结合运行时配置。",
+      "files": [
+        "mealie/routes/recipe/recipe_crud_routes.py",
+        "mealie/db/models/recipe/recipe.py"
+      ],
+      "tables": ["recipes", "ai_providers", "group_events_notifiers"]
+    },
+    {
+      "title": "动态与前后端跨界边界",
+      "body": "Mealie 是全栈仓库（FastAPI + Nuxt），部分动态仓储分发、Alembic 迁移及异步事件触发难以仅凭静态分析 100% 确定，请结合本页“未知与动态边界”统计核对。",
+      "files": ["mealie/db/models/recipe/recipe.py"],
+      "tables": ["groups", "recipes"]
+    }
+  ],
+  "agent_prompts": [
+    "请基于 mealie 的图谱，排查修改 mealie/core/dependencies/dependencies.py 中的 get_current_user 会影响哪些路由和核心表？",
+    "如果要在 recipes 表新增一个字段，请核查菜谱创建接口和管理员备份/恢复接口是否需要同步修改。",
+    "帮我梳理从菜单计划（group_meal_plans）到购物清单（shopping_lists、shopping_list_items）之间的接口与关联数据表。"
+  ]
+}
