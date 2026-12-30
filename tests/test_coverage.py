@@ -74,6 +74,10 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(sorted(self.missing("export use_calendar, is_on, `to_do`")),
                          ["is_on", "to_do", "use_calendar"])
 
+    def test_an_everyday_word_quoted_alone_is_a_name(self):
+        self.assertEqual(sorted(self.missing("`all()` `Query.any` `use the export`")),
+                         ["Query", "all", "any"])
+
     def test_a_short_name_is_no_part_of_another(self):
         # app/limits.py has MAX_WIDTH, but nothing called max.
         self.assertEqual(self.missing("`max`", chosen=["app/limits.py"]), ["max"])

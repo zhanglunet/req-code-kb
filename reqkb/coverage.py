@@ -27,6 +27,7 @@ _NAMED = 3.0
 _MIN_PART = 4
 # Addresses and hidden notes of issue templates are not about the code.
 _ASIDE_RE = re.compile(r"<!--.*?-->|https?://[^\s)>\]，。；）》]+", re.S)
+_NAME_ALONE_RE = re.compile(r"`([A-Za-z_][\w.]*)(?:\(\))?`")
 
 
 @dataclass(frozen=True)
@@ -64,10 +65,13 @@ def features(index: TfIdfIndex, req_text: str) -> list[Feature]:
     # The weight of a quoted name no file has: as rare as can be.
     rarest = max(index.idf.values(), default=1.0)
     found: dict[str, Feature] = {}
-    quoted = extract_seed_identifiers(_outside_fences(text))
+    prose = _outside_fences(text)
+    quoted = extract_seed_identifiers(prose)
+    # `all` or `Query.all` is a name; the "all" in `git add all files` is not.
+    exact = {part for name in _NAME_ALONE_RE.findall(prose) for part in name.split(".")}
     for name in quoted:
         words = tokenize(name)
-        if words or _compound(name):
+        if words or _compound(name) or name in exact:
             weight = max((index.idf.get(word, rarest) for word in words), default=1.0)
             found.setdefault(name.lower(), Feature(name, weight * _NAMED, True))
     for raw in _TOKEN_RE.findall(text):
