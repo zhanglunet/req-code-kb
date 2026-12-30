@@ -1,0 +1,5 @@
+{
+ "pallets__click-3878": {"hops": {"src/click/testing.py": 0}},
+ "pallets__click-3896": {"hops": {"src/click/testing.py": 0}},
+ "pallets__click-3902": {"hops": {"src/click/_textwrap.py": 0, "src/click/formatting.py": 0}}
+}

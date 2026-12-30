@@ -10,6 +10,11 @@ answer or favour this tool.
     python3 tools/blind_bench.py --repo psf/requests
     python3 tools/blind_bench.py --baseline         # compare with plain TF-IDF
 
+Compare two versions of reqkb, layer by layer:
+
+    REQKB_CODE=/path/to/old python3 tools/blind_bench.py --json old.json
+    python3 tools/blind_bench.py --against old.json
+
 Needs git and network on the first run (GitHub for sources, Hugging
 Face for issue texts); both are kept in --cache. Issue texts are not
 stored in this repository: tools/blind_cases.json holds only ids,
@@ -21,6 +26,11 @@ Metrics, per case and averaged over cases:
     first hit   position in the output of the first source file of the fix
 Files that do not exist before the fix cannot be retrieved, so they
 are left out of the answer.
+
+Scores come first by layer: how many calls lie between the identifiers the
+issue names and the nearest file of the fix (layers.py). The layers are kept
+in blind_layers.json, so that both sides of a comparison use the same ones;
+--label works them out again.
 """
 
 from __future__ import annotations
@@ -38,12 +48,18 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import mean
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path[:0] = [os.environ.get("REQKB_CODE") or str(ROOT), str(HERE)]
+
+from layers import FEW, LAYERS, label, layer, nearest_layer  # noqa: E402
 
 from reqkb.parse import parse_repo  # noqa: E402
 from reqkb.retrieve import LEVELS, TfIdfIndex, build_context, tokenize  # noqa: E402
 
-CASES_PATH = Path(__file__).with_name("blind_cases.json")
+CASES_PATH = HERE / "blind_cases.json"
+LAYERS_PATH = HERE / "blind_layers.json"
+SETS = {"cases": "开发集", "holdout": "复核集", "holdout2": "第二复核集", "click": "手写需求（click）"}
 ROWS_URL = ("https://datasets-server.huggingface.co/rows?dataset="
             "princeton-nlp/SWE-bench_Verified&config=default&split=test"
             "&offset={offset}&length=100")
@@ -55,7 +71,13 @@ def digest(text: str) -> str:
 
 
 def load_issues(cases: list[dict], cache: Path) -> dict[str, str]:
-    """Issue text per case id, downloaded once and checked by hash."""
+    """Issue text per case id, downloaded once and checked by hash. The
+    requirements written for this tool are in the repository."""
+    written = {case["id"]: (ROOT / case["requirement"]).read_text(encoding="utf-8")
+               for case in cases if "requirement" in case}
+    cases = [case for case in cases if case["id"] not in written]
+    if not cases:
+        return written
     path = cache / "issues.json"
     issues = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     wanted = {case["id"]: case["issue_sha256"] for case in cases}
@@ -72,7 +94,7 @@ def load_issues(cases: list[dict], cache: Path) -> dict[str, str]:
         if digest(issues.get(case_id, "")) != expected:
             raise SystemExit(f"{case_id}: issue text is missing or has changed upstream")
     path.write_text(json.dumps(issues, ensure_ascii=False), encoding="utf-8")
-    return issues
+    return issues | written
 
 
 def checkout(case: dict, cache: Path) -> Path:
@@ -123,8 +145,8 @@ def tfidf_baselines(files: dict, issue: str) -> dict[str, list[str]]:
     return {"top": top, "budget": budgeted}
 
 
-def run_case(job: tuple[dict, str, str, bool, str]) -> dict:
-    case, issue, cache, baseline, level = job
+def run_case(job: tuple[dict, str, str, bool, str, bool]) -> dict:
+    case, issue, cache, baseline, level, relabel = job
     # Old sources are full of invalid escapes; ast.parse warns on each.
     warnings.simplefilter("ignore", SyntaxWarning)
     root = checkout(case, Path(cache))
@@ -139,6 +161,8 @@ def run_case(job: tuple[dict, str, str, bool, str]) -> dict:
         "output": len(ctx.files), "tokens": ctx.total_tokens,
         **score(ctx.file_paths(), source, tests),
     }
+    if relabel:
+        result["label"] = label(files, issue, source)
     if baseline:
         result["baseline"] = {
             name: score(output, source, tests)
@@ -158,6 +182,61 @@ def summarize(results: list[dict]) -> dict:
     }
 
 
+def by_layer(results: list[dict], old: dict[str, dict] | None = None,
+             baseline: bool = False) -> str:
+    """The scores of each layer as a table; with ``old``, both of them."""
+    head = ["跳数", "用例", "命中", "前 3 名命中", "平均召回", "平均 tokens"]
+    if baseline:
+        head.append("对照命中（同样预算）")
+    lines = [f"| {' | '.join(head)} |", "| --- |" + " ---: |" * (len(head) - 1)]
+    for name in LAYERS:
+        rows = [r for r in results if r["layer"] == name]
+        if not rows:
+            continue
+        sides = [rows] if old is None else [[old[r["id"]] for r in rows], rows]
+
+        def cell(tell) -> str:
+            told = [tell(side) for side in sides]
+            return told[0] if len(set(told)) == 1 else f"{told[0]} → **{told[1]}**"
+        cells = [name, f"{len(rows)}{'（样本少）' if len(rows) < FEW else ''}",
+                 cell(lambda s: f"{summarize(s)['hit_any']}/{len(s)}"),
+                 cell(lambda s: f"{summarize(s)['hit_top3']}/{len(s)}"),
+                 cell(lambda s: f"{summarize(s)['recall']:.1%}"),
+                 cell(lambda s: f"{mean(r['tokens'] for r in s):,.0f}")]
+        if baseline:
+            cells.append(f"{sum(r['baseline']['budget']['first_hit'] is not None for r in rows)}/{len(rows)}")
+        lines.append(f"| {' | '.join(cells)} |")
+    return "\n".join(lines)
+
+
+def by_file(results: list[dict]) -> str:
+    """Every file of the fixes at its own distance: how many were output."""
+    count = {name: [0, 0] for name in LAYERS}
+    for r in results:
+        for path, hops in r["hops"].items():
+            count[layer(hops)][0] += path not in r["missed"]
+            count[layer(hops)][1] += 1
+    return "要改的源码文件，按各自的跳数，找到的/全部：" + "，".join(
+        f"{name} 跳 {found}/{total}" for name, (found, total) in count.items() if total)
+
+
+def changed(results: list[dict], old: dict[str, dict]) -> str:
+    """The cases that are hit on one side only."""
+    lines = []
+    for title, now in (("新命中", True), ("不再命中", False)):
+        ids = [f"{r['id']}（{r['layer']} 跳）" for r in results
+               if (r["first_hit"] is not None) == now
+               and (old[r["id"]]["first_hit"] is not None) != now]
+        lines.append(f"{title} {len(ids)} 个" + ("：" + "、".join(ids) if ids else ""))
+    return "\n".join(lines)
+
+
+def write_labels(labels: dict[str, dict]) -> None:
+    """One line for each case, so that a diff can be read."""
+    lines = ",\n".join(f" {json.dumps(i)}: {json.dumps(v)}" for i, v in sorted(labels.items()))
+    LAYERS_PATH.write_text("{\n" + lines + "\n}\n", encoding="utf-8")
+
+
 def format_summary(name: str, s: dict) -> str:
     return (f"{name}：{s['cases']} 个用例，平均召回 {s['recall']:.1%}，"
             f"平均精度 {s['precision']:.1%}，命中源码文件 "
@@ -169,11 +248,16 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", action="append", default=[],
                         help="only this owner/name; repeatable")
+    parser.add_argument("--cases", action="store_true",
+                        help="run the development set (the default)")
     parser.add_argument("--holdout", action="store_true",
                         help="run the second set, kept for checking a finished "
                              "change; do not tune against it")
     parser.add_argument("--holdout2", action="store_true",
                         help="run the third set, first used for title matches")
+    parser.add_argument("--click", action="store_true",
+                        help="run the three requirements written for click")
+    parser.add_argument("--all", action="store_true", help="run every set")
     parser.add_argument("--level", choices=LEVELS, default="full")
     parser.add_argument("--cache", type=Path,
                         default=Path.home() / ".cache" / "reqkb-blind")
@@ -181,34 +265,62 @@ def main() -> int:
     parser.add_argument("--baseline", action="store_true",
                         help="also score plain TF-IDF ranking")
     parser.add_argument("--json", type=Path, help="write per-case results here")
+    parser.add_argument("--against", type=Path,
+                        help="results of another version (--json) to compare with")
+    parser.add_argument("--label", action="store_true",
+                        help="work out the layers of these cases again and keep them")
     args = parser.parse_args()
 
     data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-    cases = data["holdout2" if args.holdout2 else "holdout" if args.holdout else "cases"]
+    chosen = [name for name in SETS if args.all or getattr(args, name)]
+    cases = [{**case, "set": name} for name in chosen or ["cases"] for case in data[name]]
     if args.repo:
         cases = [case for case in cases if case["repo"] in args.repo]
     if not cases:
         parser.error("no case matches --repo")
     args.cache.mkdir(parents=True, exist_ok=True)
     issues = load_issues(cases, args.cache)
-    jobs = [(case, issues[case["id"]], str(args.cache), args.baseline,
-             args.level) for case in cases]
+    labels = json.loads(LAYERS_PATH.read_text(encoding="utf-8")) if LAYERS_PATH.exists() else {}
+    old = None
+    if args.against:
+        old = {r["id"]: r for r in json.loads(args.against.read_text(encoding="utf-8"))}
+        if lacking := [case["id"] for case in cases if case["id"] not in old]:
+            parser.error(f"--against lacks {len(lacking)} of these cases, such as {lacking[0]}")
+    jobs = [(case, issues[case["id"]], str(args.cache), args.baseline, args.level,
+             args.label or case["id"] not in labels) for case in cases]
     results = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         # The largest repositories sort last; start them first.
         futures = [pool.submit(run_case, job) for job in reversed(jobs)][::-1]
-        for future in futures:
+        for case, future in zip(cases, futures):
             r = future.result()
+            if "label" in r:
+                labels[r["id"]] = {k: v for k, v in r["label"].items() if k in ("hops", "why")}
+            r["set"], r["hops"] = case["set"], labels[r["id"]]["hops"]
+            r["layer"] = nearest_layer(r["hops"])
             results.append(r)
-            print(f"{r['id']}: 召回 {r['recall']:.0%} 精度 {r['precision']:.0%} "
+            print(f"{r['id']}: {r['layer']} 跳 召回 {r['recall']:.0%} 精度 {r['precision']:.0%} "
                   f"首个命中第 {r['first_hit'] or '-'} 名 输出 {r['output']} 个文件 "
                   f"{r['tokens']} tokens（索引 {r['indexed']} 个，{r['seconds']} 秒）"
                   + (f" 漏掉 {r['missed']}" if r["missed"] else ""), flush=True)
+    if args.label:
+        write_labels(labels)
     print()
+    names = list(dict.fromkeys(r["set"] for r in results))
+    groups = [(SETS[name], [r for r in results if r["set"] == name]) for name in names]
+    if len(groups) > 1:
+        groups.append(("全部", results))
+    for title, rows in groups:
+        print(f"{title}，按需求点名的标识符到要改的文件的跳数：\n\n{by_layer(rows, old, args.baseline)}\n")
+        print(by_file(rows))
+        if old:
+            print(changed(rows, old))
+        print()
     for repo in sorted({r["repo"] for r in results}):
         print(format_summary(repo, summarize([r for r in results if r["repo"] == repo])))
     print()
-    print(format_summary("reqkb", summarize(results)))
+    for title, rows in groups:
+        print(format_summary(f"reqkb，{title}", summarize(rows)))
     if args.baseline:
         for name, label in (("top", "对照：TF-IDF 前 10，不限 token"),
                             ("budget", "对照：TF-IDF 前 10，同样预算")):
