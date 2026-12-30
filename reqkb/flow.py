@@ -106,7 +106,7 @@ def graph(data: dict, route: dict, *, middleware: bool = False, most: int = MOST
         for call in step["calls"]:
             if call["to"] in shown:
                 drawn.link(f"s{at}", f"s{call['to']}", way.sure and led_to(call, way.skipped) is not None, _way(call))
-        for access in step["tables"]:
+        for access in _uses(step):
             drawn.link(f"s{at}", _to_table(drawn, data, access["table"]), way.runs(access), access["how"])
         if lost := _lost(step):
             drawn.nodes[f"u{at}"] = Node(UNKNOWN, lost)
@@ -180,7 +180,7 @@ def story(data: dict, route: dict, told: list[Told], names: dict[str, str] | Non
         if at in ahead:
             continue
         step = data["steps"][at]
-        for access in step["tables"]:
+        for access in _uses(step):
             drawn.link(owner(at, access["line"]), _to_table(drawn, data, access["table"], names),
                        way.runs(access), access["how"])
         if lost := _lost(step):
@@ -201,6 +201,11 @@ def _unknown_start(drawn: Graph, route: dict) -> None:
     if route["unknown"]:
         drawn.nodes["u"] = Node(UNKNOWN, [_clean(text) for text in route["unknown"]])
         drawn.link("start", "u", False)
+
+
+def _uses(step: dict) -> list[dict]:
+    """Always in the same order: that within a line can vary from run to run."""
+    return sorted(step["tables"], key=lambda a: (a["line"], a["table"], a["how"]))
 
 
 def _to_table(drawn: Graph, data: dict, table: str, names: dict[str, str] | None = None) -> str:
@@ -351,7 +356,7 @@ def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = M
         if at in drawn:
             return
         drawn.add(at)
-        does = [(a["line"], 0, a) for a in step["tables"]]
+        does = [(a["line"], 0, a) for a in _uses(step)]
         does += [(c["line"], 1, c) for c in step["calls"] if c["to"] in leading]
         does += [(u["line"], 2, u) for u in step["unknown"] if not u["common"]]
         does += [(r["line"], 3, r) for r in step.get("unmatched", ())]
