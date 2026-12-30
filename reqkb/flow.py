@@ -39,7 +39,7 @@ class Node:
 @dataclass
 class Edge:
     sure: bool
-    texts: list[str] = field(default_factory=list)  # ways, or what is done to a table
+    texts: dict[str, bool] = field(default_factory=dict)  # ways, or what is done to a table: whether certain
 
 
 @dataclass
@@ -51,7 +51,8 @@ class Graph:
     def link(self, one: str, other: str, sure: bool, *texts: str) -> None:
         edge = self.edges.setdefault((one, other), Edge(False))
         edge.sure |= sure
-        edge.texts += [text for text in texts if text and text not in edge.texts]
+        for text in filter(None, texts):
+            edge.texts[text] = edge.texts.get(text, False) or sure
 
 
 def title(route: dict) -> str:
@@ -332,9 +333,11 @@ def flowchart(drawn: Graph) -> str:
 
 
 def _edge_text(edge: Edge) -> str:
+    """The line is solid when one use is certain: the others then say
+    that they are not."""
     done = [how for how in (READ, WRITE, SCHEMA, MENTION) if how in edge.texts]
-    return "、".join(OPERATIONS[how] for how in done if how != MENTION or len(done) == 1) if done \
-        else "，".join(edge.texts)
+    return "、".join(("可能" if edge.sure and not edge.texts[how] else "") + OPERATIONS[how]
+                    for how in done if how != MENTION or len(done) == 1) if done else "，".join(edge.texts)
 
 
 def sequence(data: dict, route: dict, *, middleware: bool = False, most: int = MOST) -> tuple[str, list[str]]:

@@ -129,6 +129,13 @@ class Diagram(unittest.TestCase):
         unknown = [n for n in flow.graph(self.data, self.route).nodes.values() if n.kind == flow.UNKNOWN]
         self.assertIn("store.archive", unknown[0].lines[1])
 
+    def test_each_use_of_a_table_keeps_its_own_certainty(self):
+        app = APP.replace("    if notify:\n        log()\n", '    db.execute("SELECT 1 FROM log")\n    if notify:\n'
+                                                                '        db.execute("INSERT INTO log VALUES (1)")\n')
+        data = chain.chains_of({"app.py": app})
+        route = chain.look_up(data, "POST /posts/3")["routes"][0]
+        self.assertEqual(edges(flow.flowchart(flow.graph(data, route)))["audit", "log"], (True, "读、可能写"))
+
     def test_what_is_left_out_is_told(self):
         self.assertIn("1 个不碰数据表的函数，没有画出：helper", flow.graph(self.data, self.route).notes[0])
         drawn = flow.graph(self.data, self.route, most=2)
