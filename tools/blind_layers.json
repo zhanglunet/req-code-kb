@@ -82,7 +82,7 @@
  "pylint-dev__pylint-6903": {"hops": {"pylint/lint/run.py": 0}},
  "pylint-dev__pylint-7080": {"hops": {"pylint/lint/expand_modules.py": 2}},
  "pylint-dev__pylint-7277": {"hops": {"pylint/__init__.py": 3}},
- "pylint-dev__pylint-8898": {"hops": {"pylint/config/argument.py": 0, "pylint/utils/__init__.py": 0, "pylint/utils/utils.py": 0}},
+ "pylint-dev__pylint-8898": {"hops": {"pylint/config/argument.py": 0, "pylint/utils/__init__.py": null, "pylint/utils/utils.py": 0}},
  "pytest-dev__pytest-10051": {"hops": {"src/_pytest/logging.py": 0}},
  "pytest-dev__pytest-10081": {"hops": {"src/_pytest/unittest.py": 0}},
  "pytest-dev__pytest-5631": {"hops": {"src/_pytest/compat.py": 0}},
