@@ -266,8 +266,16 @@ class Site(unittest.TestCase):
         overlays = wiki.load_overlays()
         self.assertGreaterEqual(len(overlays), 2)
         projects = {p["name"]: p for p in wiki.knowledge.load()}
+        self.assertEqual(len(overlays), len(projects))
         portal = self.out / "wiki" / "index.html"
+        manifest_path = self.out / "wiki" / "manifest.json"
         self.assertTrue(portal.is_file())
+        self.assertTrue(manifest_path.is_file())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["count"], len(overlays))
+        for item in manifest["projects"]:
+            for key in ("wiki_path", "llms_path", "graph_path"):
+                self.assertTrue((self.out / item[key]).is_file(), (item["project"], key))
         pages = [portal]
 
         for ov in overlays:

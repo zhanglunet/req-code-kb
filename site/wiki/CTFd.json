@@ -1,0 +1,168 @@
+{
+  "project": "CTFd",
+  "repo_slug": "CTFd/CTFd",
+  "source": "draft",
+  "tagline": "网络安全竞赛平台（Flask、click）",
+  "overview": {
+    "summary": "它用来举办网络安全夺旗赛（CTF）：选手解开一道题，拿到一串叫“flag”的答案，提交后得分。主办方在后台出题、放提示、管理队伍，排行榜自动更新。可以个人参加，也可以组队。",
+    "how_it_works": [
+      "系统共识别出 256 个入口（以 Flask、click 为主），1349 个函数/类与 31 张数据表，构成 18,276 条静态关系边。",
+      "代码主要分布在 CTFd、conf/nginx 等目录，按职责划分为 2 个架构层级。",
+      "数据模型按命名与定义目录聚为 3 个主题域（如 models 域、module 域、其他业务与系统表），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 349 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 2 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 CTFd（CTFd）",
+        "role": "主要代码模块目录（842 个文件，256 个入口，定义 30 张表）。",
+        "dirs": [
+          "CTFd"
+        ],
+        "key_files": [
+          "CTFd/models/__init__.py",
+          "CTFd/api/v1/teams.py",
+          "CTFd/api/v1/challenges.py",
+          "CTFd/api/v1/users.py"
+        ]
+      },
+      {
+        "name": "模块 nginx（conf/nginx）",
+        "role": "主要代码模块目录（1 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "conf/nginx"
+        ],
+        "key_files": [
+          "conf/nginx/http.conf"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "models 域",
+      "desc": "包含 brackets、users、fields、config 等数据表（本域共 25 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "brackets",
+        "users",
+        "fields",
+        "config",
+        "submissions",
+        "challenges",
+        "solves",
+        "tracking",
+        "teams",
+        "awards",
+        "ratings",
+        "modules"
+      ],
+      "key_files": [
+        "CTFd/models/__init__.py"
+      ]
+    },
+    {
+      "name": "module 域",
+      "desc": "包含 module_audience_access、module_challenges 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "module_audience_access",
+        "module_challenges"
+      ],
+      "key_files": [
+        "CTFd/models/__init__.py"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 field_entries、audience_members、challenge_topics 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "field_entries",
+        "audience_members",
+        "challenge_topics"
+      ],
+      "key_files": [
+        "CTFd/models/__init__.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:flask cli import_ctf",
+      "title": "命令行：flask cli import_ctf",
+      "summary": "由 import_ctf 处理，沿静态调用链展开；写入 config。",
+      "impact": "修改 import_ctf 或 命令行 flask cli import_ctf 时，请重点核对受影响数据表（config）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:GET /admin/reset",
+      "title": "HTTP 接口：GET /admin/reset",
+      "summary": "由 reset 处理，沿静态调用链展开；写入 awards、challenges、config，读取 brackets。",
+      "impact": "修改 reset 或 GET /admin/reset 时，请重点核对受影响数据表（awards、challenges、config、brackets）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/v1/users/<int:user_id>",
+      "title": "HTTP 接口：DELETE /api/v1/users/<int:u…",
+      "summary": "由 UserPublic.delete 处理，沿静态调用链展开；写入 awards、notifications、solves，读取 brackets、field_entries、fields。",
+      "impact": "修改 UserPublic.delete 或 DELETE /api/v1/users/<int:user_id> 时，请重点核对受影响数据表（awards、notifications、solves、brackets、field_entries、fields）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:GET /setup",
+      "title": "HTTP 接口：GET /setup",
+      "summary": "由 setup 处理，沿静态调用链展开；写入 admins、config、files，读取 brackets、field_entries。",
+      "impact": "修改 setup 或 GET /setup 时，请重点核对受影响数据表（admins、config、files、brackets、field_entries）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：brackets / field_entries",
+      "body": "静态图谱显示 brackets 等表被最多入口读写（最高 233 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "CTFd/models/__init__.py"
+      ],
+      "tables": [
+        "brackets",
+        "field_entries",
+        "fields"
+      ]
+    },
+    {
+      "title": "高频变更文件：CTFd/__init__.py",
+      "body": "历史提交中 CTFd/__init__.py 关联了 131 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "CTFd/__init__.py",
+        "CHANGELOG.md"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（349 处未知/动态）",
+      "body": "本提交共记录 349 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "CTFd/api/v1/teams.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 CTFd 的图谱，排查如果修改数据表 brackets 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:flask cli import_ctf 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 CTFd/__init__.py 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

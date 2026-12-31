@@ -1,0 +1,207 @@
+{
+  "project": "babybuddy",
+  "repo_slug": "babybuddy/babybuddy",
+  "source": "draft",
+  "tagline": "宝宝日常记录（Django）",
+  "overview": {
+    "summary": "它帮照顾婴儿的人记下每天的睡眠、喂奶、换尿布和趴着练习的时间，再画成图表，看出宝宝的规律，少一些猜测。家里几个人可以一起记。",
+    "how_it_works": [
+      "系统共识别出 300 个入口（以 Django 为主），1468 个函数/类与 27 张数据表，构成 11,538 条静态关系边。",
+      "代码主要分布在 core、api、babybuddy 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 4 个主题域（如 auth 域、core 域、webhooks 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 22 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "核心业务与基础层（core）",
+        "role": "核心业务与公共能力层（135 个文件，129 个入口），承载领域逻辑与基础设施。",
+        "dirs": [
+          "core"
+        ],
+        "key_files": [
+          "core/urls.py",
+          "core/models.py",
+          "core/views.py",
+          "core/forms.py"
+        ]
+      },
+      {
+        "name": "接口与路由层（api）",
+        "role": "入口与接口层（11 个文件，109 个入口），接收外部请求并调度下游业务。",
+        "dirs": [
+          "api"
+        ],
+        "key_files": [
+          "api/urls.py",
+          "api/tests.py",
+          "api/serializers.py",
+          "api/views.py"
+        ]
+      },
+      {
+        "name": "模块 babybuddy（babybuddy）",
+        "role": "主要代码模块目录（146 个文件，35 个入口，定义 1 张表）。",
+        "dirs": [
+          "babybuddy"
+        ],
+        "key_files": [
+          "babybuddy/urls.py",
+          "babybuddy/templates/babybuddy/base.html",
+          "babybuddy/templates/babybuddy/page.html",
+          "babybuddy/templates/babybuddy/messages.html"
+        ]
+      },
+      {
+        "name": "数据与模型层（reports）",
+        "role": "数据模型与持久化层（49 个文件，定义 0 张表），封装表结构与读写访问。",
+        "dirs": [
+          "reports"
+        ],
+        "key_files": [
+          "reports/urls.py",
+          "reports/views.py",
+          "reports/graphs/sleep_pattern.py",
+          "reports/graphs/feeding_pattern.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "auth 域",
+      "desc": "包含 auth_user、auth_group、auth_user_groups、auth_group_permissions 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "auth_user",
+        "auth_group",
+        "auth_user_groups",
+        "auth_group_permissions",
+        "auth_permission",
+        "auth_user_user_permissions"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "core 域",
+      "desc": "包含 core_timer、core_child、core_feeding、core_diaperchange 等数据表（本域共 17 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "core_timer",
+        "core_child",
+        "core_feeding",
+        "core_diaperchange",
+        "core_sleep",
+        "core_tummytime",
+        "core_medication",
+        "core_height",
+        "core_weight",
+        "core_note",
+        "core_temperature",
+        "core_pumping"
+      ],
+      "key_files": [
+        "core/models.py"
+      ]
+    },
+    {
+      "name": "webhooks 域",
+      "desc": "包含 webhooks_webhookendpoint、webhooks_webhookevent 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "webhooks_webhookendpoint",
+        "webhooks_webhookevent"
+      ],
+      "key_files": [
+        "webhooks/models.py"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 authtoken_token、babybuddy_settings 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "authtoken_token",
+        "babybuddy_settings"
+      ],
+      "key_files": [
+        "babybuddy/models.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:manage.py reset",
+      "title": "命令行：reset",
+      "summary": "由 Command.handle 处理，沿静态调用链展开；写入 auth_user、babybuddy_settings、core_bmi，读取 core_child、webhooks_webhookendpoint。",
+      "impact": "修改 Command.handle 或 命令行 manage.py reset 时，请重点核对受影响数据表（auth_user、babybuddy_settings、core_bmi、core_child、webhooks_webhookendpoint）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /users/<int:pk>/delete/",
+      "title": "HTTP 接口：POST /users/<int:pk>/delete/",
+      "summary": "由 UserDelete 处理，沿静态调用链展开；写入 auth_user、auth_user_groups、auth_user_user_permissions，读取 auth_group、auth_group_permissions、auth_permission。",
+      "impact": "修改 UserDelete 或 POST /users/<int:pk>/delete/ 时，请重点核对受影响数据表（auth_user、auth_user_groups、auth_user_user_permissions、auth_group、auth_group_permissions、auth_permission）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /user/settings/",
+      "title": "HTTP 接口：POST /user/settings/",
+      "summary": "由 UserSettings.post 处理，沿静态调用链展开；写入 auth_user、authtoken_token、babybuddy_settings，读取 auth_group、auth_group_permissions、auth_permission。",
+      "impact": "修改 UserSettings.post 或 POST /user/settings/ 时，请重点核对受影响数据表（auth_user、authtoken_token、babybuddy_settings、auth_group、auth_group_permissions、auth_permission）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /users/<int:pk>/edit/",
+      "title": "HTTP 接口：POST /users/<int:pk>/edit/",
+      "summary": "由 UserUpdate 处理，沿静态调用链展开；写入 auth_user、auth_user_groups、babybuddy_settings，读取 auth_group、auth_group_permissions、auth_permission。",
+      "impact": "修改 UserUpdate 或 POST /users/<int:pk>/edit/ 时，请重点核对受影响数据表（auth_user、auth_user_groups、babybuddy_settings、auth_group、auth_group_permissions、auth_permission）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：auth_user / auth_group",
+      "body": "静态图谱显示 auth_user 等表被最多入口读写（最高 297 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [],
+      "tables": [
+        "auth_user",
+        "auth_group",
+        "auth_group_permissions"
+      ]
+    },
+    {
+      "title": "高频变更文件：babybuddy/settings/base.py",
+      "body": "历史提交中 babybuddy/settings/base.py 关联了 26 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "babybuddy/settings/base.py",
+        "core/models.py"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（22 处未知/动态）",
+      "body": "本提交共记录 22 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "core/urls.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 babybuddy 的图谱，排查如果修改数据表 auth_user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:manage.py reset 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 babybuddy/settings/base.py 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

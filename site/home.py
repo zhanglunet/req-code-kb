@@ -333,8 +333,11 @@ def _wiki_spotlight() -> str:
         return ""
     all_projects = knowledge.load()
     by_name = {p["name"]: p for p in all_projects}
+    curated = [ov for ov in overlays if wiki.overlay_source(ov) == "curated"]
+    featured = curated[:2] if curated else overlays[:2]
+    featured_names = {ov["project"] for ov in featured}
     cards = []
-    for ov in overlays:
+    for ov in featured:
         name = ov["project"]
         graph = by_name.get(name)
         if graph is None:
@@ -369,7 +372,24 @@ def _wiki_spotlight() -> str:
             '</div>'
             '</article>'
         )
-    other_count = max(0, len(all_projects) - len(cards))
+    rest = [ov for ov in overlays if ov["project"] not in featured_names and ov["project"] in by_name]
+    more_html = ""
+    if rest:
+        chips = "".join(
+            f'<a class="chip" href="wiki/{html.escape(ov["project"])}/index.html">{html.escape(ov["project"])}</a>'
+            for ov in rest
+        )
+        more_html = (
+            '<div class="wiki-spot-more">'
+            f'<span class="muted">其余 {len(rest)} 个已生成开源代码百科：</span>'
+            f'{chips}</div>'
+        )
+    graph_only_count = max(0, len(all_projects) - len(overlays))
+    extra_link = (
+        f'<a href="graph/index.html">浏览其余 {graph_only_count} 个已建图谱项目 →</a>'
+        if graph_only_count
+        else '<a href="graph/index.html">跨项目知识图谱 →</a>'
+    )
     return (
         '<section class="wiki-spot" id="wiki">'
         '<div class="wiki-spot-head">'
@@ -379,9 +399,10 @@ def _wiki_spotlight() -> str:
         '所有目录、文件、数据表与入口引用都在构建期核验，并同步输出供 AI 读取的 <code>llms.txt</code>。</p>'
         '</div>'
         f'<div class="wiki-spot-grid">{"".join(cards)}</div>'
+        f'{more_html}'
         '<div class="wiki-spot-foot">'
-        '<a class="btn btn-accent" href="wiki/index.html">进入开源代码百科门户 →</a>'
-        f'<a href="graph/index.html">浏览其余 {other_count} 个已建图谱项目 →</a>'
+        f'<a class="btn btn-accent" href="wiki/index.html">进入全部 {len(overlays)} 个开源代码百科 →</a>'
+        f'{extra_link}'
         '<a href="docs/repo-wiki-plan.html">查看三阶段架构规划 →</a>'
         '</div>'
         '</section>'

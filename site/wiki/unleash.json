@@ -1,0 +1,209 @@
+{
+  "project": "unleash",
+  "repo_slug": "Unleash/unleash",
+  "source": "draft",
+  "tagline": "功能开关管理（React Router、路由表、Express）",
+  "overview": {
+    "summary": "它让团队随时打开或关闭软件里的某个功能，不用重新发布。新功能可以先只给一小部分用户试用，没问题再放给所有人，出了问题马上关掉。给开发软件产品的团队使用。",
+    "how_it_works": [
+      "系统共识别出 182 个入口（以 React Router、路由表、Express 为主），26741 个函数/类与 64 张数据表，构成 141,548 条静态关系边。",
+      "代码主要分布在 frontend、src、patches 等目录，按职责划分为 3 个架构层级。",
+      "数据模型按命名与定义目录聚为 5 个主题域（如 core 域、feature 域、client 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 929 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 3 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "前端界面层（frontend）",
+        "role": "前端与交互界面层（5042 个文件，167 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "frontend"
+        ],
+        "key_files": [
+          "frontend/src/component/menu/routes.ts",
+          "frontend/src/component/admin/Admin.tsx",
+          "frontend/src/component/onboarding/intro/IntroUserGrid.tsx",
+          "frontend/src/utils/testIds.ts"
+        ]
+      },
+      {
+        "name": "模块 src（src）",
+        "role": "主要代码模块目录（1494 个文件，15 个入口，定义 0 张表）。",
+        "dirs": [
+          "src"
+        ],
+        "key_files": [
+          "src/lib/types/events.ts",
+          "src/lib/events/index.ts",
+          "src/lib/types/model.ts",
+          "src/lib/features/feature-toggle/feature-toggle-service.ts"
+        ]
+      },
+      {
+        "name": "模块 patches（patches）",
+        "role": "主要代码模块目录（1 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "patches"
+        ],
+        "key_files": [
+          "patches/@tanstack__table-core@8.21.3.patch"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "core 域",
+      "desc": "包含 segments、features、environments、metrics 等数据表（本域共 20 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "segments",
+        "features",
+        "environments",
+        "metrics",
+        "roles",
+        "projects",
+        "events",
+        "strategies",
+        "users",
+        "instances",
+        "base as b",
+        "groups"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "feature 域",
+      "desc": "包含 feature_strategy_segment、feature_tag、feature_environments、feature_strategies 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "feature_strategy_segment",
+        "feature_tag",
+        "feature_environments",
+        "feature_strategies",
+        "feature_lifecycles",
+        "feature_tags",
+        "feature_link",
+        "feature_types"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "client 域",
+      "desc": "包含 client_instances、client_applications as ca、client_applications、client_metrics_env as cme 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "client_instances",
+        "client_applications as ca",
+        "client_applications",
+        "client_metrics_env as cme"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "project 域",
+      "desc": "包含 project_settings、project_environments、project_stats 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "project_settings",
+        "project_environments",
+        "project_stats"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 dependent_features、last_seen_at_metrics、final_ranks、features_view 等数据表（本域共 29 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "dependent_features",
+        "last_seen_at_metrics",
+        "final_ranks",
+        "features_view",
+        "paginated_features",
+        "ranked_features",
+        "role_user",
+        "api_tokens",
+        "api_token_project",
+        "personal_access_tokens",
+        "change_requests",
+        "latest_events"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:src/server-dev.ts",
+      "title": "命令行：src/server-dev.ts",
+      "summary": "由 <module> 处理，沿静态调用链展开；写入 api_token_project、api_tokens、used_passwords，读取 Combined、addons、dependent_features。",
+      "impact": "修改 <module> 或 命令行 src/server-dev.ts 时，请重点核对受影响数据表（api_token_project、api_tokens、used_passwords、Combined、addons、dependent_features）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /<dynamic>/auth/demo/login@src/lib/middleware/demo-authentication.ts",
+      "title": "HTTP 接口：POST /auth/demo/login",
+      "summary": "由 demoAuthentication.（匿名函数） 处理，沿静态调用链展开；静态图谱未检出直接数据表读写。",
+      "impact": "修改 demoAuthentication.（匿名函数） 或 POST /<dynamic>/auth/demo/login 时，请重点核对调用该入口的上游页面与测试覆盖。"
+    },
+    {
+      "entry_id": "endpoint:GET /<dynamic>/docs/openapi.json@src/lib/services/openapi-service.ts",
+      "title": "HTTP 接口：GET /docs/openapi.json",
+      "summary": "由 OpenApiService.useDocs.（匿名函数） 处理，沿静态调用链展开；静态图谱未检出直接数据表读写。",
+      "impact": "修改 OpenApiService.useDocs.（匿名函数） 或 GET /<dynamic>/docs/openapi.json 时，请重点核对调用该入口的上游页面与测试覆盖。"
+    },
+    {
+      "entry_id": "endpoint:GET /",
+      "title": "HTTP 接口：GET /",
+      "summary": "由 getApp.（匿名函数） 处理，沿静态调用链展开；静态图谱未检出直接数据表读写。",
+      "impact": "修改 getApp.（匿名函数） 或 GET / 时，请重点核对调用该入口的上游页面与测试覆盖。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：Combined / addons",
+      "body": "静态图谱显示 Combined 等表被最多入口读写（最高 1 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [],
+      "tables": [
+        "Combined",
+        "addons",
+        "api_token_project"
+      ]
+    },
+    {
+      "title": "高频变更文件：frontend/package.json",
+      "body": "历史提交中 frontend/package.json 关联了 1036 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "frontend/package.json",
+        "package.json"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（929 处未知/动态）",
+      "body": "本提交共记录 929 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "frontend/src/component/menu/routes.ts"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 unleash 的图谱，排查如果修改数据表 Combined 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:src/server-dev.ts 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 frontend/package.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

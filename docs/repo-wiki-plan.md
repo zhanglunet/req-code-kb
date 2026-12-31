@@ -2,7 +2,7 @@
 
 把任意 GitHub 公开仓库变成类似 DeepWiki 的分章文档站，但多出三样东西：**可交互的业务对象与调用链图谱**、**构建期自动核验的源码出处**、以及**给 AI Agent 直接读取的 `llms.txt` 与只读 MCP**。
 
-> 状态：阶段 1 样板已落地（见 [`site/wiki.py`](../site/wiki.py)），阶段 2–3 按路线推进。竞品调研见 GitHub Issue #113。
+> 状态：阶段 1 样板已上线，阶段 2 批量生成（[`tools/wiki_gen.py`](../tools/wiki_gen.py)）、14/14 项目百科与 R2 打包脚本（[`tools/wiki_r2.py`](../tools/wiki_r2.py)）已落地，R2 桶托管、百级仓库扩展与公开只读 MCP 按路线推进。竞品调研见 GitHub Issue #113。
 
 ## 一、定位与差异化
 
@@ -80,12 +80,31 @@ flowchart TB
 
 | 阶段 | 核心交付 | 验收标准 |
 | --- | --- | --- |
-| **阶段 1：样板验证**（本 PR） | `/wiki/` 门户、三栏阅读器、三维/平面分层图谱、Mermaid 调用链、`healthchecks` 与 `mealie` 两份核验样板、每项目 `llms.txt` | 构建期出处核验 100% 通过；`tests/test_site.py` 全绿；PC/移动端无溢出 |
-| **阶段 2：批量化与 R2 外置** | 离线 `tools/wiki_gen.py` 自动生成覆盖层、数据迁出 Git 到 R2、预索引 100–300 个热门仓库、公开只读 MCP | 新增仓库无需手改 HTML 即可自动生成并核验；Git 仓库体积停止随项目数膨胀 |
+| **阶段 1：样板验证**（已上线） | `/wiki/` 门户、三栏阅读器、三维/平面分层图谱、Mermaid 调用链、`healthchecks` 与 `mealie` 两份核验样板、每项目 `llms.txt` | 构建期出处核验 100% 通过；`tests/test_site.py` 全绿；PC/移动端无溢出 |
+| **阶段 2：批量化与 R2 外置**（进行中） | 已落地：[`tools/wiki_gen.py`](../tools/wiki_gen.py) 离线生成与核验、现有 **14/14** 项目百科、`/wiki/manifest.json`、门户搜索筛选与 [`tools/wiki_r2.py`](../tools/wiki_r2.py) 打包同步。待办：接入线上 R2 桶、扩至 100–300 个热门仓库、公开只读 MCP | 新增仓库无需手改 HTML 即可自动生成并核验；Git 仓库体积停止随项目数膨胀 |
 | **阶段 3：按需建站 `/<owner>/<repo>`** | Workers 动态路由、异步索引队列、D1/KV 状态追踪、配额限流与可选 BYOK 问答 | 访问未收录仓库可排队生成并在完成后秒开；有完善的超时、缓存和每日配额熔断 |
+
+### 阶段 2 工具命令速查
+
+```bash
+# 批量生成缺失的百科覆盖层（零 LLM 确定性草稿），并核验全部 14 份覆盖层
+python3 tools/wiki_gen.py --all --skip-existing
+python3 tools/wiki_gen.py --verify-all
+
+# 导出某项目的精简证据包与 Token 成本估算；接入 OpenAI 兼容接口润色并强制核验
+python3 tools/wiki_gen.py --project linkding --emit-prompt
+python3 tools/wiki_gen.py --project linkding --mode llm --fallback-draft
+
+# 构建站点后打包为 R2 按提交寻址目录（repos/<owner>/<repo>/<commit>/...），先 dry-run 预览上传命令
+python3 site/sitegen.py --out /tmp/preview-wiki
+python3 tools/wiki_r2.py pack --site-dist /tmp/preview-wiki --out /tmp/r2-bundle
+python3 tools/wiki_r2.py upload --bundle /tmp/r2-bundle --bucket req-code-kb-wiki --dry-run
+```
 
 ## 六、相关模块与文档
 
 - [导出事实（`reqkb export`）](facts.md) · [调用链（`reqkb chain`）](chain.md) · [业务名称（`ontology`）](ontology.md) · [只读 MCP（`reqkb mcp`）](mcp.md)
 - 图谱采集脚本：[`tools/site_graph.py`](../tools/site_graph.py)
+- 百科批量生成与核验器：[`tools/wiki_gen.py`](../tools/wiki_gen.py)
+- R2 打包与上传脚本：[`tools/wiki_r2.py`](../tools/wiki_r2.py)
 - 百科渲染与核验器：[`site/wiki.py`](../site/wiki.py)

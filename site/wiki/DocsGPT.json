@@ -1,0 +1,217 @@
+{
+  "project": "DocsGPT",
+  "repo_slug": "arc53/DocsGPT",
+  "source": "draft",
+  "tagline": "能查资料的 AI 助手（Flask、Celery、click）",
+  "overview": {
+    "summary": "它让 AI 根据你自己的资料回答问题。把文件、网页或网盘接进来以后，就可以提问，回答会注明出自哪份资料。还可以搭出会用工具、按步骤做事的助手，放到自己的网站或产品里。",
+    "how_it_works": [
+      "系统共识别出 407 个入口（以 Flask、Celery、click 为主），13273 个函数/类与 94 张数据表，构成 76,725 条静态关系边。",
+      "代码主要分布在 docsgpt、frontend、deployment 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 5 个主题域（如 core 域、team 域、graph 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 650 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 docsgpt（docsgpt）",
+        "role": "主要代码模块目录（980 个文件，389 个入口，定义 0 张表）。",
+        "dirs": [
+          "docsgpt"
+        ],
+        "key_files": [
+          "docsgpt/worker.py",
+          "docsgpt/api/user/tasks.py",
+          "docsgpt/api/user/sources/routes.py",
+          "docsgpt/vectorstore/pgvector.py"
+        ]
+      },
+      {
+        "name": "前端界面层（frontend）",
+        "role": "前端与交互界面层（940 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "frontend"
+        ],
+        "key_files": [
+          "frontend/.dockerignore",
+          "frontend/.env.development"
+        ]
+      },
+      {
+        "name": "模块 deployment（deployment）",
+        "role": "主要代码模块目录（46 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "deployment"
+        ],
+        "key_files": [
+          "deployment/sandbox/helpers/html_render.py",
+          "deployment/sandbox/helpers/office_convert.py"
+        ]
+      },
+      {
+        "name": "模块 chatwoot（extensions/chatwoot）",
+        "role": "主要代码模块目录（4 个文件，1 个入口，定义 0 张表）。",
+        "dirs": [
+          "extensions/chatwoot"
+        ],
+        "key_files": [
+          "extensions/chatwoot/app.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "core 域",
+      "desc": "包含 teams、agents、users、sources 等数据表（本域共 19 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "teams",
+        "agents",
+        "users",
+        "sources",
+        "folders",
+        "workflows",
+        "conversations",
+        "schedules",
+        "artifacts",
+        "prompts",
+        "monitors",
+        "attachments"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "team 域",
+      "desc": "包含 team_members、team_resource_grants、team_item_shares 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "team_members",
+        "team_resource_grants",
+        "team_item_shares"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "graph 域",
+      "desc": "包含 graph_nodes、graph_edges、graph_assertions、graph_node_chunks 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "graph_nodes",
+        "graph_edges",
+        "graph_assertions",
+        "graph_node_chunks",
+        "graph_ingest_progress",
+        "graph_pending_chunk_remaps"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "user 域",
+      "desc": "包含 user_custom_models、user_tools、user_tool_preferences、user_logs 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "user_custom_models",
+        "user_tools",
+        "user_tool_preferences",
+        "user_logs",
+        "user_roles"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 resource_share_settings、auth_events、quota_policies、folder_items 等数据表（本域共 60 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "resource_share_settings",
+        "auth_events",
+        "quota_policies",
+        "folder_items",
+        "app_metadata",
+        "token_usage",
+        "connector_sessions",
+        "workflow_nodes",
+        "conversation_messages",
+        "workflow_runs",
+        "workflow_edges",
+        "artifact_versions"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:init",
+      "title": "命令行：init",
+      "summary": "由 init 处理，沿静态调用链展开；写入 agent_run_pauses、agents、app_metadata。",
+      "impact": "修改 init 或 命令行 init 时，请重点核对受影响数据表（agent_run_pauses、agents、app_metadata）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/connections/<string:connection_id>/setup",
+      "title": "HTTP 接口：POST /api/connections/<stri…",
+      "summary": "由 ConnectionSetup.post 处理，沿静态调用链展开；写入 agent_run_pauses、artifact_versions、artifacts，读取 agents、app_metadata。",
+      "impact": "修改 ConnectionSetup.post 或 POST /api/connections/<string:connection_id>/setup 时，请重点核对受影响数据表（agent_run_pauses、artifact_versions、artifacts、agents、app_metadata）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/sources/from_attachments",
+      "title": "HTTP 接口：POST /api/sources/from_atta…",
+      "summary": "由 SourceFromAttachments.post 处理，沿静态调用链展开；写入 agent_run_pauses、app_metadata、artifact_versions，读取 agents。",
+      "impact": "修改 SourceFromAttachments.post 或 POST /api/sources/from_attachments 时，请重点核对受影响数据表（agent_run_pauses、app_metadata、artifact_versions、agents）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/connectors/sync",
+      "title": "HTTP 接口：POST /api/connectors/sync",
+      "summary": "由 ConnectorSync.post 处理，沿静态调用链展开；写入 agent_run_pauses、app_metadata、artifact_versions，读取 agents。",
+      "impact": "修改 ConnectorSync.post 或 POST /api/connectors/sync 时，请重点核对受影响数据表（agent_run_pauses、app_metadata、artifact_versions、agents）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：teams / team_members",
+      "body": "静态图谱显示 teams 等表被最多入口读写（最高 272 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [],
+      "tables": [
+        "teams",
+        "team_members",
+        "team_resource_grants"
+      ]
+    },
+    {
+      "title": "高频变更文件：frontend/src/locale/en.json",
+      "body": "历史提交中 frontend/src/locale/en.json 关联了 181 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "frontend/src/locale/en.json",
+        "frontend/src/locale/es.json"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（650 处未知/动态）",
+      "body": "本提交共记录 650 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "docsgpt/api/user/tasks.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 DocsGPT 的图谱，排查如果修改数据表 teams 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:init 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 frontend/src/locale/en.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

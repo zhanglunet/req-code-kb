@@ -176,4 +176,52 @@
       targets.forEach(function (t) { observer.observe(t); });
     }
   }
+
+  /* 6. Portal search and stack/source filter pills */
+  var portalSearch = document.getElementById('wiki-portal-search');
+  var portalCards = Array.prototype.slice.call(document.querySelectorAll('[data-wiki-card]'));
+  var filterBtns = Array.prototype.slice.call(document.querySelectorAll('[data-wiki-filter]'));
+  if (portalCards.length && (portalSearch || filterBtns.length)) {
+    var portalCount = document.getElementById('wiki-portal-count');
+    var portalEmpty = document.getElementById('wiki-portal-empty');
+    var activeFilter = 'all';
+
+    var applyPortal = function () {
+      var q = portalSearch ? portalSearch.value.trim().toLowerCase() : '';
+      var shown = 0;
+      portalCards.forEach(function (card) {
+        var hay = (card.getAttribute('data-wiki-card') || '').toLowerCase();
+        var langs = (card.getAttribute('data-langs') || '').toLowerCase();
+        var source = (card.getAttribute('data-source') || '').toLowerCase();
+        var matchText = !q || hay.indexOf(q) !== -1;
+        var matchFilter = activeFilter === 'all'
+          || (activeFilter === 'curated' || activeFilter === 'draft' || activeFilter === 'llm'
+              ? source === activeFilter
+              : langs.indexOf(activeFilter) !== -1);
+        var visible = matchText && matchFilter;
+        card.hidden = !visible;
+        if (visible) shown++;
+      });
+      if (portalCount) {
+        portalCount.textContent = (q || activeFilter !== 'all')
+          ? ('匹配 ' + shown + ' / ' + portalCards.length + ' 个项目')
+          : ('共 ' + portalCards.length + ' 个项目');
+      }
+      if (portalEmpty) portalEmpty.hidden = shown > 0;
+    };
+
+    if (portalSearch) portalSearch.addEventListener('input', applyPortal);
+    filterBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeFilter = (btn.getAttribute('data-wiki-filter') || 'all').toLowerCase();
+        filterBtns.forEach(function (b) {
+          var on = b === btn;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        applyPortal();
+      });
+    });
+    applyPortal();
+  }
 })();

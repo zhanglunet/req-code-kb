@@ -2029,6 +2029,17 @@ pre.mermaid svg {
   font-size: 14px;
 }
 
+.wiki-spot-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  font-size: 13px;
+}
+
 @media (max-width: 720px) {
   .wiki-spot {
     padding: 20px 16px;

@@ -1,0 +1,230 @@
+{
+  "project": "umami",
+  "repo_slug": "umami-software/umami",
+  "source": "draft",
+  "tagline": "网站访问统计（Next.js）",
+  "overview": {
+    "summary": "它告诉网站的主人有多少人来过、从哪里来、看了哪些页面、有没有完成注册或购买。它不使用 cookie，看重访客隐私，可以装在自己的服务器上，数据不用交给别的公司。",
+    "how_it_works": [
+      "系统共识别出 282 个入口（以 Next.js 为主），4847 个函数/类与 37 张数据表，构成 37,051 条静态关系边。",
+      "代码主要分布在 src、packages/api-client、packages/mcp 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 5 个主题域（如 prisma 域、two 域、website 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 15 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 src（src）",
+        "role": "主要代码模块目录（1269 个文件，281 个入口，定义 0 张表）。",
+        "dirs": [
+          "src"
+        ],
+        "key_files": [
+          "src/lib/constants.ts",
+          "src/tracker/index.ts",
+          "src/lib/mcp/dispatch.ts",
+          "src/lib/types.ts"
+        ]
+      },
+      {
+        "name": "前端界面层（packages/api-client）",
+        "role": "前端与交互界面层（13 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "packages/api-client"
+        ],
+        "key_files": [
+          "packages/api-client/src/generated/operations.ts",
+          "packages/api-client/src/client.ts",
+          "packages/api-client/src/http.ts",
+          "packages/api-client/src/errors.ts"
+        ]
+      },
+      {
+        "name": "模块 mcp（packages/mcp）",
+        "role": "主要代码模块目录（36 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "packages/mcp"
+        ],
+        "key_files": [
+          "packages/mcp/src/tools/reports.ts",
+          "packages/mcp/src/lib/tool.ts",
+          "packages/mcp/src/lib/dates.ts",
+          "packages/mcp/src/tools/performance.ts"
+        ]
+      },
+      {
+        "name": "数据与模型层（prisma）",
+        "role": "数据模型与持久化层（29 个文件，定义 29 张表），封装表结构与读写访问。",
+        "dirs": [
+          "prisma"
+        ],
+        "key_files": [
+          "prisma/schema.prisma"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "prisma 域",
+      "desc": "包含 user、website、share、board 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "user",
+        "website",
+        "share",
+        "board",
+        "link",
+        "pixel",
+        "team",
+        "segment",
+        "session",
+        "report",
+        "revenue",
+        "annotation"
+      ],
+      "key_files": [
+        "prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "two 域",
+      "desc": "包含 two_factor_auth、two_factor_backup_code、two_factor_otp_used、two_factor_rate_limit 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "two_factor_auth",
+        "two_factor_backup_code",
+        "two_factor_otp_used",
+        "two_factor_rate_limit"
+      ],
+      "key_files": [
+        "prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "website 域",
+      "desc": "包含 website_event、website_event_stats_hourly、website_revenue 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "website_event",
+        "website_event_stats_hourly",
+        "website_revenue"
+      ],
+      "key_files": [
+        "prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "session 域",
+      "desc": "包含 session_data、session_link、session_replay、session_replay_saved 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "session_data",
+        "session_link",
+        "session_replay",
+        "session_replay_saved"
+      ],
+      "key_files": [
+        "prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 api_key、team_user、event_data、app_setting 等数据表（本域共 14 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "api_key",
+        "team_user",
+        "event_data",
+        "app_setting",
+        "heatmap_event",
+        "error_issue",
+        "error_event",
+        "error_rate_limit",
+        "level1",
+        "visits",
+        "goal_events",
+        "umami.event_data_pivot"
+      ],
+      "key_files": [
+        "prisma/schema.prisma"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "page:/admin/teams",
+      "title": "页面：/admin/teams",
+      "summary": "由 default 处理，沿静态调用链展开；写入 annotation、api_key、board，读取 app_setting。",
+      "impact": "修改 default 或 页面 /admin/teams 时，请重点核对受影响数据表（annotation、api_key、board、app_setting）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/teams/{teamId}",
+      "title": "HTTP 接口：DELETE /api/teams/{teamId}",
+      "summary": "由 DELETE 处理，沿静态调用链展开；写入 annotation、api_key、board，读取 link。",
+      "impact": "修改 DELETE 或 DELETE /api/teams/{teamId} 时，请重点核对受影响数据表（annotation、api_key、board、link）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/websites/{websiteId}/reset",
+      "title": "HTTP 接口：POST /api/websites/{website…",
+      "summary": "由 POST 处理，沿静态调用链展开；写入 api_key、error_event、error_issue，读取 board、link。",
+      "impact": "修改 POST 或 POST /api/websites/{websiteId}/reset 时，请重点核对受影响数据表（api_key、error_event、error_issue、board、link）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:GET /q/{slug}",
+      "title": "HTTP 接口：GET /q/{slug}",
+      "summary": "由 GET 处理，沿静态调用链展开；写入 api_key、error_event、error_issue，读取 board。",
+      "impact": "修改 GET 或 GET /q/{slug} 时，请重点核对受影响数据表（api_key、error_event、error_issue、board）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：user / api_key",
+      "body": "静态图谱显示 user 等表被最多入口读写（最高 274 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "prisma/schema.prisma"
+      ],
+      "tables": [
+        "user",
+        "api_key",
+        "website"
+      ]
+    },
+    {
+      "title": "高频变更文件：package.json",
+      "body": "历史提交中 package.json 关联了 150 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "package.json",
+        "src/tracker/index.ts"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（15 处未知/动态）",
+      "body": "本提交共记录 15 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "src/app/mcp/route.ts"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 umami 的图谱，排查如果修改数据表 user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 page:/admin/teams 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 package.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

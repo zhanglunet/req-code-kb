@@ -1,0 +1,174 @@
+{
+  "project": "ghostfolio",
+  "repo_slug": "ghostfolio/ghostfolio",
+  "source": "draft",
+  "tagline": "个人投资记账（NestJS）",
+  "overview": {
+    "summary": "它把一个人在不同平台买的股票、基金和加密货币放到一起看：记下每笔买卖，算出总资产和收益，画出投资分布，并提示可能过于集中的风险。它只做记录和分析，适合长期投资、不想再用表格记账的人。",
+    "how_it_works": [
+      "系统共识别出 166 个入口（以 NestJS 为主），3831 个函数/类与 20 张数据表，构成 55,589 条静态关系边。",
+      "代码主要分布在 apps/api、apps/client、libs/ui 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 1 个主题域（如 prisma 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 37 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "接口与路由层（apps/api）",
+        "role": "入口与接口层（402 个文件，166 个入口），接收外部请求并调度下游业务。",
+        "dirs": [
+          "apps/api"
+        ],
+        "key_files": [
+          "apps/api/src/app/endpoints/accounts/accounts.controller.ts",
+          "apps/api/src/services/portfolio-table/portfolio-table.service.ts",
+          "apps/api/src/app/endpoints/auth/auth.controller.ts",
+          "apps/api/src/app/endpoints/admin/admin.controller.ts"
+        ]
+      },
+      {
+        "name": "前端界面层（apps/client）",
+        "role": "前端与交互界面层（540 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "apps/client"
+        ],
+        "key_files": [
+          "apps/client/src/app/components/admin-market-data/asset-profile-dialog/asset-profile-dialog.component.ts",
+          "apps/client/src/app/components/user-account-access/create-or-update-access-dialog/create-or-update-access-dialog.component.ts",
+          "apps/client/src/app/pages/blog/blog-page.routes.ts",
+          "apps/client/src/app/pages/oauth-authorize/oauth-authorize-page.component.ts"
+        ]
+      },
+      {
+        "name": "前端界面层（libs/ui）",
+        "role": "前端与交互界面层（247 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "libs/ui"
+        ],
+        "key_files": [
+          "libs/ui/src/lib/services/data.service.ts",
+          "libs/ui/src/lib/assistant/assistant.component.ts",
+          "libs/ui/src/lib/services/admin.service.ts",
+          "libs/ui/src/lib/shared/abstract-mat-form-field.ts"
+        ]
+      },
+      {
+        "name": "核心业务与基础层（libs/common）",
+        "role": "核心业务与公共能力层（211 个文件，0 个入口），承载领域逻辑与基础设施。",
+        "dirs": [
+          "libs/common"
+        ],
+        "key_files": [
+          "libs/common/src/lib/config.ts",
+          "libs/common/src/lib/helper.ts",
+          "libs/common/src/lib/interfaces/simplewebauthn.interface.ts",
+          "libs/common/src/lib/scopes.ts"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "prisma 域",
+      "desc": "包含 User、Property、SymbolProfile、Order 等数据表（本域共 20 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "User",
+        "Property",
+        "SymbolProfile",
+        "Order",
+        "MarketData",
+        "Account",
+        "SymbolProfileOverrides",
+        "Tag",
+        "AccountBalance",
+        "Platform",
+        "Analytics",
+        "Subscription"
+      ],
+      "key_files": [
+        "prisma/schema.prisma"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "task:PortfolioSnapshotProcessor.calculatePortfolioSnapshot",
+      "title": "后台任务：PortfolioSnapshotProcessor.…",
+      "summary": "由 PortfolioSnapshotProcessor.calculatePortfolioSnapshot 处理，沿静态调用链展开；写入 MarketData，读取 Account、AccountBalance、AssetProfileSplit。",
+      "impact": "修改 PortfolioSnapshotProcessor.calculatePortfolioSnapshot 或 后台任务 PortfolioSnapshotProcessor.calculatePortfolioSnapshot 时，请重点核对受影响数据表（MarketData、Account、AccountBalance、AssetProfileSplit）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/import",
+      "title": "HTTP 接口：POST /api/import",
+      "summary": "由 ImportController.import 处理，沿静态调用链展开；写入 Account、AccountBalance、MarketData。",
+      "impact": "修改 ImportController.import 或 POST /api/import 时，请重点核对受影响数据表（Account、AccountBalance、MarketData）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/user",
+      "title": "HTTP 接口：DELETE /api/user",
+      "summary": "由 UserController.deleteOwnUser 处理，沿静态调用链展开；写入 Access、Account、Analytics，读取 Order、Property。",
+      "impact": "修改 UserController.deleteOwnUser 或 DELETE /api/user 时，请重点核对受影响数据表（Access、Account、Analytics、Order、Property）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/users/{id}",
+      "title": "HTTP 接口：DELETE /api/users/{id}",
+      "summary": "由 UsersController.deleteUser 处理，沿静态调用链展开；写入 Access、Account、Analytics，读取 Order、Property、SymbolProfile。",
+      "impact": "修改 UsersController.deleteUser 或 DELETE /api/users/{id} 时，请重点核对受影响数据表（Access、Account、Analytics、Order、Property、SymbolProfile）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：User / Property",
+      "body": "静态图谱显示 User 等表被最多入口读写（最高 83 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "prisma/schema.prisma"
+      ],
+      "tables": [
+        "User",
+        "Property",
+        "SymbolProfile"
+      ]
+    },
+    {
+      "title": "高频变更文件：CHANGELOG.md",
+      "body": "历史提交中 CHANGELOG.md 关联了 4487 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "CHANGELOG.md",
+        "package.json"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（37 处未知/动态）",
+      "body": "本提交共记录 37 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "apps/api/src/app/endpoints/accounts/accounts.controller.ts"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 ghostfolio 的图谱，排查如果修改数据表 User 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 task:PortfolioSnapshotProcessor.calculatePortfolioSnapshot 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 CHANGELOG.md 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}
