@@ -1,0 +1,217 @@
+{
+  "project": "novel",
+  "repo_slug": "201206030/novel",
+  "source": "llm",
+  "tagline": "小说网站后端：搜索、排行榜、阅读、评论和作家专区（Spring Boot 3 + MyBatis-Plus + Redis）",
+  "overview": {
+    "summary": "novel 是一套小说网站的后端。读者可以找书、看排行榜、阅读、评论和反馈问题；作家注册后可以发布作品、写章节，还能让 AI 帮忙扩写、缩写、续写和润色。它也是一个配有教程的学习项目，网页前端在另一个仓库。",
+    "how_it_works": [
+      "读者注册登录后，在首页、排行榜和搜索里找书，点开章节阅读。",
+      "收费章节只有买过的人能看，程序会查这位读者的消费记录。",
+      "作家注册后新建作品、发布章节，系统随之更新作品的字数和最新章节。",
+      "常看的书和章节放在缓存里，内容改动后再清掉缓存。",
+      "搜索可以直接查数据库，也可以打开 Elasticsearch，由定时任务和消息把书的变化同步过去。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "一个 Spring Boot 程序。controller 接收请求，service 处理业务，manager 管缓存、消息和验证码，dao 用 MyBatis-Plus 读写 MySQL。登录校验和限流在拦截器里统一完成。RabbitMQ、Elasticsearch 和 XXL-JOB 默认关闭，可以按需打开。",
+    "layers": [
+      {
+        "name": "接口层（controller）",
+        "role": "读者端和作家端的接口。",
+        "dirs": [
+          "src/main/java/io/github/xxyopen/novel/controller"
+        ],
+        "key_files": [
+          "src/main/java/io/github/xxyopen/novel/controller/front/BookController.java",
+          "src/main/java/io/github/xxyopen/novel/controller/front/UserController.java",
+          "src/main/java/io/github/xxyopen/novel/controller/author/AuthorController.java",
+          "src/main/java/io/github/xxyopen/novel/controller/author/AuthorAiController.java"
+        ]
+      },
+      {
+        "name": "业务层（service）",
+        "role": "图书、用户、作家、新闻和搜索的处理规则。",
+        "dirs": [
+          "src/main/java/io/github/xxyopen/novel/service"
+        ],
+        "key_files": [
+          "src/main/java/io/github/xxyopen/novel/service/impl/BookServiceImpl.java",
+          "src/main/java/io/github/xxyopen/novel/service/BookService.java",
+          "src/main/java/io/github/xxyopen/novel/service/impl/UserServiceImpl.java",
+          "src/main/java/io/github/xxyopen/novel/service/UserService.java"
+        ]
+      },
+      {
+        "name": "缓存与消息（manager）",
+        "role": "管理缓存、验证码、消息发送等公共能力。",
+        "dirs": [
+          "src/main/java/io/github/xxyopen/novel/manager"
+        ],
+        "key_files": [
+          "src/main/java/io/github/xxyopen/novel/manager/message/AbstractMessageSender.java",
+          "src/main/java/io/github/xxyopen/novel/manager/cache/BookInfoCacheManager.java",
+          "src/main/java/io/github/xxyopen/novel/manager/cache/BookRankCacheManager.java",
+          "src/main/java/io/github/xxyopen/novel/manager/message/RegisterMailSender.java"
+        ]
+      },
+      {
+        "name": "公共能力（core）",
+        "role": "登录校验、限流、定时任务、配置和工具。",
+        "dirs": [
+          "src/main/java/io/github/xxyopen/novel/core"
+        ],
+        "key_files": [
+          "src/main/java/io/github/xxyopen/novel/core/constant/DatabaseConsts.java",
+          "src/main/java/io/github/xxyopen/novel/core/common/resp/RestResp.java",
+          "src/main/java/io/github/xxyopen/novel/core/constant/CacheConsts.java",
+          "src/main/java/io/github/xxyopen/novel/core/listener/RabbitQueueListener.java"
+        ]
+      },
+      {
+        "name": "数据访问（dao）",
+        "role": "表结构对应的类和读写语句。",
+        "dirs": [
+          "src/main/java/io/github/xxyopen/novel/dao"
+        ],
+        "key_files": [
+          "src/main/java/io/github/xxyopen/novel/dao/entity/BookInfo.java",
+          "src/main/java/io/github/xxyopen/novel/dao/entity/AuthorInfo.java",
+          "src/main/java/io/github/xxyopen/novel/dao/entity/UserInfo.java",
+          "src/main/java/io/github/xxyopen/novel/dao/entity/PayAlipay.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "图书",
+      "desc": "作品、分类、章节、正文和评论。",
+      "tables": [
+        "book_info",
+        "book_category",
+        "book_chapter",
+        "book_content",
+        "book_comment"
+      ],
+      "key_files": [
+        "src/main/java/io/github/xxyopen/novel/dao/entity/BookInfo.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/BookCategory.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/BookChapter.java"
+      ]
+    },
+    {
+      "name": "读者与作家",
+      "desc": "账号、书架、消费记录、反馈和作家资料。",
+      "tables": [
+        "user_info",
+        "user_bookshelf",
+        "user_consume_log",
+        "user_feedback",
+        "author_info"
+      ],
+      "key_files": [
+        "src/main/java/io/github/xxyopen/novel/dao/entity/UserInfo.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/UserBookshelf.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/UserConsumeLog.java"
+      ]
+    },
+    {
+      "name": "首页与新闻",
+      "desc": "首页推荐、友情链接和新闻。",
+      "tables": [
+        "home_book",
+        "home_friend_link",
+        "news_info",
+        "news_content"
+      ],
+      "key_files": [
+        "src/main/java/io/github/xxyopen/novel/dao/entity/HomeBook.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/HomeFriendLink.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/NewsInfo.java"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/author/book/chapter/{bookId}",
+      "title": "作家发布章节",
+      "summary": "先锁住这部作品并确认它属于当前作家，再保存章节信息和正文，重新计算作品字数和最新章节，清掉缓存，并发出作品变化的消息。",
+      "impact": "三张表要一起成功。改动时注意缓存要在保存完成后再清，否则读者会看到旧内容。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/author/book/chapter/{chapterId}",
+      "title": "作家删除章节",
+      "summary": "确认章节和作品都存在、作品属于当前作家，再删除章节和正文，重新计算作品的字数和最新章节。",
+      "impact": "删的是最新一章时，作品上的“最新章节”也要跟着变，这是容易漏测的情况。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/front/user/register",
+      "title": "读者注册",
+      "summary": "核对图形验证码，确认手机号没有注册过，把加密后的密码存进用户表，然后直接返回登录凭证。",
+      "impact": "改登录凭证或密码规则时，要确认老用户仍能登录。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/front/user/comment",
+      "title": "读者发表评论",
+      "summary": "确认书存在，并且这位读者还没有评论过这本书，再保存评论。",
+      "impact": "每人每本书只能评论一次，靠先查后写和加锁来保证；放开这条限制时两处都要看。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "作品信息里有重复保存的数字",
+      "body": "作品表里的字数和最新章节是从章节算出来再存一份的。任何增删改章节的新功能都要重新计算。",
+      "files": [
+        "src/main/java/io/github/xxyopen/novel/service/impl/BookServiceImpl.java"
+      ],
+      "tables": [
+        "book_info",
+        "book_chapter"
+      ]
+    },
+    {
+      "title": "缓存可能和数据库不一致",
+      "body": "作品、章节和正文都有缓存。直接改数据库或漏清缓存，页面上会继续显示旧内容。",
+      "files": [
+        "src/main/java/io/github/xxyopen/novel/manager/cache/BookInfoCacheManager.java",
+        "src/main/java/io/github/xxyopen/novel/manager/cache/BookContentCacheManager.java"
+      ],
+      "tables": [
+        "book_info",
+        "book_content"
+      ]
+    },
+    {
+      "title": "有些表还没有接口",
+      "body": "代码里有支付、稿费、系统角色等类，但本次生成的图谱没有找到读写它们的入口，所以没有列出对应的表。",
+      "files": [
+        "src/main/java/io/github/xxyopen/novel/dao/entity/PayAlipay.java",
+        "src/main/java/io/github/xxyopen/novel/dao/entity/AuthorIncome.java"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 novel 的图谱，排查如果修改数据表 book_info 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/author/book/chapter/{bookId} 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 src/main/java/io/github/xxyopen/novel/service/impl/BookServiceImpl.java 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

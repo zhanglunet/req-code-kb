@@ -1,0 +1,358 @@
+{
+ "accounts": [
+  "第三方登录账号",
+  "绑定的 Google、GitHub 等账号"
+ ],
+ "analytic_views": [
+  "统计视图",
+  "保存好的统计图条件"
+ ],
+ "api_activity_logs": [
+  "接口调用日志",
+  "对外接口的调用记录"
+ ],
+ "api_tokens": [
+  "接口令牌",
+  "供其他程序访问的凭证"
+ ],
+ "comment_reactions": [
+  "评论表情",
+  "对评论的表情回应"
+ ],
+ "cycle_issues": [
+  "周期里的任务",
+  "周期和任务的对应关系"
+ ],
+ "cycle_user_properties": [
+  "周期显示偏好",
+  "每个人的筛选和显示方式"
+ ],
+ "cycles": [
+  "周期",
+  "一段时间内的工作安排"
+ ],
+ "deploy_boards": [
+  "公开发布",
+  "对外公开的项目或视图"
+ ],
+ "description_versions": [
+  "描述历史版本",
+  "统一描述内容的历史"
+ ],
+ "descriptions": [
+  "描述内容",
+  "富文本描述的统一存放处"
+ ],
+ "draft_issue_assignees": [
+  "草稿的负责人",
+  "草稿和负责人的对应关系"
+ ],
+ "draft_issue_cycles": [
+  "草稿的周期",
+  "草稿准备放进哪个周期"
+ ],
+ "draft_issue_labels": [
+  "草稿的标签",
+  "草稿和标签的对应关系"
+ ],
+ "draft_issue_modules": [
+  "草稿的模块",
+  "草稿准备放进哪个模块"
+ ],
+ "draft_issues": [
+  "任务草稿",
+  "还没有正式提交的任务"
+ ],
+ "email_notification_logs": [
+  "邮件通知记录",
+  "待发送和已发送的邮件"
+ ],
+ "estimate_points": [
+  "估算选项",
+  "工作量估算的每个档位"
+ ],
+ "estimates": [
+  "估算方式",
+  "项目用什么方法估算工作量"
+ ],
+ "exporters": [
+  "导出记录",
+  "导出任务的历史"
+ ],
+ "file_assets": [
+  "附件",
+  "上传的图片和文件"
+ ],
+ "github_comment_syncs": [
+  "GitHub 评论同步",
+  "评论和 GitHub 上评论的对应关系"
+ ],
+ "github_issue_syncs": [
+  "GitHub 任务同步",
+  "任务和 GitHub issue 的对应关系"
+ ],
+ "github_repositories": [
+  "GitHub 仓库",
+  "关联的代码仓库"
+ ],
+ "github_repository_syncs": [
+  "GitHub 仓库同步",
+  "项目和代码仓库的对应关系"
+ ],
+ "importers": [
+  "导入任务",
+  "从其他工具导入数据的记录"
+ ],
+ "instance_admins": [
+  "实例管理员",
+  "能管理整个系统的人"
+ ],
+ "instance_configurations": [
+  "实例配置",
+  "邮件、登录方式等全局设置"
+ ],
+ "instances": [
+  "实例信息",
+  "这套部署的版本等信息"
+ ],
+ "intake_issues": [
+  "待确认的需求",
+  "收集箱里等待处理的任务"
+ ],
+ "intakes": [
+  "需求收集箱",
+  "项目接收外部需求的入口"
+ ],
+ "issue_activities": [
+  "任务动态",
+  "任务每次修改的记录"
+ ],
+ "issue_assignees": [
+  "任务负责人",
+  "任务和负责人的对应关系"
+ ],
+ "issue_attachments": [
+  "任务附件（旧）",
+  "早期保存任务附件的表"
+ ],
+ "issue_blockers": [
+  "任务阻塞关系（旧）",
+  "早期保存阻塞关系的表"
+ ],
+ "issue_comments": [
+  "任务评论",
+  "对任务的讨论"
+ ],
+ "issue_description_versions": [
+  "任务描述历史",
+  "描述的历史版本"
+ ],
+ "issue_labels": [
+  "任务的标签",
+  "任务和标签的对应关系"
+ ],
+ "issue_links": [
+  "任务链接",
+  "任务里附上的网址"
+ ],
+ "issue_mentions": [
+  "任务提及",
+  "描述里 @ 到的人"
+ ],
+ "issue_reactions": [
+  "任务表情",
+  "对任务的表情回应"
+ ],
+ "issue_relations": [
+  "任务关系",
+  "阻塞、重复、相关等关系"
+ ],
+ "issue_sequences": [
+  "任务编号",
+  "项目里任务的顺序号"
+ ],
+ "issue_subscribers": [
+  "任务订阅者",
+  "关注任务变化的人"
+ ],
+ "issue_types": [
+  "任务类型",
+  "区分不同种类的任务"
+ ],
+ "issue_versions": [
+  "任务历史版本",
+  "任务在某一时刻的内容"
+ ],
+ "issue_views": [
+  "任务视图",
+  "保存好的筛选条件"
+ ],
+ "issue_votes": [
+  "任务投票",
+  "公开页面上的赞成和反对"
+ ],
+ "issues": [
+  "任务",
+  "需要完成的一项工作"
+ ],
+ "labels": [
+  "标签",
+  "给任务分类"
+ ],
+ "module_issues": [
+  "模块里的任务",
+  "模块和任务的对应关系"
+ ],
+ "module_links": [
+  "模块链接",
+  "模块里附上的网址"
+ ],
+ "module_members": [
+  "模块成员",
+  "参与模块的人"
+ ],
+ "module_user_properties": [
+  "模块显示偏好",
+  "每个人的筛选和显示方式"
+ ],
+ "modules": [
+  "模块",
+  "归集同一个功能的任务"
+ ],
+ "notifications": [
+  "站内通知",
+  "发给用户的提醒"
+ ],
+ "page_labels": [
+  "文档的标签",
+  "文档和标签的对应关系"
+ ],
+ "page_logs": [
+  "文档引用记录",
+  "文档里提到的任务和人"
+ ],
+ "page_versions": [
+  "文档历史版本",
+  "文档的历史内容"
+ ],
+ "pages": [
+  "文档",
+  "团队写的页面"
+ ],
+ "profiles": [
+  "用户资料",
+  "界面主题、引导进度等"
+ ],
+ "project_deploy_boards": [
+  "项目公开设置（旧）",
+  "早期保存公开项目设置的表"
+ ],
+ "project_identifiers": [
+  "项目代号",
+  "任务编号前面的字母"
+ ],
+ "project_issue_types": [
+  "项目的任务类型",
+  "项目启用了哪些任务类型"
+ ],
+ "project_member_invites": [
+  "项目邀请",
+  "邀请别人加入项目"
+ ],
+ "project_members": [
+  "项目成员",
+  "谁在项目里，角色是什么"
+ ],
+ "project_pages": [
+  "项目里的文档",
+  "项目和文档的对应关系"
+ ],
+ "project_public_members": [
+  "公开页面访客",
+  "访问过公开项目的用户"
+ ],
+ "project_user_properties": [
+  "项目显示偏好",
+  "每个人的筛选和排序方式"
+ ],
+ "project_webhooks": [
+  "项目的对外通知",
+  "项目和对外通知的对应关系"
+ ],
+ "projects": [
+  "项目",
+  "一组相关的任务"
+ ],
+ "slack_project_syncs": [
+  "Slack 同步",
+  "项目把消息发到哪个 Slack 频道"
+ ],
+ "states": [
+  "任务状态",
+  "待办、进行中、已完成等"
+ ],
+ "stickies": [
+  "便签",
+  "个人随手记"
+ ],
+ "user_favorites": [
+  "收藏",
+  "用户收藏的项目、视图等"
+ ],
+ "user_notification_preferences": [
+  "通知偏好",
+  "哪些变化要通知我"
+ ],
+ "user_recent_visits": [
+  "最近访问",
+  "用户最近打开的内容"
+ ],
+ "users": [
+  "用户",
+  "使用者的账号"
+ ],
+ "webhook_logs": [
+  "对外通知记录",
+  "每次推送的结果"
+ ],
+ "webhooks": [
+  "对外通知设置",
+  "变化时通知哪个网址"
+ ],
+ "workspace_home_preferences": [
+  "工作区首页设置",
+  "首页显示哪些栏目"
+ ],
+ "workspace_integrations": [
+  "工作区集成",
+  "工作区接入了哪些外部工具"
+ ],
+ "workspace_member_invites": [
+  "工作区邀请",
+  "邀请别人加入工作区"
+ ],
+ "workspace_members": [
+  "工作区成员",
+  "谁在工作区里，角色是什么"
+ ],
+ "workspace_themes": [
+  "工作区主题",
+  "自定义的界面颜色"
+ ],
+ "workspace_user_links": [
+  "快捷链接",
+  "用户放在首页的网址"
+ ],
+ "workspace_user_preferences": [
+  "工作区侧栏设置",
+  "侧栏显示哪些项目"
+ ],
+ "workspace_user_properties": [
+  "工作区显示偏好",
+  "每个人的筛选和显示方式"
+ ],
+ "workspaces": [
+  "工作区",
+  "一家公司或团队的空间"
+ ]
+}

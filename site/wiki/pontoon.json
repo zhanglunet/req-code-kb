@@ -1,0 +1,276 @@
+{
+  "project": "pontoon",
+  "repo_slug": "mozilla/pontoon",
+  "source": "llm",
+  "tagline": "Mozilla 的在线翻译协作平台：提建议、审核、翻译记忆、术语库，并和代码仓库同步（Django + Celery + React）",
+  "overview": {
+    "summary": "Pontoon 是 Mozilla 用来翻译 Firefox 等产品的平台。软件里的按钮、提示等文字放在代码仓库里，Pontoon 把它们取出来，交给各语言团队在网页上翻译、讨论和审核，再把译文写回代码仓库。它还带有翻译记忆、机器翻译建议、术语库和错误检查。",
+    "how_it_works": [
+      "管理员建立项目，填上代码仓库地址，选择要翻译成哪些语言。",
+      "后台定时和代码仓库同步：新的原文进入 Pontoon，通过的译文写回仓库。",
+      "贡献者在翻译界面提交译文；有权限的人提交后直接通过，其他人的先算建议，等人审核。",
+      "提交和审核时会自动检查占位符、格式等错误；通过的译文进入翻译记忆，供以后参考。",
+      "每种语言、每个项目的完成进度随时更新，团队可以查看趋势和贡献情况。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "pontoon 目录是 Django 后端，按功能分成多个应用：base 放核心数据，sync 负责和代码仓库同步，其余负责翻译、批量操作、团队、项目、消息等。translate 是 React 写的翻译界面。同步和机器预翻译由 Celery 在后台执行。",
+    "layers": [
+      {
+        "name": "翻译界面（translate）",
+        "role": "翻译者使用的编辑器。",
+        "dirs": [
+          "translate/src"
+        ],
+        "key_files": []
+      },
+      {
+        "name": "翻译与审核（translations、batch）",
+        "role": "提交、通过、拒绝译文，以及批量处理。",
+        "dirs": [
+          "pontoon/translations",
+          "pontoon/batch",
+          "pontoon/checks"
+        ],
+        "key_files": [
+          "pontoon/translations/urls.py",
+          "pontoon/translations/views.py",
+          "pontoon/batch/urls.py",
+          "pontoon/batch/actions.py",
+          "pontoon/checks/models.py"
+        ]
+      },
+      {
+        "name": "核心数据（pontoon/base）",
+        "role": "项目、语言、原文、译文、用户等模型和公共页面。",
+        "dirs": [
+          "pontoon/base"
+        ],
+        "key_files": [
+          "pontoon/base/urls.py",
+          "pontoon/base/templates/base.html",
+          "pontoon/base/forms.py",
+          "pontoon/base/admin.py"
+        ]
+      },
+      {
+        "name": "仓库同步与预翻译（sync、pretranslation）",
+        "role": "和代码仓库互相同步，以及机器预翻译。",
+        "dirs": [
+          "pontoon/sync",
+          "pontoon/pretranslation"
+        ],
+        "key_files": [
+          "pontoon/sync/upload.py",
+          "pontoon/sync/urls.py",
+          "pontoon/pretranslation/pretranslate.py",
+          "pontoon/pretranslation/tasks.py"
+        ]
+      },
+      {
+        "name": "项目、团队与管理",
+        "role": "项目和团队页面、后台管理、对外接口。",
+        "dirs": [
+          "pontoon/projects",
+          "pontoon/teams",
+          "pontoon/administration",
+          "pontoon/api"
+        ],
+        "key_files": [
+          "pontoon/projects/urls.py",
+          "pontoon/projects/views.py",
+          "pontoon/teams/urls.py",
+          "pontoon/teams/views.py",
+          "pontoon/administration/urls.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "项目与原文",
+      "desc": "要翻译的项目、代码仓库、文件和原文。",
+      "tables": [
+        "base_project",
+        "base_projectwithextra",
+        "base_projectslughistory",
+        "base_repository",
+        "base_resource",
+        "base_externalresource",
+        "base_section",
+        "base_entity",
+        "base_entitywithextra",
+        "tags_tag",
+        "sync_sync"
+      ],
+      "key_files": [
+        "pontoon/base/models/project.py",
+        "pontoon/base/map_entities.py",
+        "pontoon/base/models/repository.py"
+      ]
+    },
+    {
+      "name": "翻译与检查",
+      "desc": "译文、讨论、错误检查、翻译记忆和术语。",
+      "tables": [
+        "base_translation",
+        "base_comment",
+        "checks_error",
+        "checks_warning",
+        "base_translationmemoryentry",
+        "base_translatedresource",
+        "base_changedentitylocale",
+        "terminology_term",
+        "terminology_termtranslation"
+      ],
+      "key_files": [
+        "pontoon/checks/models.py",
+        "pontoon/terminology/models.py",
+        "pontoon/base/models/translation.py"
+      ]
+    },
+    {
+      "name": "语言团队",
+      "desc": "支持的语言，以及每种语言参加哪些项目。",
+      "tables": [
+        "base_locale",
+        "base_localecodehistory",
+        "base_projectlocale",
+        "base_project_locales"
+      ],
+      "key_files": [
+        "pontoon/base/models/locale.py",
+        "pontoon/base/models/project_locale.py"
+      ]
+    },
+    {
+      "name": "用户与权限",
+      "desc": "账号、用户组和权限变化。",
+      "tables": [
+        "auth_user",
+        "base_user",
+        "base_userprofile",
+        "auth_group",
+        "auth_permission",
+        "auth_user_groups",
+        "auth_user_user_permissions",
+        "auth_group_permissions",
+        "django_content_type",
+        "api_personalaccesstoken",
+        "base_permissionchangelog",
+        "base_userbanlog"
+      ],
+      "key_files": [
+        "pontoon/base/models/user.py",
+        "pontoon/base/models/user_profile.py",
+        "pontoon/api/models.py"
+      ]
+    },
+    {
+      "name": "记录、统计与消息",
+      "desc": "操作记录、进度快照，以及发给贡献者的消息。",
+      "tables": [
+        "actionlog_actionlog",
+        "actionlog_actionlog_tm_entries",
+        "uxactionlog_uxactionlog",
+        "insights_localeinsightssnapshot",
+        "insights_projectlocaleinsightssnapshot",
+        "insights_localehealthsnapshot",
+        "messaging_message",
+        "messaging_message_locales",
+        "messaging_message_projects",
+        "messaging_message_recipients",
+        "messaging_emailcontent",
+        "homepage_homepage"
+      ],
+      "key_files": [
+        "pontoon/insights/models.py",
+        "pontoon/messaging/models.py",
+        "pontoon/actionlog/models.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /translations/create/",
+      "title": "提交译文",
+      "summary": "检查原文是否还在使用、项目是否只读、译文是否重复，再做错误检查；保存译文并记录操作，有权限的人提交后直接算通过。",
+      "impact": "翻译界面最核心的操作。改动时要分别用有权限和没有权限的账号测试，结果是“通过”还是“建议”不同。"
+    },
+    {
+      "entry_id": "endpoint:ANY /translations/approve/",
+      "title": "通过译文",
+      "summary": "确认项目不是只读、译文还没有通过、审核人有权限，并做错误检查；通过后更新当前译文、进度和翻译记忆，再通知相关的人。",
+      "impact": "它会同时影响进度统计、翻译记忆和之后写回仓库的内容，漏更新一处数字就会不准。"
+    },
+    {
+      "entry_id": "endpoint:POST /batch-edit-translations/",
+      "title": "批量处理译文",
+      "summary": "确认用户对涉及的每个项目都有权限，再批量通过、拒绝、替换、从其他语言复制或预翻译，最后重新计算进度。",
+      "impact": "有自己的一套更新步骤，和单条操作不是同一段代码；改规则时两边都要改。"
+    },
+    {
+      "entry_id": "task:sync_project",
+      "title": "和代码仓库同步",
+      "summary": "先确认没有另一次同步在进行，再把仓库的新原文取进来，把通过的译文写回去，并记录同步结果。",
+      "impact": "同步会直接改代码仓库。改动时先用测试仓库验证，并留意中途失败后能否重来。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "译文表牵连最广",
+      "body": "翻译、审核、同步、统计和翻译记忆都读写译文表，用户资料页也会读它。改字段前先查清所有入口。",
+      "files": [
+        "pontoon/base/models/translation.py"
+      ],
+      "tables": [
+        "base_translation",
+        "base_translatedresource"
+      ]
+    },
+    {
+      "title": "进度数字是单独保存的",
+      "body": "每个文件和语言的完成进度存在进度表里，不是临时计算。新增会改变译文状态的操作时，要记得重新计算。",
+      "files": [
+        "pontoon/base/models/translated_resource.py"
+      ],
+      "tables": [
+        "base_translatedresource",
+        "base_projectlocale"
+      ]
+    },
+    {
+      "title": "用户在图谱里分成两张表",
+      "body": "项目在 Django 自带的用户上另加了一层，图谱列出 auth_user 和 base_user 两个名字，查用户相关的影响时两个都要看。",
+      "files": [
+        "pontoon/base/models/user.py"
+      ],
+      "tables": [
+        "auth_user",
+        "base_user"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 pontoon 的图谱，排查如果修改数据表 base_translation 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /translations/create/ 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 pontoon/base/views.py 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

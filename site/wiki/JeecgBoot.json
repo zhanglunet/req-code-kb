@@ -1,0 +1,320 @@
+{
+  "project": "JeecgBoot",
+  "repo_slug": "jeecgboot/JeecgBoot",
+  "source": "llm",
+  "tagline": "企业级低代码后台平台：组织权限、多租户、消息、开放接口和 AI 应用平台（Spring Boot + MyBatis-Plus + Vue3）",
+  "overview": {
+    "summary": "JeecgBoot 是国内常用的企业级后台开发平台，后端和 Vue3 前端都在一个仓库里。它提供用户、部门、角色、菜单、字典、消息、定时任务等通用后台功能，支持多租户和数据权限，还自带一套 AI 应用平台：可以接入大模型、建立知识库、配置对话应用。团队可以在它上面开发自己的业务系统，也可以按微服务方式部署。",
+    "how_it_works": [
+      "管理员建立租户、部门、岗位和角色，再新增用户并分配；角色和部门都可以授权菜单，也可以限定看到哪些数据。",
+      "登录时先看失败次数是否过多，再校验验证码和密码，成功后返回令牌，并把部门、租户、字典等信息一起交给前端。",
+      "系统消息按模板生成，可以发成站内公告、邮件、短信，也可以发到企业微信、钉钉等第三方平台。",
+      "AI 应用由模型、知识库和提示词组合而成；对话时可以检索知识库文档，也可以调用工具，回答以流式方式返回。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "Maven 多模块后端加一个 Vue3 前端。系统管理在 jeecg-module-system，AI 平台和示例是可选业务模块，公共能力在 jeecg-boot-base-core。同一套业务代码既能合成一个程序运行，也能通过 jeecg-server-cloud 拆成微服务。",
+    "layers": [
+      {
+        "name": "前端（jeecgboot-vue3）",
+        "role": "Vue3 管理界面，包括系统管理、AI 应用、消息和示例页面。",
+        "dirs": [
+          "jeecgboot-vue3/src"
+        ],
+        "key_files": []
+      },
+      {
+        "name": "系统管理（jeecg-module-system）",
+        "role": "用户、部门、角色、租户、字典、消息、开放接口等业务和数据访问。",
+        "dirs": [
+          "jeecg-boot/jeecg-module-system"
+        ],
+        "key_files": [
+          "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/api/controller/SystemApiController.java",
+          "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysUserController.java",
+          "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysTenantController.java",
+          "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysDepartController.java"
+        ]
+      },
+      {
+        "name": "AI 平台与示例（jeecg-boot-module）",
+        "role": "AI 应用、知识库、模型、提示词和对话，以及开发示例。",
+        "dirs": [
+          "jeecg-boot/jeecg-boot-module"
+        ],
+        "key_files": [
+          "jeecg-boot/jeecg-boot-module/jeecg-module-demo/src/main/java/org/jeecg/modules/demo/mock/MockController.java",
+          "jeecg-boot/jeecg-boot-module/jeecg-boot-module-airag/src/main/java/org/jeecg/modules/airag/llm/controller/AiragKnowledgeController.java",
+          "jeecg-boot/jeecg-boot-module/jeecg-boot-module-airag/src/main/java/org/jeecg/modules/airag/app/controller/AiragChatController.java",
+          "jeecg-boot/jeecg-boot-module/jeecg-boot-module-airag/src/main/java/org/jeecg/modules/airag/app/controller/AiragAppController.java"
+        ]
+      },
+      {
+        "name": "公共能力（jeecg-boot-base-core）",
+        "role": "登录认证、数据权限、日志切面、返回格式和各种工具。",
+        "dirs": [
+          "jeecg-boot/jeecg-boot-base-core"
+        ],
+        "key_files": [
+          "jeecg-boot/jeecg-boot-base-core/src/main/java/org/jeecg/common/util/oConvertUtils.java",
+          "jeecg-boot/jeecg-boot-base-core/src/main/java/org/jeecg/common/util/DateUtils.java",
+          "jeecg-boot/jeecg-boot-base-core/src/main/java/org/jeecg/common/system/vo/SysDepartModel.java",
+          "jeecg-boot/jeecg-boot-base-core/src/main/java/org/jeecg/common/system/query/QueryGenerator.java"
+        ]
+      },
+      {
+        "name": "微服务部署（jeecg-server-cloud）",
+        "role": "网关、注册中心、任务调度和微服务启动入口。",
+        "dirs": [
+          "jeecg-boot/jeecg-server-cloud"
+        ],
+        "key_files": [
+          "jeecg-boot/jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/business/controller/JobInfoController.java",
+          "jeecg-boot/jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/business/model/XxlJobInfo.java",
+          "jeecg-boot/jeecg-server-cloud/jeecg-visual/jeecg-cloud-sentinel/src/main/java/com/alibaba/csp/sentinel/dashboard/rule/nacos/entity/ParamFlowRuleCorrectEntity.java",
+          "jeecg-boot/jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/business/controller/JobGroupController.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "用户与组织",
+      "desc": "用户属于哪些部门、岗位和用户组。",
+      "tables": [
+        "sys_user",
+        "sys_depart",
+        "sys_user_depart",
+        "sys_user_dep_post",
+        "sys_position",
+        "sys_user_position",
+        "sys_ugroup",
+        "sys_ugroup_user",
+        "sys_third_account",
+        "sys_third_app_config"
+      ],
+      "key_files": [
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysUser.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysDepart.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysUserDepart.java"
+      ]
+    },
+    {
+      "name": "角色、菜单与数据权限",
+      "desc": "角色和部门角色各能使用哪些菜单，能看到哪些数据。",
+      "tables": [
+        "sys_role",
+        "sys_user_role",
+        "sys_role_permission",
+        "sys_role_index",
+        "sys_permission",
+        "sys_permission_data_rule",
+        "sys_depart_permission",
+        "sys_depart_role",
+        "sys_depart_role_permission",
+        "sys_depart_role_user"
+      ],
+      "key_files": [
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysRole.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysUserRole.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysRolePermission.java"
+      ]
+    },
+    {
+      "name": "租户",
+      "desc": "租户本身、租户成员，以及租户开通的产品包。",
+      "tables": [
+        "sys_tenant",
+        "sys_user_tenant",
+        "sys_tenant_pack",
+        "sys_tenant_pack_perms",
+        "sys_tenant_pack_user"
+      ],
+      "key_files": [
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysTenant.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysUserTenant.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysTenantPack.java"
+      ]
+    },
+    {
+      "name": "AI 应用平台",
+      "desc": "模型、知识库、提示词、工具和由它们组成的对话应用。",
+      "tables": [
+        "airag_app",
+        "airag_model",
+        "airag_knowledge",
+        "airag_knowledge_doc",
+        "airag_mcp",
+        "airag_prompts",
+        "airag_ext_data",
+        "aigc_word_template"
+      ],
+      "key_files": [
+        "jeecg-boot/jeecg-boot-module/jeecg-boot-module-airag/src/main/java/org/jeecg/modules/airag/app/entity/AiragApp.java",
+        "jeecg-boot/jeecg-boot-module/jeecg-boot-module-airag/src/main/java/org/jeecg/modules/airag/llm/entity/AiragModel.java",
+        "jeecg-boot/jeecg-boot-module/jeecg-boot-module-airag/src/main/java/org/jeecg/modules/airag/llm/entity/AiragKnowledge.java"
+      ]
+    },
+    {
+      "name": "消息、文件与评论",
+      "desc": "公告、短信邮件、模板、附件和评论。",
+      "tables": [
+        "sys_announcement",
+        "sys_announcement_send",
+        "sys_sms",
+        "sys_sms_template",
+        "SYS_SMS_TEMPLATE",
+        "sys_files",
+        "sys_form_file",
+        "oss_file",
+        "sys_comment"
+      ],
+      "key_files": [
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysAnnouncement.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysAnnouncementSend.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/message/entity/SysMessage.java"
+      ]
+    },
+    {
+      "name": "系统配置、日志与开放接口",
+      "desc": "字典、规则、数据源、网关路由、日志，以及对外开放的接口。",
+      "tables": [
+        "sys_dict",
+        "sys_dict_item",
+        "sys_category",
+        "sys_check_rule",
+        "sys_fill_rule",
+        "sys_data_source",
+        "sys_gateway_route",
+        "sys_table_white_list",
+        "sys_quartz_job",
+        "sys_log",
+        "sys_data_log",
+        "open_api",
+        "open_api_auth",
+        "open_api_log",
+        "open_api_permission",
+        "onl_cgform_head"
+      ],
+      "key_files": [
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysDict.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysDictItem.java",
+        "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/entity/SysCategory.java"
+      ]
+    },
+    {
+      "name": "任务调度中心（内置 XXL-JOB）",
+      "desc": "微服务部署时使用的定时任务调度中心。",
+      "tables": [
+        "xxl_job_group",
+        "xxl_job_info",
+        "xxl_job_log",
+        "xxl_job_log_report",
+        "xxl_job_logglue",
+        "xxl_job_registry",
+        "xxl_job_user"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "开发示例",
+      "desc": "演示单表、一对多和分布式事务写法的表，不是正式业务。",
+      "tables": [
+        "demo",
+        "joa_demo",
+        "jeecg_order_main",
+        "jeecg_order_customer",
+        "jeecg_order_ticket",
+        "JEECG_ORDER_CUSTOMER",
+        "JEECG_ORDER_TICKET",
+        "account",
+        "p_order",
+        "product"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /sys/login",
+      "title": "账号登录",
+      "summary": "先看失败次数是否过多，再校验验证码、密码和账号状态，成功后查出部门、租户和字典等信息，返回令牌并记录登录日志。",
+      "impact": "登录步骤的先后顺序有安全上的考虑：账号不存在和密码错误给出同样的提示。改动时不要打乱顺序。"
+    },
+    {
+      "entry_id": "endpoint:POST /sys/user/add",
+      "title": "新增用户",
+      "summary": "保存用户后，依次写入租户、角色、部门、职位和兼职岗位的关联，并记录系统日志。",
+      "impact": "一次写入七张以上的表，编辑用户走的是另一段代码，两边要一起改、一起测。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /sys/sysDepart/deleteBatch",
+      "title": "批量删除部门",
+      "summary": "连同下级部门一起删除，再清掉用户与部门的关系、部门授权、部门角色及其授权和人员。",
+      "impact": "一次删除会带走整棵部门树的授权关系，属于影响面很大的操作，改动后要用多层部门测试。"
+    },
+    {
+      "entry_id": "endpoint:POST /airag/chat/send",
+      "title": "发送 AI 对话消息",
+      "summary": "检查发送频率和应用是否可用，匿名访问还要核对分享令牌，然后取出会话、模型和知识库，把回答以流式方式返回。",
+      "impact": "这个接口允许匿名访问已发布的应用，改动校验条件会直接影响安全。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "字典、白名单和公告表几乎被每条链路读到",
+      "body": "图谱里很多接口都带着这几张表，其中一部分标为“可能”：它们来自公共切面和公共服务。看某个功能时，可以先略过它们。",
+      "files": [],
+      "tables": [
+        "sys_dict",
+        "sys_dict_item",
+        "sys_table_white_list",
+        "sys_announcement"
+      ]
+    },
+    {
+      "title": "同一张表在代码里有大小写两种写法",
+      "body": "短信模板表和两张示例订单表在 SQL 里有大写写法，图谱按两张表列出，实际是同一张。查影响时两个名字都要看。",
+      "files": [],
+      "tables": [
+        "SYS_SMS_TEMPLATE",
+        "sys_sms_template",
+        "JEECG_ORDER_CUSTOMER",
+        "jeecg_order_customer"
+      ]
+    },
+    {
+      "title": "改登录和权限配置前先看改动历史",
+      "body": "Shiro 配置是改动最频繁的代码文件之一，放行地址写在这里。新增匿名接口或改路径时要一并核对。",
+      "files": [
+        "jeecg-boot/jeecg-boot-base-core/src/main/java/org/jeecg/config/shiro/ShiroConfig.java"
+      ],
+      "tables": [
+        "sys_permission",
+        "sys_role_permission"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 JeecgBoot 的图谱，排查如果修改数据表 sys_dict 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /sys/login 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 jeecg-boot/pom.xml 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

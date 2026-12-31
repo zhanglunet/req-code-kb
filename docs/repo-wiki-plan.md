@@ -2,7 +2,7 @@
 
 把任意 GitHub 公开仓库变成类似 DeepWiki 的分章文档站，但多出三样东西：**可交互的业务对象与调用链图谱**、**构建期自动核验的源码出处**、以及**给 AI Agent 直接读取的 `llms.txt` 与只读 MCP**。
 
-> 状态：阶段 1 样板与阶段 2.1（14/14 百科 + 清单）已上线，阶段 2.2/2.3 工程骨架（增量 R2 同步、边缘代理、[`tools/wiki_batch.py`](../tools/wiki_batch.py) 与 GitHub Actions 流水线）已就绪，填入 R2/LLM Secrets 后即可启用。竞品调研见 GitHub Issue #113。
+> 状态：阶段 1 样板与阶段 2 的第一批（30 个项目）已完成，R2 存储和每周跟进已启用。还没有接入 LLM Key：新增 16 个项目的介绍、数据表业务名和流程解读由 AI 直接写好，随仓库保存。竞品调研见 GitHub Issue #113。
 
 ## 一、定位与差异化
 
@@ -81,7 +81,7 @@ flowchart TB
 | 阶段 | 核心交付 | 验收标准 |
 | --- | --- | --- |
 | **阶段 1：样板验证**（已上线） | `/wiki/` 门户、三栏阅读器、三维/平面分层图谱、Mermaid 调用链、`healthchecks` 与 `mealie` 两份核验样板、每项目 `llms.txt` | 构建期出处核验 100% 通过；`tests/test_site.py` 全绿；PC/移动端无溢出 |
-| **阶段 2：批量化与 R2 外置**（进行中） | 已落地：[`tools/wiki_gen.py`](../tools/wiki_gen.py)（14/14 核验通过）、[`tools/wiki_r2.py`](../tools/wiki_r2.py) 增量 diff/merge 与原子上传序、[`tools/wiki_batch.py`](../tools/wiki_batch.py) + [`tools/wiki_catalog.json`](../tools/wiki_catalog.json)、Cloudflare Pages Functions 边缘代理（[`site/r2_edge.js`](../site/r2_edge.js)）及门户按清单渐进融合、[`.github/workflows/wiki-batch.yml`](../.github/workflows/wiki-batch.yml)。待办：创建线上 R2 桶与 Secrets、扩至 100–300 个热门仓库、公开只读 MCP | 新增仓库无需手改 HTML 即可自动生成并核验；Git 仓库体积停止随项目数膨胀 |
+| **阶段 2：批量化与 R2 外置**（进行中） | 已落地：[`tools/wiki_gen.py`](../tools/wiki_gen.py)（30/30 核验通过）、[`tools/wiki_r2.py`](../tools/wiki_r2.py) 增量 diff/merge 与原子上传序、[`tools/wiki_batch.py`](../tools/wiki_batch.py) + [`tools/wiki_catalog.json`](../tools/wiki_catalog.json)、Cloudflare Pages Functions 边缘代理（[`site/r2_edge.js`](../site/r2_edge.js)）及门户按清单渐进融合、[`.github/workflows/wiki-batch.yml`](../.github/workflows/wiki-batch.yml)。待办：扩至 100–300 个热门仓库、公开只读 MCP | 新增仓库无需手改 HTML 即可自动生成并核验；Git 仓库体积停止随项目数膨胀 |
 | **阶段 3：按需建站 `/<owner>/<repo>`** | Workers 动态路由、异步索引队列、D1/KV 状态追踪、配额限流与可选 BYOK 问答 | 访问未收录仓库可排队生成并在完成后秒开；有完善的超时、缓存和每日配额熔断 |
 
 ### R2 接入与 GitHub Secrets 启用清单
@@ -98,14 +98,49 @@ flowchart TB
 
 - **固定的提交不变**：`tools/selfeval/repos.json` 里的提交同时用于自我评测和随仓库发布的 `site/graph/`，跟进只改 R2 里的内容，不改这些文件，评测分数前后可比。
 - **会更新**：图谱数据（入口、函数、数据表、PR、依赖库）、源码链接、统计数字、调用链图、`llms.txt`；自动生成的 12 个项目的分层、业务域、精选调用链和风险点也按新代码重算。
-- **不会更新**：每个项目的介绍（`site/graph/about.json`）、数据表的中文业务名（`site/graph/names/`，新表先显示原名）、healthchecks 和 mealie 的人工解读。人工解读里引用的文件、表或入口在新代码中没有了，就从页面去掉，并在运行记录里给出警告；文字本身要人来改。
+- **不会更新**：每个项目的介绍（`site/graph/about.json`）、数据表的中文业务名（`site/graph/names/`，新表先显示原名）、healthchecks 和 mealie 的精编解读、第一批新增 16 个项目由 AI 写好的解读（`site/wiki/` 里 `source` 为 `curated` 或 `llm` 的）。这些解读里引用的文件、表或入口在新代码中没有了，就从页面去掉，并在运行记录里给出警告；文字本身要人来改。
 - **只随网站部署更新**：`/graph/` 首页的总数和跨项目搜索用的 `index.json`，仍是 `site/graph/` 的版本，可能搜不到新增的接口和表。
 - 某个项目查不到最新提交或构建失败时，它保持线上现有版本，其他项目照常更新。
+
+### 增加一批项目时怎么把关
+
+第一批试了 40 多个候选，留下 16 个。每个候选先生成图谱，再检查这几项，有一项不过就不收：
+
+1. **接口有没有漏**：不用码需知，另外按源码里的注解、装饰器或路由文件数一遍，和图谱对比。
+2. **表有没有认错**：核心业务表要在，查询里的临时名字、界面文字不能被当成表。
+3. **影响范围有没有用**：看“只读接口平均会写几张表”。正常项目接近 0 到 1；Zulip 有 75 张，等于每个接口都牵连所有表，没有参考价值。
+4. **许可证**：只收常见开源许可证，不收带额外商用限制的。
+5. **精选调用链**：对照源码逐条读过，再写解读。
+
+第一批被淘汰的项目和原因，也是码需知以后可以改进的地方：
+
+| 项目 | 原因 |
+| --- | --- |
+| RomM、FlaskBB | 路由包在项目自己的函数里注册，接口大多认不出 |
+| Superset | 接口多由框架生成，估计认不全，没有细查 |
+| Redash | 接口的路径认不出 |
+| Reactive Resume | 用 oRPC，接口不是普通的网址路由 |
+| Label Studio、Flagsmith、jumpserver | 缺核心数据表 |
+| DefectDojo | 表名认错 |
+| Halo、changedetection.io、LNbits | 数据不在能识别的数据表里 |
+| MoviePilot | 图谱里的名字大多是动态的 |
+| Zulip | 几乎所有表都被算到每个接口上 |
+| InvenTree | 移动库存、采购收货等核心操作没有显示写了哪些表（写入藏在 Django REST framework 序列化类自己的 `save` 里） |
+| NetBox | 用装饰器登记的网页（`register_model_view`）认不出，网页端的增删改大多缺失 |
+| librephotos | 约五分之一的修改接口没有显示写了哪些表 |
+| Docmost | 同一张表因为驼峰和下划线两种写法被算成两张 |
+| MaxKB | 一张数据表都没认出来 |
+| Spring PetClinic | 新增宠物、预约只显示写了主人表（JPA 级联保存没有算进去） |
+| DolphinScheduler | 导出时程序出错 |
+| Polar、ruoyi-vue-pro | 项目太大，分析没有在合理时间内完成，没有继续查 |
+| Dify、Open WebUI、novu、formbricks、dub、ThingsBoard | 许可证带额外限制，或不是常见的开源许可证 |
+
+新项目写在 `site/graph/more.json`，图谱放在 `site/graph/`，这样 `/graph/`、跨项目搜索和百科里的链接都能用。每个项目约 0.1 到 3 MB；到 100 个以上时要改成只存在 R2，不再放进仓库。
 
 ### 阶段 2 工具命令速查
 
 ```bash
-# 批量生成缺失的百科覆盖层（零 LLM 确定性草稿），并核验全部 14 份覆盖层
+# 批量生成缺失的百科覆盖层（零 LLM 确定性草稿），并核验全部覆盖层
 python3 tools/wiki_gen.py --all --skip-existing
 python3 tools/wiki_gen.py --verify-all
 

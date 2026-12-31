@@ -1,0 +1,194 @@
+{
+ "actionlog_actionlog": [
+  "操作记录",
+  "提交、通过、拒绝等操作"
+ ],
+ "actionlog_actionlog_tm_entries": [
+  "操作涉及的翻译记忆",
+  "操作和翻译记忆的对应关系"
+ ],
+ "api_personalaccesstoken": [
+  "个人访问令牌",
+  "供其他程序访问的凭证"
+ ],
+ "auth_group": [
+  "用户组",
+  "一起授权的一组用户"
+ ],
+ "auth_group_permissions": [
+  "用户组的权限",
+  "用户组能做什么"
+ ],
+ "auth_permission": [
+  "权限项",
+  "可以授予的每种权限"
+ ],
+ "auth_user": [
+  "用户",
+  "登录平台的账号"
+ ],
+ "auth_user_groups": [
+  "用户所在的组",
+  "用户和用户组的对应关系"
+ ],
+ "auth_user_user_permissions": [
+  "用户的单独权限",
+  "直接授予用户的权限"
+ ],
+ "base_changedentitylocale": [
+  "待写回的改动",
+  "哪些译文改过、等待同步"
+ ],
+ "base_comment": [
+  "评论",
+  "对原文或译文的讨论"
+ ],
+ "base_entity": [
+  "原文",
+  "一条需要翻译的文字"
+ ],
+ "base_entitywithextra": [
+  "原文（扩展写法）",
+  "代码里带附加信息的原文，不是单独的数据"
+ ],
+ "base_externalresource": [
+  "项目相关资料",
+  "截图、说明等外部链接"
+ ],
+ "base_locale": [
+  "语言",
+  "支持翻译的一种语言"
+ ],
+ "base_localecodehistory": [
+  "语言代码历史",
+  "语言代码改名的记录"
+ ],
+ "base_permissionchangelog": [
+  "权限变更记录",
+  "谁给谁改了权限"
+ ],
+ "base_project": [
+  "项目",
+  "要翻译的一个产品"
+ ],
+ "base_project_locales": [
+  "项目支持的语言",
+  "项目和语言的对应关系"
+ ],
+ "base_projectlocale": [
+  "项目的语言进度",
+  "某个项目在某种语言下的情况"
+ ],
+ "base_projectslughistory": [
+  "项目地址历史",
+  "项目地址改名的记录"
+ ],
+ "base_projectwithextra": [
+  "项目（扩展写法）",
+  "代码里带附加信息的项目，不是单独的数据"
+ ],
+ "base_repository": [
+  "代码仓库",
+  "原文和译文所在的仓库"
+ ],
+ "base_resource": [
+  "资源文件",
+  "存放原文的一个文件"
+ ],
+ "base_section": [
+  "文件分段",
+  "资源文件里的一段原文和说明"
+ ],
+ "base_translatedresource": [
+  "文件的翻译进度",
+  "某个文件在某种语言下的完成情况"
+ ],
+ "base_translation": [
+  "译文",
+  "对一条原文的翻译或建议"
+ ],
+ "base_translationmemoryentry": [
+  "翻译记忆",
+  "可供参考的历史译文"
+ ],
+ "base_user": [
+  "用户（扩展写法）",
+  "在用户上另加的功能，数据仍在用户表"
+ ],
+ "base_userbanlog": [
+  "用户封禁记录",
+  "谁在什么时候被封禁"
+ ],
+ "base_userprofile": [
+  "用户资料",
+  "偏好、个人介绍等设置"
+ ],
+ "checks_error": [
+  "译文错误",
+  "检查发现的错误"
+ ],
+ "checks_warning": [
+  "译文警告",
+  "检查发现的可疑之处"
+ ],
+ "django_content_type": [
+  "数据类型目录",
+  "框架自带，标明权限对应哪类数据"
+ ],
+ "homepage_homepage": [
+  "首页内容",
+  "网站首页显示的文字"
+ ],
+ "insights_localehealthsnapshot": [
+  "语言健康度快照",
+  "定期记录的语言团队状况"
+ ],
+ "insights_localeinsightssnapshot": [
+  "语言统计快照",
+  "定期记录的语言进度和活动"
+ ],
+ "insights_projectlocaleinsightssnapshot": [
+  "项目语言统计快照",
+  "定期记录的项目进度和活动"
+ ],
+ "messaging_emailcontent": [
+  "邮件内容",
+  "发送给用户的邮件文字"
+ ],
+ "messaging_message": [
+  "群发消息",
+  "发给贡献者的消息"
+ ],
+ "messaging_message_locales": [
+  "消息面向的语言",
+  "消息发给哪些语言的人"
+ ],
+ "messaging_message_projects": [
+  "消息面向的项目",
+  "消息发给哪些项目的人"
+ ],
+ "messaging_message_recipients": [
+  "消息收件人",
+  "消息发给了谁"
+ ],
+ "sync_sync": [
+  "同步记录",
+  "每次和仓库同步的结果"
+ ],
+ "tags_tag": [
+  "项目标签",
+  "把资源文件分组"
+ ],
+ "terminology_term": [
+  "术语",
+  "需要统一翻译的词"
+ ],
+ "terminology_termtranslation": [
+  "术语译法",
+  "术语在各语言里的翻译"
+ ],
+ "uxactionlog_uxactionlog": [
+  "界面使用记录",
+  "用户在界面上的操作统计"
+ ]
+}

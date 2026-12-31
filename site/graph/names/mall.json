@@ -1,0 +1,214 @@
+{
+ "cms_prefrence_area": [
+  "优选专区",
+  "首页的商品优选栏目"
+ ],
+ "cms_prefrence_area_product_relation": [
+  "优选专区的商品",
+  "优选专区和商品的对应关系"
+ ],
+ "cms_subject": [
+  "专题",
+  "围绕一个主题的商品推荐内容"
+ ],
+ "cms_subject_product_relation": [
+  "专题的商品",
+  "专题和商品的对应关系"
+ ],
+ "memberBrandAttention": [
+  "会员关注的品牌",
+  "存在 MongoDB 里"
+ ],
+ "memberProductCollection": [
+  "会员收藏的商品",
+  "存在 MongoDB 里"
+ ],
+ "memberReadHistory": [
+  "会员浏览记录",
+  "存在 MongoDB 里"
+ ],
+ "oms_cart_item": [
+  "购物车商品",
+  "会员加入购物车的每一项"
+ ],
+ "oms_company_address": [
+  "公司收发货地址",
+  "发货和退货用的地址"
+ ],
+ "oms_order": [
+  "订单",
+  "会员的一次购买"
+ ],
+ "oms_order_item": [
+  "订单商品",
+  "订单里的每件商品和成交价"
+ ],
+ "oms_order_operate_history": [
+  "订单操作记录",
+  "后台对订单做过的处理"
+ ],
+ "oms_order_return_apply": [
+  "退货申请",
+  "会员提交的退货"
+ ],
+ "oms_order_return_reason": [
+  "退货原因",
+  "可选的退货理由"
+ ],
+ "oms_order_setting": [
+  "订单设置",
+  "超时取消、自动收货等时间"
+ ],
+ "pms": [
+  "商品搜索索引",
+  "Elasticsearch 里的商品副本"
+ ],
+ "pms_brand": [
+  "品牌",
+  "商品所属的品牌"
+ ],
+ "pms_member_price": [
+  "会员价",
+  "不同等级会员的价格"
+ ],
+ "pms_product": [
+  "商品",
+  "商城里出售的商品"
+ ],
+ "pms_product_attribute": [
+  "商品属性",
+  "规格和参数的定义"
+ ],
+ "pms_product_attribute_category": [
+  "商品属性分类",
+  "一组规格和参数的模板"
+ ],
+ "pms_product_attribute_value": [
+  "商品属性值",
+  "某件商品的具体参数"
+ ],
+ "pms_product_category": [
+  "商品分类",
+  "商品的层级分类"
+ ],
+ "pms_product_category_attribute_relation": [
+  "分类的筛选属性",
+  "分类下可用来筛选的属性"
+ ],
+ "pms_product_full_reduction": [
+  "商品满减",
+  "满一定金额减多少"
+ ],
+ "pms_product_ladder": [
+  "商品阶梯价",
+  "买得越多越便宜"
+ ],
+ "pms_product_vertify_record": [
+  "商品审核记录",
+  "谁审核了商品，结果如何"
+ ],
+ "pms_sku_stock": [
+  "商品规格库存",
+  "每种规格的价格、库存和锁定数量"
+ ],
+ "sms_coupon": [
+  "优惠券",
+  "可领取的优惠券和使用条件"
+ ],
+ "sms_coupon_history": [
+  "优惠券领取记录",
+  "会员领取和使用优惠券的情况"
+ ],
+ "sms_coupon_product_category_relation": [
+  "优惠券适用分类",
+  "优惠券能用在哪些分类"
+ ],
+ "sms_coupon_product_relation": [
+  "优惠券适用商品",
+  "优惠券能用在哪些商品"
+ ],
+ "sms_flash_promotion": [
+  "秒杀活动",
+  "限时购活动"
+ ],
+ "sms_flash_promotion_product_relation": [
+  "秒杀商品",
+  "活动场次里的商品和秒杀价"
+ ],
+ "sms_flash_promotion_session": [
+  "秒杀场次",
+  "一天里的各个时间段"
+ ],
+ "sms_home_advertise": [
+  "首页轮播广告",
+  "首页的广告图"
+ ],
+ "sms_home_brand": [
+  "首页推荐品牌",
+  "首页展示的品牌"
+ ],
+ "sms_home_new_product": [
+  "首页新品",
+  "首页展示的新品"
+ ],
+ "sms_home_recommend_product": [
+  "首页人气推荐",
+  "首页展示的推荐商品"
+ ],
+ "sms_home_recommend_subject": [
+  "首页推荐专题",
+  "首页展示的专题"
+ ],
+ "ums_admin": [
+  "后台管理员",
+  "后台系统的账号"
+ ],
+ "ums_admin_login_log": [
+  "后台登录日志",
+  "管理员的登录记录"
+ ],
+ "ums_admin_role_relation": [
+  "管理员的角色",
+  "管理员和角色的对应关系"
+ ],
+ "ums_integration_consume_setting": [
+  "积分使用规则",
+  "多少积分抵多少钱"
+ ],
+ "ums_member": [
+  "会员",
+  "商城的顾客账号"
+ ],
+ "ums_member_level": [
+  "会员等级",
+  "等级和对应权益"
+ ],
+ "ums_member_receive_address": [
+  "会员收货地址",
+  "会员保存的地址"
+ ],
+ "ums_menu": [
+  "后台菜单",
+  "后台的导航菜单"
+ ],
+ "ums_resource": [
+  "后台接口资源",
+  "需要授权的接口"
+ ],
+ "ums_resource_category": [
+  "接口资源分类",
+  "接口资源的分组"
+ ],
+ "ums_role": [
+  "后台角色",
+  "一组后台权限"
+ ],
+ "ums_role_menu_relation": [
+  "角色的菜单",
+  "角色能看到的菜单"
+ ],
+ "ums_role_resource_relation": [
+  "角色的接口资源",
+  "角色能调用的接口"
+ ]
+}

@@ -1,0 +1,301 @@
+{
+  "project": "plane",
+  "repo_slug": "makeplane/plane",
+  "source": "llm",
+  "tagline": "自托管的项目管理工具：任务、周期、模块、文档和需求收集（Django + React）",
+  "overview": {
+    "summary": "Plane 用来管理团队的项目：建立任务，分配负责人，设置状态和优先级，按周期（类似迭代）和模块安排工作，还能写文档、收集外部需求、看统计图。它可以自己部署，常被当作 Jira、Linear 的替代品。",
+    "how_it_works": [
+      "一家公司建立一个工作区，邀请成员，再在里面建立多个项目；新项目会自动带上一组默认状态。",
+      "成员在项目里建任务，设置负责人、标签、状态、日期，也可以拆成子任务。",
+      "周期用来安排一段时间内要做的任务，模块用来归集同一个功能的任务；没做完的任务可以转到下个周期。",
+      "任务的每次修改都交给后台记录成动态，再按各人的偏好发站内通知和邮件，也可以通知外部系统。",
+      "外部提的需求先进入收集箱，确认后才变成正式任务。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "apps/api 是 Django 接口和 Celery 后台任务，apps/web 是主界面，apps/space 是对外公开的页面，apps/admin 是实例管理后台，apps/live 负责多人同时编辑文档。前端共用的类型、编辑器和多语言内容放在 packages。",
+    "layers": [
+      {
+        "name": "主界面（apps/web）",
+        "role": "任务、周期、模块、文档和设置页面。",
+        "dirs": [
+          "apps/web"
+        ],
+        "key_files": []
+      },
+      {
+        "name": "公开页面与管理后台（apps/space、apps/admin）",
+        "role": "对外公开的项目页面，以及管理员使用的后台。",
+        "dirs": [
+          "apps/space",
+          "apps/admin"
+        ],
+        "key_files": []
+      },
+      {
+        "name": "接口与后台任务（apps/api）",
+        "role": "界面接口、对外接口、登录和后台任务。",
+        "dirs": [
+          "apps/api/plane/app",
+          "apps/api/plane/api",
+          "apps/api/plane/bgtasks"
+        ],
+        "key_files": [
+          "apps/api/plane/app/urls/issue.py",
+          "apps/api/plane/app/urls/workspace.py",
+          "apps/api/plane/api/urls/work_item.py",
+          "apps/api/plane/api/urls/cycle.py",
+          "apps/api/plane/bgtasks/issue_activities_task.py"
+        ]
+      },
+      {
+        "name": "数据模型（apps/api/plane/db）",
+        "role": "所有数据表的定义和升级脚本。",
+        "dirs": [
+          "apps/api/plane/db"
+        ],
+        "key_files": [
+          "apps/api/plane/db/models/issue.py",
+          "apps/api/plane/db/models/workspace.py",
+          "apps/api/plane/db/models/project.py",
+          "apps/api/plane/db/models/module.py"
+        ]
+      },
+      {
+        "name": "前端共用代码（packages）",
+        "role": "编辑器、组件、类型和多语言文字。",
+        "dirs": [
+          "packages"
+        ],
+        "key_files": []
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "任务",
+      "desc": "任务本身，以及负责人、标签、评论、关系和修改记录。",
+      "tables": [
+        "issues",
+        "issue_assignees",
+        "issue_labels",
+        "issue_comments",
+        "issue_links",
+        "issue_relations",
+        "issue_subscribers",
+        "issue_mentions",
+        "issue_reactions",
+        "comment_reactions",
+        "issue_votes",
+        "issue_sequences",
+        "issue_types",
+        "issue_activities",
+        "issue_versions",
+        "issue_description_versions",
+        "draft_issues",
+        "draft_issue_assignees",
+        "draft_issue_labels",
+        "draft_issue_cycles",
+        "draft_issue_modules",
+        "descriptions",
+        "description_versions",
+        "issue_attachments",
+        "issue_blockers"
+      ],
+      "key_files": [
+        "apps/api/plane/db/models/issue.py",
+        "apps/api/plane/db/models/draft.py",
+        "apps/api/plane/db/models/description.py"
+      ]
+    },
+    {
+      "name": "项目与计划",
+      "desc": "项目、成员、状态、标签、估算，以及周期和模块。",
+      "tables": [
+        "projects",
+        "project_identifiers",
+        "project_members",
+        "project_member_invites",
+        "project_public_members",
+        "project_user_properties",
+        "states",
+        "labels",
+        "estimates",
+        "estimate_points",
+        "cycles",
+        "cycle_issues",
+        "cycle_user_properties",
+        "modules",
+        "module_issues",
+        "module_links",
+        "module_members",
+        "module_user_properties",
+        "intakes",
+        "intake_issues",
+        "project_issue_types"
+      ],
+      "key_files": [
+        "apps/api/plane/db/models/project.py",
+        "apps/api/plane/db/models/module.py",
+        "apps/api/plane/db/models/cycle.py"
+      ]
+    },
+    {
+      "name": "文档、视图与附件",
+      "desc": "项目文档、保存的筛选视图、便签、公开发布和文件。",
+      "tables": [
+        "pages",
+        "project_pages",
+        "page_labels",
+        "page_logs",
+        "page_versions",
+        "issue_views",
+        "analytic_views",
+        "stickies",
+        "deploy_boards",
+        "project_deploy_boards",
+        "file_assets",
+        "exporters",
+        "importers"
+      ],
+      "key_files": [
+        "apps/api/plane/db/models/page.py",
+        "apps/api/plane/db/models/view.py",
+        "apps/api/plane/db/models/analytic.py"
+      ]
+    },
+    {
+      "name": "工作区与用户",
+      "desc": "工作区、成员、账号和个人偏好。",
+      "tables": [
+        "workspaces",
+        "workspace_members",
+        "workspace_member_invites",
+        "workspace_themes",
+        "workspace_user_links",
+        "workspace_user_preferences",
+        "workspace_user_properties",
+        "workspace_home_preferences",
+        "users",
+        "accounts",
+        "profiles",
+        "user_favorites",
+        "user_recent_visits",
+        "user_notification_preferences"
+      ],
+      "key_files": [
+        "apps/api/plane/db/models/workspace.py",
+        "apps/api/plane/db/models/user.py",
+        "apps/api/plane/db/models/favorite.py"
+      ]
+    },
+    {
+      "name": "通知、集成与实例管理",
+      "desc": "通知、对外接口、与 GitHub 和 Slack 的集成，以及整个实例的设置。",
+      "tables": [
+        "github_repositories",
+        "github_repository_syncs",
+        "github_issue_syncs",
+        "github_comment_syncs",
+        "slack_project_syncs",
+        "workspace_integrations",
+        "project_webhooks",
+        "notifications",
+        "email_notification_logs",
+        "webhooks",
+        "webhook_logs",
+        "api_tokens",
+        "api_activity_logs",
+        "instances",
+        "instance_admins",
+        "instance_configurations"
+      ],
+      "key_files": [
+        "apps/api/plane/db/models/integration/github.py",
+        "apps/api/plane/db/models/webhook.py",
+        "apps/api/plane/license/models/instance.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/",
+      "title": "新建任务",
+      "summary": "保存任务、负责人和标签；没有选负责人时使用项目的默认负责人。随后交给后台记录动态、发通知，并推送给外部系统。",
+      "impact": "很多写入发生在后台任务里，不会马上出现。对外接口另有一段新建任务的代码，改规则时两边都要看。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/workspaces/<str:slug>/projects/",
+      "title": "新建项目",
+      "summary": "保存项目和项目代号，把创建人和项目负责人加为成员，再建立一组默认状态。",
+      "impact": "默认状态在这里写死成一批数据，改动只影响之后新建的项目。"
+    },
+    {
+      "entry_id": "task:issue_activities_task.issue_activity",
+      "title": "记录任务动态",
+      "summary": "比较任务修改前后的内容，按改动类型写入动态，再据此通知负责人、订阅者和被提到的人。",
+      "impact": "任务、评论、周期和模块的修改都会触发它。新增任务字段时，如果不在这里补一段，动态里就看不到。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/",
+      "title": "新建周期",
+      "summary": "检查项目和起止日期后保存周期，再通知外部系统。",
+      "impact": "周期的日期决定它是未开始、进行中还是已完成，归档、转移任务和统计图都依赖它。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "界面接口和对外接口是两套代码",
+      "body": "同样的操作在 app 和 api 两个目录里各有一份视图和校验。只改一边会造成界面和外部程序的行为不一致。",
+      "files": [
+        "apps/api/plane/app/views/issue/base.py",
+        "apps/api/plane/api/views/issue.py"
+      ],
+      "tables": [
+        "issues"
+      ]
+    },
+    {
+      "title": "任务编号靠单独的序号表",
+      "body": "项目内的任务编号由序号表生成，批量导入或改保存逻辑时要避免重复。",
+      "files": [
+        "apps/api/plane/db/models/issue.py"
+      ],
+      "tables": [
+        "issue_sequences",
+        "issues"
+      ]
+    },
+    {
+      "title": "几乎每个接口都显示会写调用日志",
+      "body": "这来自统一的请求日志处理，不是业务写入。看影响范围时可以先略过调用日志表。",
+      "files": [],
+      "tables": [
+        "api_activity_logs"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 plane 的图谱，排查如果修改数据表 issues 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/ 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 apps/web/package.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

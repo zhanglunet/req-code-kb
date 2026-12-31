@@ -1,0 +1,250 @@
+{
+  "project": "postiz-app",
+  "repo_slug": "gitroomhq/postiz-app",
+  "source": "llm",
+  "tagline": "自托管的社交媒体排期工具：多平台定时发帖、团队协作、AI 创作和自动回复（NestJS + Next.js + Temporal）",
+  "overview": {
+    "summary": "Postiz 用来管理多个社交媒体账号：在一个日历里写好帖子，定时发到 X、LinkedIn、Instagram、YouTube 等平台。团队成员可以一起审稿和评论，AI 可以帮忙写文案和配图，发出后还能查看效果。它可以自己部署，也有官方托管版本。",
+    "how_it_works": [
+      "团队先连接各平台的账号，每个连接叫一个渠道；授权信息由系统保存并定时更新。",
+      "写帖子时选择一个或多个渠道，按平台分别调整内容，再存草稿、定时或立即发布。",
+      "到了发布时间，由后台流程逐个平台发送；失败会记录原因并通知团队。",
+      "发布后可以按预设规则自动评论、转发或回复，也可以从 RSS 自动生成帖子。",
+      "其他程序可以用公开接口、授权应用或 AI 助手来发帖，走的是同一套发帖规则。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "一个多应用仓库：apps/frontend 是网页，apps/backend 是接口，apps/orchestrator 用 Temporal 执行定时发布等后台流程，apps/extension 是浏览器插件。三者共用 libraries/nestjs-libraries 里的业务、数据访问和各平台对接代码。",
+    "layers": [
+      {
+        "name": "网页（apps/frontend）",
+        "role": "发帖日历、编辑器、媒体库和设置。",
+        "dirs": [
+          "apps/frontend/src"
+        ],
+        "key_files": [
+          "apps/frontend/src/proxy.ts",
+          "apps/frontend/src/components/new-launch/store.ts",
+          "apps/frontend/src/components/new-launch/editor.tsx",
+          "apps/frontend/src/components/ui/icons/index.tsx"
+        ]
+      },
+      {
+        "name": "接口（apps/backend）",
+        "role": "网页接口和对外的公开接口。",
+        "dirs": [
+          "apps/backend/src"
+        ],
+        "key_files": [
+          "apps/backend/src/public-api/routes/v1/public.integrations.controller.ts",
+          "apps/backend/src/api/routes/posts.controller.ts",
+          "apps/backend/src/api/routes/billing.controller.ts",
+          "apps/backend/src/api/routes/integrations.controller.ts"
+        ]
+      },
+      {
+        "name": "后台流程（apps/orchestrator）",
+        "role": "定时发布、自动回复、更新授权、发送邮件。",
+        "dirs": [
+          "apps/orchestrator/src"
+        ],
+        "key_files": [
+          "apps/orchestrator/src/activities/post.activity.ts",
+          "apps/orchestrator/src/activities/clipping.activity.ts",
+          "apps/orchestrator/src/workflows/post-workflows/post.workflow.v1.1.1.ts",
+          "apps/orchestrator/src/workflows/post-workflows/post.workflow.v1.1.2.ts"
+        ]
+      },
+      {
+        "name": "业务与数据访问（libraries）",
+        "role": "帖子、渠道、团队等业务代码，以及各社交平台的对接。",
+        "dirs": [
+          "libraries/nestjs-libraries/src"
+        ],
+        "key_files": [
+          "libraries/nestjs-libraries/src/database/prisma/schema.prisma",
+          "libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts",
+          "libraries/nestjs-libraries/src/database/prisma/integrations/integration.service.ts",
+          "libraries/nestjs-libraries/src/database/prisma/integrations/integration.repository.ts"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "帖子与内容",
+      "desc": "要发布的帖子、标签、媒体文件和常用素材。",
+      "tables": [
+        "Post",
+        "Tags",
+        "TagsPosts",
+        "Media",
+        "Comments",
+        "Sets",
+        "Signatures",
+        "AutoPost",
+        "Errors",
+        "Mentions"
+      ],
+      "key_files": [
+        "libraries/nestjs-libraries/src/database/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "渠道与自动化",
+      "desc": "已连接的社交账号，以及发布后的自动动作。",
+      "tables": [
+        "Integration",
+        "IntegrationsWebhooks",
+        "Customer",
+        "Plugs",
+        "Automation",
+        "AutomationRun",
+        "AutomationOptOut",
+        "ThirdParty",
+        "Webhooks"
+      ],
+      "key_files": [
+        "libraries/nestjs-libraries/src/database/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "团队与用户",
+      "desc": "团队、成员、通知和公告。",
+      "tables": [
+        "Organization",
+        "User",
+        "UserOrganization",
+        "Notifications",
+        "Announcement",
+        "BlockedEmailDomain"
+      ],
+      "key_files": [
+        "libraries/nestjs-libraries/src/database/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "付费与额度",
+      "desc": "套餐、优惠码和 AI 额度。",
+      "tables": [
+        "Subscription",
+        "Credits",
+        "UsedCodes"
+      ],
+      "key_files": [
+        "libraries/nestjs-libraries/src/database/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "外部应用授权",
+      "desc": "让其他程序代表团队使用 Postiz。",
+      "tables": [
+        "OAuthApp",
+        "OAuthAuthorization",
+        "OAuthSelfHostedAuthorization"
+      ],
+      "key_files": [
+        "libraries/nestjs-libraries/src/database/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "视频切片与交易",
+      "desc": "长视频切片，以及买卖双方的消息和订单。",
+      "tables": [
+        "Clipping",
+        "ClippingClip",
+        "Messages",
+        "MessagesGroup",
+        "Orders",
+        "OrderItems"
+      ],
+      "key_files": [
+        "libraries/nestjs-libraries/src/database/prisma/schema.prisma"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /posts",
+      "title": "创建或修改帖子",
+      "summary": "先按每个平台的规则检查内容，确认帖子和自动化属于本团队，再处理短链接、保存帖子和标签，并安排发布。",
+      "impact": "网页、公开接口和 AI 助手都用同一段业务代码，改动会同时影响三处；一次请求可能包含多个平台的帖子。"
+    },
+    {
+      "entry_id": "endpoint:POST /public/v1/posts",
+      "title": "通过公开接口发帖",
+      "summary": "用接口密钥确认团队，之后和网页发帖走同样的检查和保存过程。",
+      "impact": "外部程序依赖它的参数和返回格式，改动时要保持兼容。"
+    },
+    {
+      "entry_id": "endpoint:POST /integrations/social-connect/{integration}",
+      "title": "连接一个社交账号",
+      "summary": "核对授权请求是否有效且没有被用过，向平台换取授权，然后保存渠道和头像。",
+      "impact": "这里处理的是平台授权信息，状态校验少一步就可能把账号连到别人的团队。"
+    },
+    {
+      "entry_id": "endpoint:POST /automations",
+      "title": "建立自动回复",
+      "summary": "检查功能是否开放、套餐是否包含、数量是否超限，再保存触发关键词、公开回复和私信内容。",
+      "impact": "自动化建立后不能换平台，因为帖子已经和它绑定；改校验时要考虑已有的自动化。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "帖子表牵连所有功能",
+      "body": "发帖、日历、统计、自动化和评论都读写帖子表。改状态字段时，要同时核对接口和后台发布流程。",
+      "files": [
+        "libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts",
+        "libraries/nestjs-libraries/src/database/prisma/posts/posts.repository.ts"
+      ],
+      "tables": [
+        "Post",
+        "Integration"
+      ]
+    },
+    {
+      "title": "到点发布由另一个程序完成",
+      "body": "真正发到平台的动作在后台流程里，图谱没有把接口和流程连起来。发布失败要从后台流程查起。",
+      "files": [
+        "apps/orchestrator/src/activities/post.activity.ts"
+      ],
+      "tables": [
+        "Post",
+        "Errors"
+      ]
+    },
+    {
+      "title": "登录校验会读团队和套餐",
+      "body": "大多数接口都先确认用户、团队和套餐，所以这几张表的读取方很多，不代表每个接口都在用它们做业务。",
+      "files": [],
+      "tables": [
+        "Organization",
+        "User",
+        "UserOrganization",
+        "Subscription"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 postiz-app 的图谱，排查如果修改数据表 Post 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /posts 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 libraries/react-shared-libraries/src/translation/locales/en/translation.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

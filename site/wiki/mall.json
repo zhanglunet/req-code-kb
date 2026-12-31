@@ -1,0 +1,253 @@
+{
+  "project": "mall",
+  "repo_slug": "macrozheng/mall",
+  "source": "llm",
+  "tagline": "前台商城加后台管理的完整电商系统：商品、购物车、订单、促销、会员和权限（Spring Boot + MyBatis）",
+  "overview": {
+    "summary": "mall 是一套完整的电商系统后端，国内学习和二次开发用得很多。商城一侧有首页推荐、商品搜索、购物车、下单、支付和会员中心，后台一侧有商品、订单、促销、优惠券、内容和权限管理。它把一家网上商店从上架商品到卖出、退货的主要流程都做了出来。",
+    "how_it_works": [
+      "运营人员在后台建立品牌、分类和商品，设置规格库存、会员价、阶梯价、满减和优惠券，并安排首页推荐和秒杀活动。",
+      "会员在商城浏览和搜索商品、加入购物车；购物车会按促销规则算出优惠后的价格。",
+      "下单时检查库存、优惠券和积分，锁定库存并生成订单；同时发出一条延迟消息，超时没付款就自动取消。",
+      "取消订单时释放锁定的库存，退回优惠券和积分；付款后由后台发货，售后走退货申请。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "Maven 多模块工程：后台接口 mall-admin、商城接口 mall-portal、商品搜索 mall-search 各自独立运行，共用 mall-mbg 里自动生成的数据访问代码，以及 mall-common 和 mall-security 的公共能力。收藏、关注和浏览记录存在 MongoDB，商品搜索存在 Elasticsearch。",
+    "layers": [
+      {
+        "name": "后台管理接口（mall-admin）",
+        "role": "商品、订单、促销、内容和权限管理的接口。",
+        "dirs": [
+          "mall-admin"
+        ],
+        "key_files": [
+          "mall-admin/src/main/java/com/macro/mall/controller/UmsAdminController.java",
+          "mall-admin/src/main/java/com/macro/mall/controller/PmsProductController.java",
+          "mall-admin/src/main/java/com/macro/mall/controller/UmsRoleController.java",
+          "mall-admin/src/main/java/com/macro/mall/controller/PmsBrandController.java"
+        ]
+      },
+      {
+        "name": "商城接口（mall-portal）",
+        "role": "会员、购物车、下单、支付、优惠券和首页内容的接口，也处理订单超时取消。",
+        "dirs": [
+          "mall-portal"
+        ],
+        "key_files": [
+          "mall-portal/src/main/java/com/macro/mall/portal/controller/OmsPortalOrderController.java",
+          "mall-portal/src/main/java/com/macro/mall/portal/controller/OmsCartItemController.java",
+          "mall-portal/src/main/java/com/macro/mall/portal/controller/HomeController.java",
+          "mall-portal/src/main/java/com/macro/mall/portal/controller/UmsMemberController.java"
+        ]
+      },
+      {
+        "name": "商品搜索（mall-search）",
+        "role": "把商品同步到 Elasticsearch，提供搜索和推荐。",
+        "dirs": [
+          "mall-search"
+        ],
+        "key_files": [
+          "mall-search/src/main/java/com/macro/mall/search/controller/EsProductController.java",
+          "mall-search/src/main/java/com/macro/mall/search/service/impl/EsProductServiceImpl.java",
+          "mall-search/src/main/java/com/macro/mall/search/service/EsProductService.java",
+          "mall-search/src/main/java/com/macro/mall/search/domain/EsProduct.java"
+        ]
+      },
+      {
+        "name": "数据访问与公共能力（mall-mbg、mall-common、mall-security）",
+        "role": "自动生成的表模型和查询，以及统一返回、登录认证等公共代码。",
+        "dirs": [
+          "mall-mbg",
+          "mall-common",
+          "mall-security"
+        ],
+        "key_files": [
+          "mall-mbg/src/main/java/com/macro/mall/model/OmsOrderExample.java",
+          "mall-mbg/src/main/java/com/macro/mall/model/PmsProductExample.java",
+          "mall-common/src/main/java/com/macro/mall/common/service/RedisService.java",
+          "mall-common/src/main/java/com/macro/mall/common/service/impl/RedisServiceImpl.java",
+          "mall-security/src/main/java/com/macro/mall/security/util/JwtTokenUtil.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "商品",
+      "desc": "商品、规格库存、品牌、分类和参数，以及各种价格规则。",
+      "tables": [
+        "pms_product",
+        "pms_sku_stock",
+        "pms_brand",
+        "pms_product_category",
+        "pms_product_attribute",
+        "pms_product_attribute_category",
+        "pms_product_attribute_value",
+        "pms_product_category_attribute_relation",
+        "pms_member_price",
+        "pms_product_ladder",
+        "pms_product_full_reduction",
+        "pms_product_vertify_record",
+        "pms"
+      ],
+      "key_files": [
+        "mall-search/src/main/java/com/macro/mall/search/domain/EsProduct.java"
+      ]
+    },
+    {
+      "name": "订单与售后",
+      "desc": "购物车、订单、订单商品、操作记录和退货申请。",
+      "tables": [
+        "oms_cart_item",
+        "oms_order",
+        "oms_order_item",
+        "oms_order_operate_history",
+        "oms_order_return_apply",
+        "oms_order_return_reason",
+        "oms_order_setting",
+        "oms_company_address"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "促销与首页推荐",
+      "desc": "优惠券、秒杀，以及首页上的广告、品牌、新品和专题。",
+      "tables": [
+        "sms_coupon",
+        "sms_coupon_history",
+        "sms_coupon_product_relation",
+        "sms_coupon_product_category_relation",
+        "sms_flash_promotion",
+        "sms_flash_promotion_session",
+        "sms_flash_promotion_product_relation",
+        "sms_home_advertise",
+        "sms_home_brand",
+        "sms_home_new_product",
+        "sms_home_recommend_product",
+        "sms_home_recommend_subject"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "会员与内容",
+      "desc": "会员资料、等级、地址、积分规则，会员的收藏和足迹，以及专题和优选内容。",
+      "tables": [
+        "ums_member",
+        "ums_member_level",
+        "ums_member_receive_address",
+        "ums_integration_consume_setting",
+        "memberBrandAttention",
+        "memberProductCollection",
+        "memberReadHistory",
+        "cms_subject",
+        "cms_subject_product_relation",
+        "cms_prefrence_area",
+        "cms_prefrence_area_product_relation"
+      ],
+      "key_files": [
+        "mall-portal/src/main/java/com/macro/mall/portal/domain/MemberBrandAttention.java",
+        "mall-portal/src/main/java/com/macro/mall/portal/domain/MemberProductCollection.java",
+        "mall-portal/src/main/java/com/macro/mall/portal/domain/MemberReadHistory.java"
+      ]
+    },
+    {
+      "name": "后台账号与权限",
+      "desc": "后台管理员、角色，以及角色能用的菜单和接口。",
+      "tables": [
+        "ums_admin",
+        "ums_admin_login_log",
+        "ums_admin_role_relation",
+        "ums_role",
+        "ums_menu",
+        "ums_role_menu_relation",
+        "ums_resource",
+        "ums_resource_category",
+        "ums_role_resource_relation"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /order/generateOrder",
+      "title": "会员提交订单",
+      "summary": "检查收货地址和库存，算出促销、优惠券和积分抵扣，锁定库存后写入订单和订单商品，再更新优惠券状态、扣积分、清掉购物车里已下单的商品，最后发出超时取消的延迟消息。",
+      "impact": "商城里最复杂的一条链路，一次要改六张表。改价格计算时要同时核对取消订单，否则库存、优惠券和积分会对不上。"
+    },
+    {
+      "entry_id": "message:CancelOrderReceiver.handle",
+      "title": "超时未付款自动取消订单",
+      "summary": "收到延迟消息后，如果订单仍未付款，就把它关闭，释放锁定的库存，退回优惠券和积分。",
+      "impact": "它和提交订单成对出现：下单多占用一种资源，这里就要多释放一种。"
+    },
+    {
+      "entry_id": "endpoint:POST /product/update/{id}",
+      "title": "后台修改商品",
+      "summary": "更新商品本身，再把会员价、阶梯价、满减、参数、专题和优选关联先删后加，并更新规格库存。",
+      "impact": "保存时是整组替换，前端少传一组数据就会把原来的清空；改表单或加关联表时要特别小心。"
+    },
+    {
+      "entry_id": "endpoint:POST /alipay/notify",
+      "title": "支付宝付款通知",
+      "summary": "支付宝异步通知付款结果后，把订单改为已付款，并扣减真实库存。",
+      "impact": "付款通知可能重复到达，改动时要确认重复处理不会多扣库存。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "价格和库存规则分散在下单、取消、支付三处",
+      "body": "锁定、释放和扣减库存分别在不同的链路里，优惠券和积分也是。只改一处容易造成超卖或少退。",
+      "files": [
+        "mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java"
+      ],
+      "tables": [
+        "pms_sku_stock",
+        "sms_coupon_history",
+        "ums_member"
+      ]
+    },
+    {
+      "title": "数据访问代码大多是自动生成的",
+      "body": "mall-mbg 里的模型和映射由工具按表结构生成，手工修改会在下次生成时被覆盖。",
+      "files": [
+        "mall-mbg/src/main/java/com/macro/mall/Generator.java"
+      ],
+      "tables": [
+        "pms_product",
+        "oms_order"
+      ]
+    },
+    {
+      "title": "商品有两份数据",
+      "body": "搜索用的是 Elasticsearch 里的副本。图谱只看到搜索模块自己的导入和删除接口，后台改商品后副本是否跟着更新，要另外确认。",
+      "files": [],
+      "tables": [
+        "pms",
+        "pms_product"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 mall 的图谱，排查如果修改数据表 pms_sku_stock 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /order/generateOrder 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请梳理 mall 中「商品」涉及的核心数据表与主要对外入口。"
+  ]
+}

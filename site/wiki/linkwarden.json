@@ -1,0 +1,213 @@
+{
+  "project": "linkwarden",
+  "repo_slug": "linkwarden/linkwarden",
+  "source": "llm",
+  "tagline": "自托管的网页收藏与存档工具，支持收藏集协作、标签、划线笔记和全文搜索（Next.js + Prisma）",
+  "overview": {
+    "summary": "Linkwarden 用来收藏网页、文章和文件，并把内容保存下来，避免原网页失效后看不到。收藏的链接可以放进文件夹式的收藏集，加标签，在文章里划线做笔记，也能和别人共享或公开。它可以自己部署，除了网页，还有浏览器插件和手机应用。",
+    "how_it_works": [
+      "用户用网页、浏览器插件或手机保存一个链接，选择收藏集和标签；没选时放进默认的收藏集。",
+      "链接先保存成功，后台程序再逐个处理：截图、存 PDF、存单个网页文件，并提取可阅读的正文。",
+      "处理完的内容会进入搜索索引；开启 AI 后，还能按正文自动加标签。",
+      "收藏集可以邀请别人一起使用，每个成员能否新增、修改、删除分别设置；也可以公开给任何人看。",
+      "订阅 RSS 后，后台会定时把新文章自动存成链接。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "一个前后端一体的多应用仓库：apps/web 是网站和接口，apps/worker 是负责存档、索引和订阅的后台程序，apps/mobile 和 apps/extension 是手机应用和浏览器插件，它们共用 packages 里的数据模型、文件存储和校验规则。",
+    "layers": [
+      {
+        "name": "网站与接口（apps/web）",
+        "role": "页面、接口地址，以及链接、收藏集、标签等业务处理。",
+        "dirs": [
+          "apps/web/pages",
+          "apps/web/lib/api",
+          "apps/web/components"
+        ],
+        "key_files": [
+          "apps/web/pages/api/v1/links/index.ts",
+          "apps/web/pages/api/v1/users/[id]/index.ts",
+          "apps/web/lib/api/authProviders.ts",
+          "apps/web/lib/api/searchQueryBuilder.ts",
+          "apps/web/components/LinkViews/Links.tsx"
+        ]
+      },
+      {
+        "name": "后台处理（apps/worker）",
+        "role": "网页存档、自动标签、搜索索引、RSS 订阅。",
+        "dirs": [
+          "apps/worker"
+        ],
+        "key_files": [
+          "apps/worker/workers/indexCleanup.ts",
+          "apps/worker/lib/preservationScheme/clearCookieBanners.ts",
+          "apps/worker/lib/preservationScheme/hideAds.ts",
+          "apps/worker/lib/getLinkBatchFairly.ts"
+        ]
+      },
+      {
+        "name": "手机应用与浏览器插件",
+        "role": "手机上浏览和保存，浏览器里一键收藏。",
+        "dirs": [
+          "apps/mobile",
+          "apps/extension"
+        ],
+        "key_files": [
+          "apps/mobile/lib/offlineSync.ts",
+          "apps/mobile/lib/cache.ts",
+          "apps/extension/src/hooks/useToast.ts",
+          "apps/extension/src/@/components/ui/DropDownMenu.tsx"
+        ]
+      },
+      {
+        "name": "共用代码（packages）",
+        "role": "数据表定义、文件存储、校验规则和前端取数方法。",
+        "dirs": [
+          "packages"
+        ],
+        "key_files": [
+          "packages/router/links.tsx",
+          "packages/prisma/schema.prisma",
+          "packages/lib/schemaValidation.ts",
+          "packages/router/tags.tsx"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "链接与整理",
+      "desc": "收藏的链接，以及收藏集、标签和划线。",
+      "tables": [
+        "Link",
+        "Collection",
+        "Tag",
+        "Highlight",
+        "RssSubscription"
+      ],
+      "key_files": [
+        "packages/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "协作与界面",
+      "desc": "谁能使用哪个收藏集，以及首页看板的布局。",
+      "tables": [
+        "UsersAndCollections",
+        "DashboardSection"
+      ],
+      "key_files": [
+        "packages/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "账号与登录",
+      "desc": "用户、第三方登录、会话，以及邮件验证和重置密码。",
+      "tables": [
+        "User",
+        "Account",
+        "Session",
+        "VerificationToken",
+        "EmailVerificationCode",
+        "PasswordResetToken"
+      ],
+      "key_files": [
+        "packages/prisma/schema.prisma"
+      ]
+    },
+    {
+      "name": "访问令牌与订阅付费",
+      "desc": "给插件和手机使用的令牌，以及托管版的付费信息。",
+      "tables": [
+        "AccessToken",
+        "Subscription"
+      ],
+      "key_files": [
+        "packages/prisma/schema.prisma"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/v1/links",
+      "title": "收藏一个链接",
+      "summary": "确认收藏集可用，按用户设置检查是否重复，再看是否超过数量上限；抓取网页标题和类型后保存链接，标签不存在就顺便建立。",
+      "impact": "保存时就要访问目标网址，网址是否安全的检查也在这里。存档由后台程序稍后完成，保存成功不代表已经存档。"
+    },
+    {
+      "entry_id": "endpoint:PUT /api/v1/links/{id}/archive",
+      "title": "重新存档",
+      "summary": "确认有修改权限后，清空旧的存档状态并删除旧文件，由后台程序重新处理。",
+      "impact": "旧文件会先被删除；如果原网页已经打不开，就可能丢掉原来的存档，改动这里要谨慎。"
+    },
+    {
+      "entry_id": "endpoint:PUT /api/v1/tags/merge",
+      "title": "合并标签",
+      "summary": "找出带有这些标签的链接，删除旧标签，建立新标签并重新挂上，再让这些链接重新进入搜索索引。",
+      "impact": "删除和新建放在同一个事务里，拆开会导致链接丢标签。"
+    },
+    {
+      "entry_id": "endpoint:GET /api/v1/search",
+      "title": "搜索收藏",
+      "summary": "先算出用户能看到哪些收藏集，再按关键词、标签和排序条件查找；配置了 Meilisearch 时用它搜索。",
+      "impact": "有数据库和 Meilisearch 两条搜索路径，权限条件两边都要正确，改一处要对照另一处。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "权限判断集中在收藏集和成员表",
+      "body": "几乎每个读写链接的接口都要先看用户是不是主人或有权限的成员。改成员权限会影响链接、标签、搜索和存档。",
+      "files": [
+        "apps/web/lib/api/verifyUser.ts"
+      ],
+      "tables": [
+        "Collection",
+        "UsersAndCollections",
+        "User"
+      ]
+    },
+    {
+      "title": "登录校验会顺带更新付费状态",
+      "body": "校验用户的公共代码会查询并可能更新订阅，所以很多只读接口也显示会写付费信息表。",
+      "files": [
+        "apps/web/lib/api/verifyUser.ts"
+      ],
+      "tables": [
+        "Subscription"
+      ]
+    },
+    {
+      "title": "存档和搜索由另一个程序完成",
+      "body": "网站只改状态，后台程序按状态挑出要处理的链接。改链接的状态字段时，两边要一起改。",
+      "files": [
+        "apps/worker/workers/linkProcessing.ts",
+        "apps/worker/workers/linkIndexing.ts"
+      ],
+      "tables": [
+        "Link"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 linkwarden 的图谱，排查如果修改数据表 Collection 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/v1/links 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 apps/web/package.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

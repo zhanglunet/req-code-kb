@@ -234,7 +234,8 @@ class _Reader:
             if (line, shown[:_SHOWN_SQL]) not in step.sql:
                 step.sql.append((line, shown[:_SHOWN_SQL]))
             for table, how in tables_in(text):
-                step.tables.setdefault((table, how, "sql"), set()).add(line)
+                if table not in self.tables.named(path):
+                    step.tables.setdefault((table, how, "sql"), set()).add(line)
         if not units and not found and not given and not any(
                 v.kind in ("ext", "list", "of list", "fn") for v in values) and called in self.names \
                 and callee[0] == ".":

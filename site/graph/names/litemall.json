@@ -1,0 +1,138 @@
+{
+ "litemall_ad": [
+  "首页广告",
+  "首页的轮播图"
+ ],
+ "litemall_address": [
+  "收货地址",
+  "顾客保存的地址"
+ ],
+ "litemall_admin": [
+  "管理员",
+  "后台账号"
+ ],
+ "litemall_aftersale": [
+  "售后申请",
+  "退货退款申请"
+ ],
+ "litemall_brand": [
+  "品牌制造商",
+  "商品的品牌或厂商"
+ ],
+ "litemall_cart": [
+  "购物车",
+  "顾客加入的商品"
+ ],
+ "litemall_category": [
+  "商品分类",
+  "商品的层级分类"
+ ],
+ "litemall_collect": [
+  "收藏",
+  "顾客收藏的商品或专题"
+ ],
+ "litemall_comment": [
+  "评价",
+  "顾客对商品或专题的评论"
+ ],
+ "litemall_coupon": [
+  "优惠券",
+  "优惠券和使用条件"
+ ],
+ "litemall_coupon_user": [
+  "顾客的优惠券",
+  "领取和使用情况"
+ ],
+ "litemall_feedback": [
+  "意见反馈",
+  "顾客提交的问题和建议"
+ ],
+ "litemall_footprint": [
+  "浏览足迹",
+  "顾客看过的商品"
+ ],
+ "litemall_goods": [
+  "商品",
+  "店里出售的商品"
+ ],
+ "litemall_goods_attribute": [
+  "商品参数",
+  "材质、尺寸等说明"
+ ],
+ "litemall_goods_product": [
+  "货品库存",
+  "每种规格组合的价格和库存"
+ ],
+ "litemall_goods_specification": [
+  "商品规格",
+  "颜色、尺码等可选项"
+ ],
+ "litemall_groupon": [
+  "团购参与记录",
+  "谁开团、谁参团"
+ ],
+ "litemall_groupon_rules": [
+  "团购规则",
+  "哪些商品可团购、几人成团"
+ ],
+ "litemall_issue": [
+  "常见问题",
+  "帮助中心的问答"
+ ],
+ "litemall_keyword": [
+  "搜索关键词",
+  "搜索框的热门词"
+ ],
+ "litemall_log": [
+  "后台操作日志",
+  "管理员做过的操作"
+ ],
+ "litemall_notice": [
+  "后台通知",
+  "发给管理员的通知"
+ ],
+ "litemall_notice_admin": [
+  "通知接收记录",
+  "管理员是否已读通知"
+ ],
+ "litemall_order": [
+  "订单",
+  "顾客的一次购买"
+ ],
+ "litemall_order_goods": [
+  "订单商品",
+  "订单里的每件商品"
+ ],
+ "litemall_permission": [
+  "角色权限",
+  "角色能做哪些操作"
+ ],
+ "litemall_region": [
+  "行政区域",
+  "省市区数据"
+ ],
+ "litemall_role": [
+  "后台角色",
+  "一组后台权限"
+ ],
+ "litemall_search_history": [
+  "搜索历史",
+  "顾客搜过的词"
+ ],
+ "litemall_storage": [
+  "上传文件",
+  "图片等文件的记录"
+ ],
+ "litemall_system": [
+  "系统设置",
+  "运费、超时时间等参数"
+ ],
+ "litemall_topic": [
+  "专题",
+  "图文推荐内容"
+ ],
+ "litemall_user": [
+  "顾客",
+  "商城的顾客账号"
+ ]
+}

@@ -1,0 +1,280 @@
+{
+  "project": "paperless-ngx",
+  "repo_slug": "paperless-ngx/paperless-ngx",
+  "source": "llm",
+  "tagline": "自托管的文档管理系统：文字识别、自动归类、全文搜索和自动流程（Django + Celery + Angular）",
+  "overview": {
+    "summary": "Paperless-ngx 用来管理扫描件、账单、合同等文件。把文件扫描、上传或用邮件发进来，它会识别文字，保存成可搜索的 PDF，并自动判断来自谁、属于哪类、该加什么标签。之后按内容或条件就能找到文件，也可以给家人或同事设置查看权限。",
+    "how_it_works": [
+      "文件从三个地方进来：网页或接口上传、放进指定文件夹、邮箱收件规则。",
+      "后台任务依次检查文件、识别条形码、执行自动流程，再提取文字并生成存档文件；内容重复的会被拦下。",
+      "系统根据已归档文件训练分类器，用来给新文件自动选往来单位、类型、标签和存放路径。",
+      "用户按全文、标签和自定义字段查找，把常用条件存成视图，也可以批量修改、合并或分享文件。",
+      "自动流程可以在文件进入、修改或到期时触发，自动改属性、发邮件或通知其他系统。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "src 是 Django 后端：documents 负责文档主体，paperless_mail 负责邮箱，paperless 负责设置和登录，paperless_ai 负责 AI 建议。src-ui 是 Angular 前端。耗时的文字识别、训练和收邮件都交给 Celery 后台执行。",
+    "layers": [
+      {
+        "name": "前端（src-ui）",
+        "role": "文档列表、详情、设置和自动流程的界面。",
+        "dirs": [
+          "src-ui/src/app"
+        ],
+        "key_files": []
+      },
+      {
+        "name": "文档核心（src/documents）",
+        "role": "文档接口、处理流程、分类、搜索、权限和自动流程。",
+        "dirs": [
+          "src/documents"
+        ],
+        "key_files": [
+          "src/documents/serialisers.py",
+          "src/documents/models.py",
+          "src/documents/views.py",
+          "src/documents/filters.py"
+        ]
+      },
+      {
+        "name": "邮箱收件（src/paperless_mail）",
+        "role": "邮箱账号、收件规则和已处理邮件。",
+        "dirs": [
+          "src/paperless_mail"
+        ],
+        "key_files": [
+          "src/paperless_mail/mail.py",
+          "src/paperless_mail/models.py",
+          "src/paperless_mail/serialisers.py",
+          "src/paperless_mail/oauth.py"
+        ]
+      },
+      {
+        "name": "系统设置与登录（src/paperless）",
+        "role": "全局配置、用户与登录、文件解析器。",
+        "dirs": [
+          "src/paperless"
+        ],
+        "key_files": [
+          "src/paperless/urls.py",
+          "src/paperless/settings/custom.py",
+          "src/paperless/views.py",
+          "src/paperless/serialisers.py"
+        ]
+      },
+      {
+        "name": "AI 功能（src/paperless_ai）",
+        "role": "按内容给出归类建议，以及和文档对话。",
+        "dirs": [
+          "src/paperless_ai"
+        ],
+        "key_files": [
+          "src/paperless_ai/vector_store.py",
+          "src/paperless_ai/tables.py",
+          "src/paperless_ai/indexing.py",
+          "src/paperless_ai/chat.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "文档与归类",
+      "desc": "文件本身，以及往来单位、类型、标签、存放路径等归类信息。",
+      "tables": [
+        "documents_document",
+        "documents_correspondent",
+        "documents_documenttype",
+        "documents_tag",
+        "documents_document_tags",
+        "documents_storagepath",
+        "documents_customfield",
+        "documents_documentbarcode",
+        "documents_ocrtemplate",
+        "documents_ocrtemplatezone"
+      ],
+      "key_files": [
+        "src/documents/models.py"
+      ]
+    },
+    {
+      "name": "查找与分享",
+      "desc": "保存的视图、界面设置和分享文件包。",
+      "tables": [
+        "documents_savedview",
+        "documents_savedviewfilterrule",
+        "documents_uisettings",
+        "documents_sharelinkbundle",
+        "documents_sharelinkbundle_documents"
+      ],
+      "key_files": [
+        "src/documents/models.py"
+      ]
+    },
+    {
+      "name": "自动流程",
+      "desc": "什么情况下触发，触发后做什么。",
+      "tables": [
+        "documents_workflow",
+        "documents_workflow_triggers",
+        "documents_workflow_actions",
+        "documents_workflowtrigger",
+        "documents_workflowaction",
+        "documents_workflowactionemail",
+        "documents_workflowactionwebhook",
+        "documents_workflowtrigger_filter_has_tags",
+        "documents_workflowtrigger_filter_has_all_tags",
+        "documents_workflowtrigger_filter_has_not_tags",
+        "documents_workflowtrigger_filter_has_any_correspondents",
+        "documents_workflowtrigger_filter_has_not_correspondents",
+        "documents_workflowtrigger_filter_has_any_document_types",
+        "documents_workflowtrigger_filter_has_not_document_types",
+        "documents_workflowtrigger_filter_has_any_storage_paths",
+        "documents_workflowtrigger_filter_has_not_storage_paths",
+        "documents_workflowaction_assign_tags",
+        "documents_workflowaction_assign_custom_fields",
+        "documents_workflowaction_assign_view_users",
+        "documents_workflowaction_assign_view_groups",
+        "documents_workflowaction_assign_change_users",
+        "documents_workflowaction_assign_change_groups",
+        "documents_workflowaction_remove_tags",
+        "documents_workflowaction_remove_correspondents",
+        "documents_workflowaction_remove_document_types",
+        "documents_workflowaction_remove_storage_paths",
+        "documents_workflowaction_remove_custom_fields",
+        "documents_workflowaction_remove_owners",
+        "documents_workflowaction_remove_view_users",
+        "documents_workflowaction_remove_view_groups",
+        "documents_workflowaction_remove_change_users",
+        "documents_workflowaction_remove_change_groups"
+      ],
+      "key_files": [
+        "src/documents/models.py"
+      ]
+    },
+    {
+      "name": "邮箱收件",
+      "desc": "从邮箱里自动取附件的账号、规则和记录。",
+      "tables": [
+        "paperless_mail_mailaccount",
+        "paperless_mail_mailrule",
+        "paperless_mail_mailrule_assign_tags",
+        "paperless_mail_processedmail"
+      ],
+      "key_files": [
+        "src/paperless_mail/models.py"
+      ]
+    },
+    {
+      "name": "用户、权限与系统",
+      "desc": "账号和用户组、系统设置、后台任务，以及 AI 检索用的索引。",
+      "tables": [
+        "auth_user",
+        "auth_group",
+        "auth_permission",
+        "auth_user_groups",
+        "auth_user_user_permissions",
+        "auth_group_permissions",
+        "authtoken_token",
+        "django_content_type",
+        "django_session",
+        "paperless_applicationconfiguration",
+        "documents_paperlesstask",
+        "document_chunks",
+        "document_meta",
+        "index_meta",
+        "sqlite_master"
+      ],
+      "key_files": [
+        "src/paperless/models.py",
+        "src/documents/models.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/documents/post_document/",
+      "title": "上传文档",
+      "summary": "检查上传权限和填写的归类信息，把文件放到临时目录，然后交给后台任务处理，立刻返回任务编号。",
+      "impact": "这里返回成功只表示已经排队。真正的识别和归档在后台任务里，排查问题要看任务结果。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/documents/bulk_edit/",
+      "title": "批量修改文档",
+      "summary": "确认每份文档都有修改权限，再按选择的操作批量改标签、类型、权限，或者合并、拆分、删除。",
+      "impact": "一个接口承担了很多种操作，影响的表也多；增加操作时要检查权限规则是否一致。"
+    },
+    {
+      "entry_id": "schedule:paperless_mail.tasks.process_mail_accounts",
+      "title": "定时收取邮箱里的文件",
+      "summary": "逐个检查有启用规则的邮箱，按规则找出邮件，把附件交给文档处理，并记录处理过的邮件，避免重复。",
+      "impact": "同一时间只允许一次收件在跑，改动时要保留这个锁，否则附件可能被重复导入。"
+    },
+    {
+      "entry_id": "endpoint:GET /api/search/",
+      "title": "全局搜索",
+      "summary": "同时在文档、标签、往来单位、保存的视图、邮箱规则等内容里查找，只返回当前用户有权看到的结果。",
+      "impact": "每一类结果都要单独做权限过滤，增加新的搜索对象时不要漏掉。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "从上传到归档的链路在图谱里断开",
+      "body": "文件处理由一组插件按名单依次执行，静态分析认不出具体调用，所以“处理文件”这个任务看不到它写入文档表。改处理流程时请直接看这两个文件。",
+      "files": [
+        "src/documents/tasks.py",
+        "src/documents/consumer.py"
+      ],
+      "tables": [
+        "documents_document"
+      ]
+    },
+    {
+      "title": "改标签和自动流程的表要看两边",
+      "body": "自动流程的触发条件和动作通过二十多张关联表连到标签、类型、用户等。删除或合并标签前，要检查自动流程是否在使用。",
+      "files": [
+        "src/documents/models.py"
+      ],
+      "tables": [
+        "documents_workflowtrigger",
+        "documents_workflowaction",
+        "documents_tag"
+      ]
+    },
+    {
+      "title": "权限分全局和单份文档两层",
+      "body": "除了账号权限，每份文档还有自己的查看和修改授权。新增接口时两层都要检查。",
+      "files": [
+        "src/documents/permissions.py"
+      ],
+      "tables": [
+        "auth_user",
+        "auth_group",
+        "auth_permission"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 paperless-ngx 的图谱，排查如果修改数据表 documents_document 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/documents/post_document/ 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 src-ui/package.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

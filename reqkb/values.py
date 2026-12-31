@@ -418,6 +418,9 @@ class Project:
         owner = method[0], self.files[method[0]].top.get(qualname.rpartition(".")[0], -1)
         if owner == key or owner[1] < 0:
             return False
+        if qualname.rpartition(".")[2] in ("save", "delete") and any(
+                base.startswith("django.db.models") for base in self.bases(key)[1]):
+            return True  # of an abstract model: which table it writes is told by the class
         if (key, owner) not in self._changing:
             above = self.bases(owner)[0]
             names: set[str] = set()

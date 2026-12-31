@@ -1,0 +1,265 @@
+{
+  "project": "paicoding",
+  "repo_slug": "itwanger/paicoding",
+  "source": "llm",
+  "tagline": "技术派社区系统：文章、专栏教程、评论、付费阅读和 AI 助手（Spring Boot + MyBatis-Plus + Redis）",
+  "overview": {
+    "summary": "技术派（paicoding）是一套技术社区网站。用户可以发表文章、阅读专栏教程、评论、点赞、收藏、关注作者，也可以付费解锁文章，还能和 AI 助手对话。管理员在后台审核文章、整理专栏和配置网站。",
+    "how_it_works": [
+      "用户用账号密码、微信等方式登录，登录成功和失败都会留下记录。",
+      "作者写好文章提交，系统检查敏感词；不在白名单里的作者，文章要先审核再公开。",
+      "读者阅读、点赞、收藏和评论，这些行为记在“足迹”里，并给作者发通知。",
+      "付费文章会生成一条支付记录，支付平台回传结果后才解锁。",
+      "文章可以编进专栏，按章节顺序组成教程；管理员在后台管理这些内容。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "一个分成多个模块的 Spring Boot 程序：web 模块放页面和接口，service 模块放业务，core 放缓存、工具等公共能力，api 放各模块共用的数据格式，ui 是网页模板。每个请求都先经过一个过滤器，用来识别登录用户并统计访问。",
+    "layers": [
+      {
+        "name": "网页和接口（paicoding-web）",
+        "role": "前台页面、小程序接口、管理后台接口和定时任务。",
+        "dirs": [
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/front",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/admin"
+        ],
+        "key_files": [
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/front/miniprogram/rest/WxMiniProgramRestController.java",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/front/comment/rest/CommentRestController.java",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/admin/rest/ColumnSettingRestController.java",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/admin/rest/ArticleSettingRestController.java"
+        ]
+      },
+      {
+        "name": "请求入口处理（hook、global）",
+        "role": "识别用户、统计访问和处理统一的页面信息。",
+        "dirs": [
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/hook",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/global"
+        ],
+        "key_files": [
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/hook/filter/ReqRecordFilter.java",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/hook/filter/BodyReaderHttpServletRequestWrapper.java",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/global/SeoInjectService.java",
+          "paicoding-web/src/main/java/com/github/paicoding/forum/web/global/ForumExceptionHandler.java"
+        ]
+      },
+      {
+        "name": "业务服务（paicoding-service）",
+        "role": "文章、评论、用户、支付、AI 对话等业务。",
+        "dirs": [
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/article",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/comment",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/user",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/pay",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/chatai"
+        ],
+        "key_files": [
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/service/search/impl/ArticleSearchServiceImpl.java",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/service/impl/ColumnSettingServiceImpl.java",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/comment/service/impl/CommentReadServiceImpl.java",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/comment/repository/dao/CommentDao.java",
+          "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/service/audit/LoginAuditServiceImpl.java"
+        ]
+      },
+      {
+        "name": "公共能力（paicoding-core）",
+        "role": "缓存、图片、敏感词和各种工具。",
+        "dirs": [
+          "paicoding-core/src/main/java"
+        ],
+        "key_files": [
+          "paicoding-core/src/main/java/com/github/paicoding/forum/core/cache/RedisClient.java",
+          "paicoding-core/src/main/java/com/github/paicoding/forum/core/util/StrUtil.java",
+          "paicoding-core/src/main/java/com/github/paicoding/forum/core/async/AsyncUtil.java",
+          "paicoding-core/src/main/java/com/github/paicoding/forum/core/senstive/SensitiveService.java"
+        ]
+      },
+      {
+        "name": "页面模板（paicoding-ui）",
+        "role": "网页的模板和静态资源。",
+        "dirs": [
+          "paicoding-ui/src/main/resources"
+        ],
+        "key_files": []
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "文章",
+      "desc": "文章、正文、版本、标签、分类和付费记录。",
+      "tables": [
+        "article",
+        "article_detail",
+        "article_edition",
+        "article_tag",
+        "article_pay_record",
+        "category",
+        "tag",
+        "read_count",
+        "image_dimension"
+      ],
+      "key_files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/repository/entity/ArticleDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/repository/entity/ArticleDetailDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/repository/entity/ArticleEditionDO.java"
+      ]
+    },
+    {
+      "name": "专栏教程",
+      "desc": "专栏，以及里面的文章和分组。",
+      "tables": [
+        "column_info",
+        "column_article",
+        "column_article_group"
+      ],
+      "key_files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/repository/entity/ColumnInfoDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/repository/entity/ColumnArticleDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/repository/entity/ColumnArticleGroupDO.java"
+      ]
+    },
+    {
+      "name": "互动",
+      "desc": "评论、足迹、关注和通知。",
+      "tables": [
+        "comment",
+        "user_foot",
+        "user_relation",
+        "notify_msg"
+      ],
+      "key_files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/comment/repository/entity/CommentDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/repository/entity/UserFootDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/repository/entity/UserRelationDO.java"
+      ]
+    },
+    {
+      "name": "用户与登录",
+      "desc": "账号、资料、登录状态和账号风险。",
+      "tables": [
+        "user",
+        "user_info",
+        "user_ai",
+        "user_ai_history",
+        "user_active_session",
+        "user_login_audit",
+        "user_share_risk_account"
+      ],
+      "key_files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/repository/entity/UserDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/repository/entity/UserInfoDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/repository/entity/UserAiDO.java"
+      ]
+    },
+    {
+      "name": "网站配置与统计",
+      "desc": "首页配置、开关、字典、短链接和访问统计。",
+      "tables": [
+        "config",
+        "global_conf",
+        "dict_common",
+        "request_count",
+        "short_link",
+        "short_link_record"
+      ],
+      "key_files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/config/repository/entity/ConfigDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/config/repository/entity/GlobalConfigDO.java",
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/config/repository/entity/DictCommonDO.java"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /article/api/post",
+      "title": "发表或更新文章",
+      "summary": "先记录标题、摘要和正文里命中的敏感词；新文章写入文章、正文和标签，需要审核的先标为待审；选了专栏的，同时放进专栏。",
+      "impact": "已启用版本管理的文章不能从这里更新，必须去后台选择版本。改发布流程时两条路都要测试。"
+    },
+    {
+      "entry_id": "endpoint:POST /comment/api/post",
+      "title": "发表评论",
+      "summary": "检查文章和敏感词，保存评论，再给文章和被回复的评论记下“已评论”，通知相关的人；部分评论会触发 AI 自动回复。",
+      "impact": "返回的页面里还包含最新评论和热门评论，所以它读取的数据比保存的多，改动时留意速度。"
+    },
+    {
+      "entry_id": "endpoint:ANY /article/api/pay/toPay",
+      "title": "付费解锁文章",
+      "summary": "没有支付记录就新建一条，并锁住它；已经支付或正在支付的直接返回，失败或过期的重新生成支付信息，再向支付方式取付款码。",
+      "impact": "涉及钱和重复点击。改动时要测试重复提交、过期后重试和已经付款的情况。"
+    },
+    {
+      "entry_id": "endpoint:ANY /article/api/pay/callback",
+      "title": "处理支付结果",
+      "summary": "锁住支付记录，核对校验码；已经成功或状态没有变化就不重复处理，否则更新支付状态并发出通知。",
+      "impact": "它决定读者能不能看到付费内容，校验和“不重复处理”这两步不能去掉。"
+    },
+    {
+      "entry_id": "endpoint:POST /login/username",
+      "title": "账号密码登录",
+      "summary": "查找用户并核对密码，失败时记下原因；成功后补齐用户的 AI 使用信息，建立登录状态并记录设备。",
+      "impact": "登录审计和共享账号检查都依赖这里留下的记录。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "每个请求都会顺带写数据",
+      "body": "过滤器会异步记录访问次数，并可能更新用户和登录状态，所以图谱里几乎每个入口都带有这几张表，看影响时要把它们和真正的业务区分开。",
+      "files": [
+        "paicoding-web/src/main/java/com/github/paicoding/forum/web/hook/filter/ReqRecordFilter.java",
+        "paicoding-web/src/main/java/com/github/paicoding/forum/web/global/GlobalInitService.java"
+      ],
+      "tables": [
+        "request_count",
+        "user_active_session",
+        "user_info"
+      ]
+    },
+    {
+      "title": "文章有新旧两种保存方式",
+      "body": "有的文章启用了版本管理，正文指向某个版本；普通文章没有。读取或修改正文的功能要同时照顾两种情况。",
+      "files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/article/service/impl/ArticleWriteServiceImpl.java"
+      ],
+      "tables": [
+        "article",
+        "article_detail",
+        "article_edition"
+      ]
+    },
+    {
+      "title": "点赞、收藏、阅读共用一张表",
+      "body": "一个用户对一篇内容的各种行为记在同一行足迹里，改动其中一种时不要覆盖其他状态。",
+      "files": [
+        "paicoding-service/src/main/java/com/github/paicoding/forum/service/user/repository/dao/UserFootDao.java"
+      ],
+      "tables": [
+        "user_foot"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 paicoding 的图谱，排查如果修改数据表 request_count 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /article/api/post 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 paicoding-web/src/main/resources/application.yml 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

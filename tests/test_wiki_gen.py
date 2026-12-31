@@ -351,6 +351,22 @@ class WikiGenAndR2(unittest.TestCase):
             self.assertEqual(wiki_batch._build_overlay_for_repo({"name": "mealie"}, graph, {}, args), pruned)
         self.assertIn(file, err.getvalue())
 
+    def test_the_weekly_sync_keeps_what_an_ai_wrote(self):
+        import wiki_batch
+
+        graph = json.loads(json.dumps(self.projects["mealie"]))
+        written = json.loads((wiki.WIKI_DIR / "mealie.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(wiki, "WIKI_DIR", Path(tmp)):
+            for source, kept in (("llm", True), ("draft", False)):
+                overlay = {**written, "source": source}
+                (Path(tmp) / "mealie.json").write_text(json.dumps(overlay), encoding="utf-8")
+                for commit in (graph["commit"], "1" * 40):
+                    with self.subTest(source=source, commit=commit[:7]):
+                        built = wiki_batch._build_overlay_for_repo(
+                            {"name": "mealie"}, {**graph, "commit": commit}, {},
+                            mock.Mock(overwrite_curated=False, mode="draft"))
+                        self.assertEqual(built == overlay, kept)
+
     def test_r2_edge_mjs(self):
         import shutil
         import subprocess

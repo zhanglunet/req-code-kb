@@ -75,7 +75,7 @@ python tools/site_demo.py /tmp/demo linkding    # 只重跑一个
 `graph/` 里是各个开源项目的图谱，每个项目一个文件，由 `reqkb export` 的结果压缩而成，不含源码。网页是 `/graph/`，在浏览器里查，没有服务器。
 项目清单是自我评测的 `tools/selfeval/repos.json`，加上 `graph/more.json`。
 
-reqkb 的分析变了以后，重新生成并提交。需要 Python 3.14 和 `requirements-treesitter.txt`，全部项目约 10 到 20 分钟，也可以只写几个项目名：
+reqkb 的分析变了以后，重新生成并提交。需要 Python 3.14 和 `requirements-treesitter.txt`，30 个项目约 40 分钟到 1 小时，也可以只写几个项目名：
 
 ```bash
 python tools/site_graph.py /tmp/graph-repos
@@ -91,7 +91,8 @@ python tools/site_graph.py /tmp/graph-repos healthchecks linkding
 提交标题里用 `#123` 写明 PR 或 issue 的项目，才有 PR 到代码的关系。许可证认不出时会报错，先确认能公开，再在 `site_graph.py` 的 `LICENSES` 里加上。
 
 每个项目的首页有一张三维图（`templates/layer-map.js` 画，`graph.js` 的 `picture()` 决定画什么），默认只画牵连最广的十来张表。
-`graph/names/<项目>.json` 给每张表写中文业务名和一句说明，有这个文件的项目多一层“业务对象”。这些名字是 AI 写的，没有经过项目方确认，网页上会说明。重新生成图谱后，表有增减，测试会提示补上。
+`graph/names/<项目>.json` 给每张表写中文业务名和一句说明，有这个文件的项目多一层“业务对象”。这些名字是 AI 写的，没有经过项目方确认，网页上会说明。
+`wiki/<项目>.json` 是代码百科的解读，`source` 写明来源：`curated` 精编样板，`llm` AI 编写，`draft` 按图谱自动生成。前两种不会被每周的更新覆盖。重新生成图谱后，表有增减，测试会提示补上。
 
 ## 评测页
 

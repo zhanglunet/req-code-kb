@@ -1008,6 +1008,19 @@ class DjangoAlone(unittest.TestCase):
         self.assertEqual(self.ran("def view(request): Log.objects.create()\n", models=models), {
             ("ANY", "shop_log"): ["write"], ("ANY", "shop_tag"): ["write"]})
 
+    def test_the_save_of_an_abstract_model(self):
+        models = self.MODELS.replace("class Log(models.Model): pass", (
+            "class Kept(models.Model):\n    class Meta: abstract = True\n"
+            "    def save(self, **more): super(Kept, self).save(**more)\n"
+            "    def delete(self, soft=True):\n        if soft: self.save()\n        else: super().delete()\n"
+            "class Log(Kept): pass\n"
+            "class Old(Kept):\n    def save(self, **more): super(Old, self).save(**more)\n"))
+        for body, written in (("Log().save()", "shop_log"), ("Log.objects.create()", "shop_log"),
+                              ("Log().delete()", "shop_log"), ("Old().save()", "shop_old")):
+            with self.subTest(body):
+                ran = self.ran(f"from shop.models import Old\ndef view(request): {body}\n", models=models)
+                self.assertEqual({name for (_, name), how in ran.items() if "write" in how}, {written})
+
     def test_the_other_end_of_a_relation(self):
         self.assertEqual(self.ran("def view(request): Shop().items.all()\n"), {("ANY", "shop_item"): ["read"]})
         self.assertEqual(self.ran("def view(request): Item().note_set.create()\n"), {("ANY", "shop_note"): ["write"]})
