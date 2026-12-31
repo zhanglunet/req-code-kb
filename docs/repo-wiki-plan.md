@@ -92,6 +92,16 @@ flowchart TB
 - **GitHub Repository Variables**：`WIKI_R2_BUCKET`（桶名）、`WIKI_R2_PUBLIC_BASE`（R2 只读公共地址，供增量对比拉取 `manifest.json` / `wiki-manifest.json`）、可选 `WIKI_LLM_BASE_URL` 与 `WIKI_LLM_MODEL`。
 - **GitHub Repository Secrets**：`CLOUDFLARE_API_TOKEN`（具备 R2 写权限）、`CLOUDFLARE_ACCOUNT_ID`，以及可选 `WIKI_LLM_API_KEY`（缺省时 `--fallback-draft` 自动回退为确定性草稿）。
 
+### 每周跟进上游新代码
+
+[`wiki-batch`](../.github/workflows/wiki-batch.yml) 每周一北京时间 11:00 查各项目默认分支的最新提交，和 R2 里的不同才重建并上传。手动运行时默认也取最新提交；关掉 `follow_upstream` 则按仓库里固定的提交重建，会把已经跟进的百科退回旧版本。
+
+- **固定的提交不变**：`tools/selfeval/repos.json` 里的提交同时用于自我评测和随仓库发布的 `site/graph/`，跟进只改 R2 里的内容，不改这些文件，评测分数前后可比。
+- **会更新**：图谱数据（入口、函数、数据表、PR、依赖库）、源码链接、统计数字、调用链图、`llms.txt`；自动生成的 12 个项目的分层、业务域、精选调用链和风险点也按新代码重算。
+- **不会更新**：每个项目的介绍（`site/graph/about.json`）、数据表的中文业务名（`site/graph/names/`，新表先显示原名）、healthchecks 和 mealie 的人工解读。人工解读里引用的文件、表或入口在新代码中没有了，就从页面去掉，并在运行记录里给出警告；文字本身要人来改。
+- **只随网站部署更新**：`/graph/` 首页的总数和跨项目搜索用的 `index.json`，仍是 `site/graph/` 的版本，可能搜不到新增的接口和表。
+- 某个项目查不到最新提交或构建失败时，它保持线上现有版本，其他项目照常更新。
+
 ### 阶段 2 工具命令速查
 
 ```bash
@@ -106,6 +116,8 @@ python3 tools/wiki_gen.py --project linkding --mode llm --fallback-draft
 # 批处理隔离构建与增量 R2 同步演练（不修改仓库内 site/graph 与 site/wiki）
 python3 tools/wiki_batch.py plan --source site --projects linkding,umami --limit 2
 python3 tools/wiki_batch.py build --source site --project linkding --reuse-site-graph --work-dir /tmp/batch/w1
+python3 tools/wiki_batch.py plan --source site --resolve-head        # 查各项目最新提交
+python3 tools/wiki_batch.py build --source site --project linkding --commit <完整提交号> --work-dir /tmp/batch/w2
 python3 tools/wiki_batch.py merge-publish --bundles-dir /tmp/batch --out /tmp/batch/merged --bucket req-code-kb-wiki --dry-run
 python3 tools/wiki_r2.py diff --bundle /tmp/batch/merged --remote-manifest /tmp/batch/merged/manifest.json
 ```

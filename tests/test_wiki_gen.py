@@ -275,6 +275,82 @@ class WikiGenAndR2(unittest.TestCase):
             self.assertTrue((tdir / "merged" / "manifest.json").is_file())
             self.assertTrue((tdir / "merged" / "wiki-manifest.json").is_file())
 
+    def test_wiki_batch_follows_upstream(self):
+        import wiki_batch
+
+        pinned = {r["name"]: r["commit"] for r in wiki_batch.load_catalog("site")}
+        new = "1" * 40
+
+        def head(url):
+            if url.endswith("/umami"):
+                raise RuntimeError("gone")
+            return new if url.endswith("/linkding") else pinned["healthchecks"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            remote = tdir / "manifest.json"
+            remote.write_text(json.dumps({"repos": [
+                {"project": n, "commit": pinned[n]} for n in ("healthchecks", "linkding", "umami")]}), encoding="utf-8")
+            plan = ["plan", "--source", "site", "--remote-manifest", str(remote), "--resolve-head", "--projects"]
+            with mock.patch.object(wiki_batch, "_resolve_head_commit", head), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out, mock.patch("sys.stderr", io.StringIO()):
+                wiki_batch.main([*plan, "healthchecks,linkding,umami"])
+                found = json.loads(out.getvalue())
+                # When nothing can be reached, the run must not look like a quiet week.
+                with self.assertRaises(SystemExit):
+                    wiki_batch.main([*plan, "umami"])
+            self.assertEqual([(m["project"], m["commit"]) for m in found["matrix"]], [("linkding", new)])
+            self.assertEqual((found["skipped_up_to_date"], found["unresolved"]), (1, ["umami"]))
+
+            # The build takes the planned commit, not the pinned one.
+            graph = {**self.projects["linkding"], "commit": new}
+            with mock.patch.object(wiki_batch.site_graph, "export", return_value=[]) as export, \
+                    mock.patch.object(wiki_batch.site_graph, "pack", return_value=graph), \
+                    mock.patch.object(wiki_batch.site_graph, "license_of", return_value=["MIT", "LICENSE"]), \
+                    mock.patch.object(wiki_batch.site_graph, "libraries", return_value={}):
+                wiki_batch.main(["build", "--source", "site", "--project", "linkding", "--commit", new,
+                                 "--reuse-site-graph", "--work-dir", str(tdir / "w")])
+            self.assertEqual(export.call_args[0][0]["commit"], new)
+            built = json.loads((tdir / "w" / "bundle" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(built["repos"][0]["commit"], new)
+            with self.assertRaises(SystemExit):
+                wiki_batch.main(["build", "--project", "linkding", "--project", "umami", "--commit", new,
+                                 "--work-dir", str(tdir / "w2")])
+
+    def test_curated_overlay_on_a_newer_commit(self):
+        import wiki_batch
+
+        graph = json.loads(json.dumps(self.projects["mealie"]))
+        curated = json.loads((wiki.WIKI_DIR / "mealie.json").read_text(encoding="utf-8"))
+        self.assertEqual(wiki.prune_overlay(graph, curated), (curated, []))
+
+        # Upstream renamed a file, and an entry of a featured chain is gone.
+        file = curated["architecture"]["layers"][0]["key_files"][0]
+        entry = curated["featured_chains"][0]["entry_id"]
+        for row in graph["file"]:
+            if row[0] == file:
+                row[0] = file + ".renamed"
+        for row in graph["entry"]:
+            if row[7] == entry:
+                row[7] = entry + "-new"
+        with self.assertRaises(ValueError):
+            wiki.verify_overlay(graph, curated)
+        pruned, gone = wiki.prune_overlay(graph, curated)
+        wiki.verify_overlay(graph, pruned)
+        self.assertIn(file, gone)
+        self.assertEqual(len(pruned["featured_chains"]), len(curated["featured_chains"]) - 1)
+        self.assertEqual(len(pruned["architecture"]["layers"]), len(curated["architecture"]["layers"]))
+        self.assertEqual(pruned["overview"], curated["overview"])
+
+        args = mock.Mock(overwrite_curated=False)
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            # At the pinned commit a wrong citation is still an error.
+            with self.assertRaises(ValueError):
+                wiki_batch._build_overlay_for_repo({"name": "mealie"}, graph, {}, args)
+            graph["commit"] = "1" * 40
+            self.assertEqual(wiki_batch._build_overlay_for_repo({"name": "mealie"}, graph, {}, args), pruned)
+        self.assertIn(file, err.getvalue())
+
     def test_r2_edge_mjs(self):
         import shutil
         import subprocess

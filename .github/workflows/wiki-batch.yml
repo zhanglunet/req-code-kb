@@ -21,6 +21,10 @@ on:
         description: "Maximum repositories per run (0 = unlimited)"
         type: string
         default: "5"
+      follow_upstream:
+        description: "Build the latest upstream commit (off = the commits pinned in the repository)"
+        type: boolean
+        default: true
       force:
         description: "Rebuild even if remote commit matches"
         type: boolean
@@ -63,7 +67,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_SOURCE: ${{ inputs.source || 'all' }}
           INPUT_PROJECTS: ${{ inputs.projects || '' }}
-          INPUT_MAX_REPOS: ${{ inputs.max_repos || '5' }}
+          # The weekly run takes all: with a limit, the same first few would come every week.
+          INPUT_MAX_REPOS: ${{ github.event_name == 'schedule' && '0' || inputs.max_repos || '5' }}
+          FOLLOW_UPSTREAM: ${{ (github.event_name == 'schedule' || inputs.follow_upstream) && 'true' || 'false' }}
           INPUT_FORCE: ${{ inputs.force && 'true' || 'false' }}
           INPUT_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == false && 'false' || 'true' }}
           WIKI_R2_BUCKET: ${{ vars.WIKI_R2_BUCKET }}
@@ -92,6 +98,9 @@ jobs:
           if [ -n "$INPUT_PROJECTS" ]; then
             args+=(--projects "$INPUT_PROJECTS")
           fi
+          if [ "$FOLLOW_UPSTREAM" = "true" ]; then
+            args+=(--resolve-head)
+          fi
           if [ "$INPUT_FORCE" = "true" ]; then
             args+=(--force)
           fi
@@ -105,7 +114,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.has_work == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -115,12 +124,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"  # as new as the newest syntax in the projects
       - name: Install optional Tree-sitter parsers
         run: python -m pip install -r requirements-treesitter.txt
       - name: Build isolated wiki bundle
         env:
           PROJECT: ${{ matrix.item.project }}
+          COMMIT: ${{ matrix.item.commit }}
           INPUT_SOURCE: ${{ inputs.source || 'all' }}
           WIKI_MODE: ${{ inputs.mode || 'draft' }}
           REUSE_SITE_GRAPH: ${{ github.event_name == 'schedule' && 'false' || (inputs.reuse_site_graph && 'true' || 'false') }}
@@ -131,6 +141,7 @@ jobs:
           args=(
             --source "$INPUT_SOURCE"
             --project "$PROJECT"
+            --commit "$COMMIT"
             --work-dir "$RUNNER_TEMP/work"
             --mode "$WIKI_MODE"
             --fallback-draft
