@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from blind_bench import CASES_PATH, score, summarize, tfidf_baselines  # noqa: E402
+from blind_bench import CASES_PATH, SETS, score, summarize, tfidf_baselines  # noqa: E402
 from reqkb.parse import FileInfo  # noqa: E402
 
 
@@ -44,8 +44,9 @@ class BlindBenchTest(unittest.TestCase):
         self.assertEqual(got["budget"], got["top"][:6])  # 6 x 1200 <= 8000
 
     def test_case_list(self):
-        cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
-        self.assertGreaterEqual(len(cases), 20)
+        data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(data["cases"]), 20)
+        cases = [case for name in SETS if name != "click" for case in data[name]]
         self.assertEqual(len({c["id"] for c in cases}), len(cases))
         for case in cases:
             self.assertRegex(case["base"], re.compile(r"^[0-9a-f]{40}$"))

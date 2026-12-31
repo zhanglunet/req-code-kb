@@ -60,7 +60,9 @@ from reqkb.retrieve import (  # noqa: E402
 
 CASES_PATH = HERE / "blind_cases.json"
 LAYERS_PATH = HERE / "blind_layers.json"
-SETS = {"cases": "开发集", "holdout": "复核集", "holdout2": "第二复核集", "click": "手写需求（click）"}
+SETS = {"cases": "开发集", "holdout": "复核集", "holdout2": "第二复核集", "click": "手写需求（click）",
+        "unseen": "没看过的一批"}
+UNSEEN = "unseen"  # never part of --all: once looked at, it proves nothing
 ROWS_URL = ("https://datasets-server.huggingface.co/rows?dataset="
             "princeton-nlp/SWE-bench_Verified&config=default&split=test"
             "&offset={offset}&length=100")
@@ -328,7 +330,9 @@ def main() -> int:
                         help="run the third set, first used for title matches")
     parser.add_argument("--click", action="store_true",
                         help="run the three requirements written for click")
-    parser.add_argument("--all", action="store_true", help="run every set")
+    parser.add_argument("--unseen", action="store_true",
+                        help="run the set nobody has looked at; once, for a finished change")
+    parser.add_argument("--all", action="store_true", help="run every set but the unseen one")
     parser.add_argument("--level", choices=LEVELS, default="full")
     parser.add_argument("--cache", type=Path,
                         default=Path.home() / ".cache" / "reqkb-blind")
@@ -351,7 +355,7 @@ def main() -> int:
         report(results, load_old(args.against, results, parser))
         return 0
     data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-    chosen = [name for name in SETS if args.all or getattr(args, name)]
+    chosen = [name for name in SETS if getattr(args, name) or args.all and name != UNSEEN]
     cases = [{**case, "set": name} for name in chosen or ["cases"] for case in data[name]]
     if args.repo:
         cases = [case for case in cases if case["repo"] in args.repo]

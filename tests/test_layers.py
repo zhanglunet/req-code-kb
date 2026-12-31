@@ -118,7 +118,9 @@ class Kept(unittest.TestCase):
     def test_every_case_has_a_label(self):
         cases = json.loads(blind_bench.CASES_PATH.read_text(encoding="utf-8"))
         labels = json.loads(blind_bench.LAYERS_PATH.read_text(encoding="utf-8"))
-        ids = [c["id"] for name in blind_bench.SETS for c in cases[name]]
+        # The unseen set gets its labels when it is run.
+        ids = [c["id"] for name in blind_bench.SETS if name != blind_bench.UNSEEN
+               for c in cases[name]]
         self.assertEqual(sorted(ids), sorted(labels))
         for one in labels.values():
             self.assertEqual("why" in one, all(n is None for n in one["hops"].values()))
