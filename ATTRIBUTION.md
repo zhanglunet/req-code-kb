@@ -16,6 +16,15 @@ and what was not is stated plainly for each item.
   dependencies and no long-term dependency on a project whose
   main-branch commits slowed after 2026-05-22.
 
+## TACO — idea only (code has no licence)
+
+- Source: "Enhancing Agentic Code Localization with Traceability
+  Recovered from Repository Evolution" (NeurIPS 2026) and
+  `code-philia/TACO`.
+- Borrowed: the idea that past changes connect the words of a request
+  with the files it takes. TACO distils them with a language model;
+  `reqkb/history.py` only matches words. No code copied.
+
 ## github/spec-kit — spec template structure (MIT)
 
 - Source: `github/spec-kit` (MIT).

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from .coverage import Coverage, percent
 from .graph import Node
@@ -47,7 +48,7 @@ def render_page(ctx: Context, repo_url: str, ref: str,
     for entry in ctx.files:
         path = entry["path"]
         link = github_link(repo_url, ref, path)
-        hop = "标题相近" if path in ctx.by_title else {
+        hop = "标题相近" if path in ctx.by_title else "历史提交相近" if path in ctx.by_history else {
             0: "种子", 1: "1 跳邻居", 2: "2 跳邻居"}.get(entry["hop"], "?")
         syms = ", ".join(
             f"`{s['name']}` (L{s['line']})" for s in entry["symbols"][:6]
@@ -66,6 +67,7 @@ def render_page(ctx: Context, repo_url: str, ref: str,
         f"共 {len(ctx.files)} 个文件，约 {ctx.total_tokens} tokens（预算内）"
         f"，分级：{ctx.level}——{LEVELS[ctx.level]['label']}。",
         "",
+        *_history_section(ctx, repo_url),
         *_coverage_section(ctx.coverage),
         "## 调用链",
         "",
@@ -119,6 +121,24 @@ def render_page(ctx: Context, repo_url: str, ref: str,
         "",
     ]
     return "\n".join(lines) + "\n"
+
+
+def _history_section(ctx: Context, repo_url: str) -> list[str]:
+    """The old commits that speak for a file, so that a reader can check."""
+    said = [(path, ctx.history[path]) for path in ctx.file_paths() if path in ctx.history]
+    if not said:
+        return []
+    lines = ["## 历史提交", "", "以前说法相近的提交也改过这些文件，只按用词匹配，供核对：", ""]
+    for path, changes in said:
+        lines += [f"- `{path}`"] + [
+            f"  - [{change.sha[:7]}]({repo_url.rstrip('/')}/commit/{change.sha}) {_plain(change.title)}"
+            for change in changes]
+    return [*lines, ""]
+
+
+def _plain(text: str) -> str:
+    """Text of others in one line of Markdown, with nothing in it active."""
+    return re.sub(r"([\\`*_\[\]<>|~])", r"\\\1", " ".join(text.split())[:300])
 
 
 def _coverage_section(coverage: Coverage | None) -> list[str]:
@@ -199,8 +219,11 @@ def render_manifest(ctx: Context, source_sha: str,
     score descending). `reason` states how the file actually
     entered the context: "doc" when a Markdown h2 section is what
     made it score (issue #12), "title" when only the requirement's
-    title led to it, otherwise its hop distance from a seed. Neighbours also carry `via`, the symbol whose edge first
-    reached them. Field order is fixed; the only field that varies
+    title led to it, "history" when only earlier commits did,
+    otherwise its hop distance from a seed. Neighbours also carry
+    `via`, the symbol whose edge first reached them. `history` holds
+    the commits that speak for a file, however it got in.
+    Field order is fixed; the only field that varies
     between identical builds is `generated_at`. `coverage` is the
     share the page rounds down to a percentage (null when there is
     nothing to compare); `uncovered` holds the listed features, and
@@ -231,6 +254,8 @@ def render_manifest(ctx: Context, source_sha: str,
             reason = "doc"
         elif path in ctx.by_title:
             reason = "title"
+        elif path in ctx.by_history:
+            reason = "history"
         else:
             reason = {0: "seed", 1: "neighbor-1hop",
                       2: "neighbor-2hop"}.get(entry["hop"], "seed")
@@ -248,6 +273,8 @@ def render_manifest(ctx: Context, source_sha: str,
         if sec is not None:
             record["anchor"] = sec["title_path"]
             record["lines"] = f"L{sec['start_line']}-L{sec['end_line']}"
+        if path in ctx.history:
+            record["history"] = [change.sha[:7] for change in ctx.history[path]]
         record["shared_with"] = shared_map.get(path, [])
         lines.append(json.dumps(record, ensure_ascii=False,
                                 separators=(",", ":")))

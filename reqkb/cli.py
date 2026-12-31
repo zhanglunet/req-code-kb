@@ -49,6 +49,7 @@ from .atoms import KINDS, Snapshot, SnapshotError, _lines, build_snapshot, one_a
 from .coverage import percent
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
+from .history import read_history
 from .parse import decode_text, parse_repo
 from .qa import ask
 from .records import readers
@@ -63,6 +64,7 @@ from .releases import Store
 from .results import OUTCOMES, import_results
 from .retrieve import LEVELS, build_context, extract_seed_identifiers, tokenize
 from .entries import KINDS
+from .topic import title_of
 from .trace import DEFAULT_PATTERN, is_shallow, mark_chains, render_html, trace
 from .treesitter import EXTENSIONS, OptionalLanguageError
 from .verify import VERDICTS, Reviews, record
@@ -194,13 +196,17 @@ def cmd_build(args) -> int:
     try:
         budget = args.budget if args.budget is not None else LEVELS[args.level]["budget"]
         files = _parse_cli_repo(repo_path, args.language)
-        ctx = build_context(files, req_id, req_text,
-                            budget_tokens=budget, level=args.level)
+        history = None if args.no_history else read_history(repo_path, set(files))
+        ctx = build_context(files, req_id, req_text, budget_tokens=budget, level=args.level, history=history)
         print(f"需求 {req_id}：种子 {ctx.seeds}，分级 {args.level}")
         print(f"仓库共 {len(files)} 个文件；最小上下文 {len(ctx.files)} 个文件，"
               f"约 {ctx.total_tokens} tokens（预算 {budget}）")
+        if not args.no_history and not history.changes and title_of(req_id, req_text):
+            print("提示：没有读到以前的提交，按提交说明找文件这一步跳过了。"
+                  "给 URL 时只下载最新提交；浅克隆可以先运行 git fetch --unshallow。", file=sys.stderr)
         for entry in ctx.files:
-            how = "标题" if entry["path"] in ctx.by_title else f"{entry['hop']}跳"
+            how = ("标题" if entry["path"] in ctx.by_title else
+                   "历史" if entry["path"] in ctx.by_history else f"{entry['hop']}跳")
             print(f"  [{how}] {entry['path']} "
                   f"score={entry['score']} tokens={entry['tokens']}")
         if ctx.coverage and ctx.coverage.share is not None:
@@ -268,8 +274,8 @@ def cmd_eval(args) -> int:
     req_id, req_text = _load_req(args.req)
     budget = args.budget if args.budget is not None else LEVELS[args.level]["budget"]
     files = _parse_cli_repo(args.repo, args.language)
-    ctx = build_context(files, req_id, req_text,
-                        budget_tokens=budget, level=args.level)
+    ctx = build_context(files, req_id, req_text, budget_tokens=budget, level=args.level,
+                        history=None if args.no_history else read_history(args.repo, set(files)))
     expected = [p.strip() for p in args.expected.split(",") if p.strip()]
     got = ctx.file_paths()
     recalled = [p for p in expected if p in got]
@@ -1278,6 +1284,9 @@ def main(argv=None) -> int:
         command.add_argument("--ontology", default="",
                              help=f"业务对象目录，默认用仓库根目录的 {ontology.FOLDER}/（docs/ontology.md）")
 
+    for command in (p_build, p_eval):
+        command.add_argument("--no-history", action="store_true",
+                             help="不参考以前的提交说明（没有历史或需求没有标题时本来就不参考）")
     for command in (p_build, p_eval, p_snapshot, p_trace, p_impact, p_chain, p_flow, p_explain, p_ontology,
                     p_export):
         command.add_argument("--language", action="append", choices=EXTENSIONS, default=[],
