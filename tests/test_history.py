@@ -9,10 +9,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from reqkb.history import History, nearest, read_history  # noqa: E402
+from reqkb.history import History, is_cut_short, nearest, read_history  # noqa: E402
 from reqkb.parse import parse_repo  # noqa: E402
 from reqkb.render import render_manifest, render_page  # noqa: E402
 from reqkb.retrieve import build_context  # noqa: E402
@@ -158,6 +159,26 @@ class HistoryTest(unittest.TestCase):
         self.commit("Rename", {})
         self.assertEqual(sorted(self.told(self.read())), [
             ("Rename", ("app/books.py",)), ("Round Swiss invoices", ("app/books.py",)), ("Run", ("app/other.py",))])
+
+    def test_a_file_renamed_on_the_main_line_before_the_merge(self):
+        self.git("switch", "-qc", "topic")
+        self.touch("Round Swiss invoices", "app/ledger.py")
+        self.git("mv", "app/other.py", "app/runner.py")
+        self.commit("Rename on the branch", {})
+        self.touch("Run twice", "app/runner.py")
+        self.git("switch", "-q", "main")
+        self.git("mv", "app/ledger.py", "app/books.py")
+        self.commit("Rename", {})
+        self.git("merge", "-q", "--no-ff", "topic", "-m", "Merge branch 'topic'")
+        self.assertEqual(sorted(self.told(self.read())), [
+            ("Rename", ("app/books.py",)),
+            ("Rename on the branch", ("app/runner.py",)), ("Round Swiss invoices", ("app/books.py",)),
+            ("Run twice", ("app/runner.py",))])
+
+    def test_a_computer_without_git(self):
+        with mock.patch.dict(os.environ, {"PATH": ""}):
+            self.assertEqual(self.read(), History())
+            self.assertFalse(is_cut_short(self.root))
 
     def test_only_what_led_to_the_commit_checked_out(self):
         self.touch("Run", "app/other.py")

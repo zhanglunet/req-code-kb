@@ -61,22 +61,27 @@ def _said(message: str) -> str:
                      if not _NOISE_RE.match(line)).strip()
 
 
+def _git(repo: str, *args: str) -> bytes:
+    """What git prints, or nothing if it fails or is not installed."""
+    try:
+        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, check=False,
+                              env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"})
+    except OSError:
+        return b""
+    return b"" if done.returncode else done.stdout
+
+
 def _log(repo: str, limit: int, *which: str) -> dict[str, _Commit]:
     """The last commits before HEAD, a merge with all it brought in."""
-    def git(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "-C", repo, *args], capture_output=True, check=False,
-                              env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"})
-
     # A clone without old file contents would download them one by one to
     # compare them: there, only files moved unchanged are followed.
-    partial = git("config", "--get-regexp", r"^remote\..*\.promisor$").stdout
-    out = git("log", f"-n{limit}", "--topo-order", "--diff-merges=first-parent", "--name-status", "--relative",
-              "-M100%" if partial else "-M50%", "-l400", "--no-color", "--no-ext-diff", "--no-show-signature",
-              "--encoding=UTF-8", "-z", "--format=%x01%x01%H%x00%P%x00%B%x00", *which, "--")
+    partial = _git(repo, "config", "--get-regexp", r"^remote\..*\.promisor$")
+    # Empty outside a repository, before the first commit, or if git is older than 2.31.
+    out = _git(repo, "log", f"-n{limit}", "--topo-order", "--diff-merges=first-parent", "--name-status", "--relative",
+               "-M100%" if partial else "-M50%", "-l400", "--no-color", "--no-ext-diff", "--no-show-signature",
+               "--encoding=UTF-8", "-z", "--format=%x01%x01%H%x00%P%x00%B%x00", *which, "--")
     commits: dict[str, _Commit] = {}
-    if out.returncode:  # not a repository, no commit yet, or git before 2.31
-        return commits
-    for record in out.stdout.decode("utf-8", "replace")[2:].split("\0\x01\x01"):
+    for record in out.decode("utf-8", "replace")[2:].split("\0\x01\x01"):
         if record.count("\0") < 2:
             continue  # nothing to read
         sha, parents, message, *rest = record.split("\0")
@@ -92,9 +97,7 @@ def _log(repo: str, limit: int, *which: str) -> dict[str, _Commit]:
 
 def is_cut_short(repo: str) -> bool:
     """Whether this is a clone without its older commits."""
-    asked = subprocess.run(["git", "-C", repo, "rev-parse", "--is-shallow-repository"],
-                           capture_output=True, check=False)
-    return asked.stdout.strip() == b"true"
+    return _git(repo, "rev-parse", "--is-shallow-repository").strip() == b"true"
 
 
 def read_history(repo: str, known: set[str], *, max_commits: int = MAX_COMMITS,
@@ -108,13 +111,22 @@ def read_history(repo: str, known: set[str], *, max_commits: int = MAX_COMMITS,
         # Merged by hand: what was meant is in the commits merged.
         commits = _log(repo, max_commits, "HEAD", *(f"^{p}" for p in commits[main[-1]].parents[:1])) | commits
     seen = set(main)
-    # Commits still to tell, the next one last, and the files of today by
-    # the names they had at that point.
+    # Lines of commits still to tell, the next one last, each with the files
+    # of today by the names they had at that point.
     todo: list[tuple[list[str], dict[str, str | None]]] = [(main[::-1], {path: path for path in known})]
-    while todo:
+    # Branches merged, by the commit they started from: a name on a branch is
+    # that of its start, even if the main line has renamed the file since.
+    merged: dict[str, list[tuple[list[str], dict[str, str | None]]]] = {}
+    while todo or merged:
+        if not todo:  # started before the commits read
+            todo = merged.pop(next(iter(merged)))
         line, names = todo[-1]
         if not line:
             todo.pop()
+            continue
+        if branches := merged.pop(line[-1], None):
+            now = {path: today for path, today in names.items() if today}
+            todo += [(branch, {**there, **now}) for branch, there in branches]
             continue
         sha = line.pop()
         commit = commits[sha]
@@ -126,20 +138,23 @@ def read_history(repo: str, known: set[str], *, max_commits: int = MAX_COMMITS,
         if commit.parents and commit.text and not broad:
             placed = {names.get(path) for _, path, _ in commit.edits}
             history.lost += sum(not names.get(path) for _, path, _ in commit.edits)
-            if now := sorted(filter(None, placed)):
-                history.changes.append(Change(sha, commit.text.partition("\n")[0], commit.text, tuple(now)))
+            if found := sorted(filter(None, placed)):
+                history.changes.append(Change(sha, commit.text.partition("\n")[0], commit.text, tuple(found)))
         elif not commit.text:
             for side in commit.parents[1:]:
-                merged = []
+                branch = []
                 while side in commits and side not in seen:
                     seen.add(side)
-                    merged.append(side)
+                    branch.append(side)
                     side = next(iter(commits[side].parents), "")
-                todo.append((merged[::-1], dict(names)))
+                if branch:
+                    merged.setdefault(side, []).append((branch[::-1], dict(names)))
         # Before this commit a new name stood for nothing, or for another file.
         before = {old: names.get(path) for letter, path, old in commit.edits if letter == "R"}
         names.update((path, None) for letter, path, _ in commit.edits if letter in "ACDR")
         names.update(before)
+    order = {sha: number for number, sha in enumerate(commits)}
+    history.changes.sort(key=lambda change: order[change.sha])
     return history
 
 
