@@ -113,10 +113,16 @@ def cmd_plan(args: argparse.Namespace) -> int:
     remote_m = wiki_r2.load_json_source(args.remote_manifest) if args.remote_manifest else None
     selected: list[dict] = []
     skipped: list[dict] = []
+    unresolved: list[str] = []
     for repo in candidates:
         commit = repo["commit"]
         if args.resolve_head or not commit:
-            commit = _resolve_head_commit(repo["url"])
+            try:
+                commit = _resolve_head_commit(repo["url"])
+            except RuntimeError as exc:  # the other projects go on; this one stays as it is
+                unresolved.append(repo["name"])
+                print(f"::warning::{repo['name']}：查不到最新提交，这次不更新（{exc}）", file=sys.stderr)
+                continue
         check = wiki_r2.check_commit(
             remote_m, project=repo["name"], repo_slug=repo["repo_slug"], commit=commit
         )
@@ -136,6 +142,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "total_candidates": len(candidates),
         "selected": len(selected),
         "skipped_up_to_date": len(skipped),
+        "unresolved": unresolved,
         "matrix": selected,
     }
     if args.github_output:
@@ -147,6 +154,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
             },
         )
     print(json.dumps(plan, ensure_ascii=False, indent=2))
+    if unresolved and len(unresolved) == len(candidates):
+        raise SystemExit("所有项目都查不到最新提交")
     return 0
 
 
@@ -206,6 +215,14 @@ def _build_overlay_for_repo(
     if existing_path.is_file() and not args.overwrite_curated:
         existing = json.loads(existing_path.read_text(encoding="utf-8"))
         if wiki.overlay_source(existing) == "curated":
+            # Written for the commit of site/graph/. At another one, leave out what is gone.
+            stored = knowledge.DATA / f"{name}.json"
+            pinned = json.loads(stored.read_text(encoding="utf-8"))["commit"] if stored.is_file() else ""
+            if graph["commit"] != pinned:
+                existing, gone = wiki.prune_overlay(graph, existing)
+                if gone:
+                    print(f"::warning::{name}：人工解读里有 {len(gone)} 处在新代码中已不存在，已从页面去掉："
+                          + "、".join(gone), file=sys.stderr)
             wiki.verify_overlay(graph, existing)
             wiki_gen._validate_handler_invariant(graph, existing)
             return existing
@@ -245,6 +262,10 @@ def cmd_build(args: argparse.Namespace) -> int:
     missing = [n for n in targets if n not in by_name]
     if missing:
         raise SystemExit(f"未在目录中找到项目：{', '.join(missing)}")
+    if args.commit:
+        if len(targets) != 1:
+            raise SystemExit("--commit 只能和一个 --project 一起用")
+        by_name[targets[0]]["commit"] = args.commit
 
     work_dir = Path(args.work_dir).resolve()
     overlays_dir = work_dir / "overlays"
@@ -412,6 +433,7 @@ def main(argv: list[str] | None = None) -> int:
 
     bd = sub.add_parser("build", help="Build isolated graph/wiki/R2 bundle inside --work-dir")
     bd.add_argument("--project", action="append", default=[], help="Project name(s) to build")
+    bd.add_argument("--commit", default="", help="Build this commit instead of the pinned one (one --project only)")
     bd.add_argument("--source", choices=("all", "catalog", "site"), default="all")
     bd.add_argument("--catalog", default=str(DEFAULT_CATALOG))
     bd.add_argument("--work-dir", required=True, help="Isolated output directory")

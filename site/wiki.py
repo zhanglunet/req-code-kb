@@ -1372,6 +1372,52 @@ def _render_portal(
     )
 
 
+def prune_overlay(graph: dict, overlay: dict) -> tuple[dict, list[str]]:
+    """Take out of a hand-written overlay what the graph no longer has.
+
+    For following a project's new commits, where a renamed file must not stop
+    the page. Returns the overlay and what was taken out. A layer, domain or
+    note is left out once nothing that it cited is there; the text of those
+    that stay is not changed."""
+    idx = GraphIndex(graph)
+    known = {
+        "dirs": lambda d: idx.dir_file_count(d) > 0,
+        "key_files": idx.file_set.__contains__,
+        "files": idx.file_set.__contains__,
+        "tables": idx.table_by_name.__contains__,
+    }
+    gone: list[str] = []
+
+    def keep(items: list[dict], label: str) -> list[dict]:
+        kept = []
+        for item in items:
+            cited = {key: item[key] for key in known if key in item}
+            left = {key: [x for x in values if known[key](x)] for key, values in cited.items()}
+            gone.extend(x for key, values in cited.items() for x in values if x not in left[key])
+            if any(cited.values()) and not any(left.values()):
+                gone.append(f"{label}：{item.get('name') or item.get('title', '?')}")
+                continue
+            kept.append({**item, **left})
+        return kept
+
+    def has_handler(chain: dict) -> bool:
+        if chain["entry_id"] not in idx.entry_by_id:
+            return False
+        handlers = idx.entry_chain(idx.entry_by_id[chain["entry_id"]][0])["handlers"]
+        return bool(handlers) and handlers[0]["way"] == "handler"
+
+    result = dict(overlay)
+    if "architecture" in overlay:
+        architecture = overlay["architecture"]
+        result["architecture"] = {**architecture, "layers": keep(architecture.get("layers", []), "分层")}
+    result["domains"] = keep(overlay.get("domains", []), "业务域")
+    result["risk_notes"] = keep(overlay.get("risk_notes", []), "风险点")
+    chains = overlay.get("featured_chains", [])
+    result["featured_chains"] = [c for c in chains if has_handler(c)]
+    gone.extend(f"调用链：{c.get('title', c['entry_id'])}" for c in chains if not has_handler(c))
+    return result, list(dict.fromkeys(gone))
+
+
 def render_single_project(
     graph: dict,
     overlay: dict,
