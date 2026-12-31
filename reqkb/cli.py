@@ -49,7 +49,7 @@ from .atoms import KINDS, Snapshot, SnapshotError, _lines, build_snapshot, one_a
 from .coverage import percent
 from .evidence import DEFAULT_BUDGET, MAX_DEPTH, OUTCOME_NAMES, choose, gather, render
 from .harvest import carry_harvest, changed_files_from_git, harvest
-from .history import read_history
+from .history import is_cut_short, read_history
 from .parse import decode_text, parse_repo
 from .qa import ask
 from .records import readers
@@ -201,7 +201,8 @@ def cmd_build(args) -> int:
         print(f"需求 {req_id}：种子 {ctx.seeds}，分级 {args.level}")
         print(f"仓库共 {len(files)} 个文件；最小上下文 {len(ctx.files)} 个文件，"
               f"约 {ctx.total_tokens} tokens（预算 {budget}）")
-        if not args.no_history and not history.changes and title_of(req_id, req_text):
+        if history is not None and not history.changes and args.level != "vibe" \
+                and title_of(req_id, req_text) and is_cut_short(repo_path):
             print("提示：没有读到以前的提交，按提交说明找文件这一步跳过了。"
                   "给 URL 时只下载最新提交；浅克隆可以先运行 git fetch --unshallow。", file=sys.stderr)
         for entry in ctx.files:

@@ -181,6 +181,15 @@ class HistoryTest(unittest.TestCase):
         os.mkdir(plain)
         for root in (shallow, fresh, plain):
             self.assertEqual(self.read(root), History(), root)
+        # A hint only where history could be had.
+        req = os.path.join(around, "req.md")
+        with open(req, "w", encoding="utf-8") as fh:
+            fh.write(ISSUE)
+        for root, hinted in ((shallow, True), (plain, False)):
+            done = subprocess.run([sys.executable, "-m", "reqkb", "build", "--repo", root, "--req", req,
+                                   "--kb", os.path.join(around, "kb"), "--yes"], check=True, capture_output=True,
+                                  text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            self.assertEqual("没有读到以前的提交" in done.stderr, hinted, done.stderr)
 
     def test_tests_and_documents_are_not_what_to_change(self):
         self.commit("Round Swiss invoices", {"tests/test_ledger.py": "def test_a():\n    assert 1\n",

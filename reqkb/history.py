@@ -90,6 +90,13 @@ def _log(repo: str, limit: int, *which: str) -> dict[str, _Commit]:
     return commits
 
 
+def is_cut_short(repo: str) -> bool:
+    """Whether this is a clone without its older commits."""
+    asked = subprocess.run(["git", "-C", repo, "rev-parse", "--is-shallow-repository"],
+                           capture_output=True, check=False)
+    return asked.stdout.strip() == b"true"
+
+
 def read_history(repo: str, known: set[str], *, max_commits: int = MAX_COMMITS,
                  max_files: int = MAX_FILES) -> History:
     """What led to the commit checked out in ``repo``, about the ``known``
