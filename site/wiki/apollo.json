@@ -1,0 +1,256 @@
+{
+  "project": "apollo",
+  "repo_slug": "apolloconfig/apollo",
+  "source": "llm",
+  "tagline": "分布式配置中心：集中改配置、实时推送、灰度发布、权限审批和一键回滚（Spring Boot + JPA）",
+  "overview": {
+    "summary": "Apollo 是携程开源的配置中心。公司里的程序很多，每个程序又有测试、生产等不同环境，配置散在各处容易改错。Apollo 把配置集中放在一个网页上管理：谁改了什么都有记录，发布后几秒内通知到正在运行的程序，可以先发给一部分机器试用，出了问题能一键退回。",
+    "how_it_works": [
+      "先为每个程序建立一个应用，下面可以按环境、集群和命名空间把配置分开放。",
+      "修改配置只是保存草稿，要点“发布”才会生效；发布时把当时的全部配置存成一份不再改动的快照。",
+      "发布后系统写入一条发布消息，配置服务据此通知正在等待的程序来取新配置。",
+      "灰度发布可以先把新配置给指定的机器，确认没问题再推给全部；回滚就是重新启用上一份快照。",
+      "谁能改、谁能发布，按应用和命名空间分别授权；其他系统也可以拿令牌调用开放接口。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "三个独立运行的服务：portal 是给人用的管理网页，adminservice 负责改配置和发布，configservice 负责让程序读取配置和接收通知。portal 有自己的数据库，每个环境的配置各有一个数据库，由后两个服务共用，业务代码放在 apollo-biz。",
+    "layers": [
+      {
+        "name": "管理网页（apollo-portal）",
+        "role": "应用、配置、权限、开放接口和登录，通过接口调用各环境的管理服务。",
+        "dirs": [
+          "apollo-portal"
+        ],
+        "key_files": [
+          "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/controller/PermissionController.java",
+          "apollo-portal/src/main/java/com/ctrip/framework/apollo/openapi/v1/controller/PortalManagementController.java",
+          "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/controller/NamespaceController.java",
+          "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/api/AdminServiceAPI.java"
+        ]
+      },
+      {
+        "name": "管理服务（apollo-adminservice）",
+        "role": "新增和修改配置、发布、回滚、灰度规则。",
+        "dirs": [
+          "apollo-adminservice"
+        ],
+        "key_files": [
+          "apollo-adminservice/src/main/java/com/ctrip/framework/apollo/adminservice/controller/ItemController.java",
+          "apollo-adminservice/src/main/java/com/ctrip/framework/apollo/adminservice/controller/ReleaseController.java",
+          "apollo-adminservice/src/main/java/com/ctrip/framework/apollo/adminservice/controller/NamespaceController.java",
+          "apollo-adminservice/src/main/java/com/ctrip/framework/apollo/adminservice/controller/AppNamespaceController.java"
+        ]
+      },
+      {
+        "name": "配置服务（apollo-configservice）",
+        "role": "给程序返回配置，并在有新发布时通知它们。",
+        "dirs": [
+          "apollo-configservice"
+        ],
+        "key_files": [
+          "apollo-configservice/src/main/java/com/ctrip/framework/apollo/configservice/controller/ConfigFileController.java",
+          "apollo-configservice/src/main/java/com/ctrip/framework/apollo/configservice/util/InstanceConfigAuditUtil.java",
+          "apollo-configservice/src/main/java/com/ctrip/framework/apollo/metaservice/controller/ServiceController.java",
+          "apollo-configservice/src/main/java/com/ctrip/framework/apollo/configservice/service/AppNamespaceServiceWithCache.java"
+        ]
+      },
+      {
+        "name": "业务与数据访问（apollo-biz、apollo-common）",
+        "role": "两个服务共用的业务逻辑和数据表定义。",
+        "dirs": [
+          "apollo-biz",
+          "apollo-common"
+        ],
+        "key_files": [
+          "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/config/BizConfig.java",
+          "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/service/ReleaseService.java",
+          "apollo-common/src/main/java/com/ctrip/framework/apollo/common/entity/App.java",
+          "apollo-common/src/main/java/com/ctrip/framework/apollo/common/exception/BadRequestException.java"
+        ]
+      },
+      {
+        "name": "操作审计（apollo-audit）",
+        "role": "记录谁做了什么、改动了哪些数据。",
+        "dirs": [
+          "apollo-audit"
+        ],
+        "key_files": [
+          "apollo-audit/apollo-audit-impl/src/main/java/com/ctrip/framework/apollo/audit/controller/ApolloAuditController.java",
+          "apollo-audit/apollo-audit-impl/src/main/java/com/ctrip/framework/apollo/audit/entity/ApolloAuditLog.java",
+          "apollo-audit/apollo-audit-impl/src/main/java/com/ctrip/framework/apollo/audit/entity/ApolloAuditLogDataInfluence.java",
+          "apollo-audit/apollo-audit-api/src/main/java/com/ctrip/framework/apollo/audit/dto/ApolloAuditLogDTO.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "应用与配置",
+      "desc": "应用、集群、命名空间和一条条配置。",
+      "tables": [
+        "App",
+        "AppNamespace",
+        "Cluster",
+        "Namespace",
+        "Item",
+        "Commit",
+        "NamespaceLock"
+      ],
+      "key_files": [
+        "apollo-common/src/main/java/com/ctrip/framework/apollo/common/entity/App.java",
+        "apollo-common/src/main/java/com/ctrip/framework/apollo/common/entity/AppNamespace.java",
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/Cluster.java"
+      ]
+    },
+    {
+      "name": "发布与灰度",
+      "desc": "每次发布的快照、历史、通知，以及灰度规则。",
+      "tables": [
+        "Release",
+        "ReleaseHistory",
+        "ReleaseMessage",
+        "GrayReleaseRule"
+      ],
+      "key_files": [
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/Release.java",
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/ReleaseHistory.java",
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/ReleaseMessage.java"
+      ]
+    },
+    {
+      "name": "读取配置的程序",
+      "desc": "哪些机器在用哪份配置，以及它们的访问密钥。",
+      "tables": [
+        "Instance",
+        "InstanceConfig",
+        "AccessKey"
+      ],
+      "key_files": [
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/Instance.java",
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/InstanceConfig.java",
+        "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/entity/AccessKey.java"
+      ]
+    },
+    {
+      "name": "用户与权限",
+      "desc": "管理网页的用户、角色和权限。",
+      "tables": [
+        "Users",
+        "Authorities",
+        "UserRole",
+        "Role",
+        "RolePermission",
+        "Permission",
+        "UserToken",
+        "Favorite"
+      ],
+      "key_files": [
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/entity/po/UserPO.java",
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/entity/po/Authority.java",
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/entity/po/UserRole.java"
+      ]
+    },
+    {
+      "name": "开放接口、审计与系统设置",
+      "desc": "给其他系统用的令牌、操作记录和系统参数。",
+      "tables": [
+        "Consumer",
+        "ConsumerRole",
+        "ConsumerToken",
+        "Audit",
+        "AuditLog",
+        "AuditLogDataInfluence",
+        "ServerConfig",
+        "ServiceRegistry"
+      ],
+      "key_files": [
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/openapi/entity/Consumer.java",
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/openapi/entity/ConsumerRole.java",
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/openapi/entity/ConsumerToken.java"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /apps/{appId}/clusters/{clusterName}/namespaces/{namespaceName}/releases",
+      "title": "发布配置",
+      "summary": "检查发布人是否允许发布，把当前全部配置存成快照，写入发布历史，再发出发布消息；如果正在灰度，会把改动合并到灰度版本并一起发布。",
+      "impact": "这是最关键的一条链路，发布后所有相关程序都会读到新值。改动时要同时测试普通发布、灰度发布和紧急发布。"
+    },
+    {
+      "entry_id": "endpoint:GET /configs/{appId}/{clusterName}/{namespace}",
+      "title": "程序读取配置",
+      "summary": "先找本应用的最新发布，命名空间属于公共配置时再合并公共部分；如果和程序手里的版本一样，就回答没有变化。",
+      "impact": "每个接入的程序都依赖它，访问量最大。参数和返回格式要兼容旧版客户端。"
+    },
+    {
+      "entry_id": "endpoint:POST /apps/{appId}/clusters/{clusterName}/namespaces/{namespaceName}/itemset",
+      "title": "批量修改配置",
+      "summary": "检查应用、集群和命名空间是否存在，再把新增、修改、删除的配置一起保存，并记下这次改动的内容。",
+      "impact": "只是保存，不会影响正在运行的程序，要等发布才生效。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /apps/{appId}/clusters/{clusterName}/namespaces/{namespaceName}",
+      "title": "删除命名空间",
+      "summary": "连同配置、改动记录、发布快照、灰度规则等一起删除，并发出消息让配置服务更新。",
+      "impact": "影响面很大：还在使用这个命名空间的程序之后就读不到配置了。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "管理网页和管理服务有同名接口",
+      "body": "两个服务都有“应用”“命名空间”等同样的地址，但改的是不同的数据库。看影响时要看清入口后面标的文件属于哪个服务。",
+      "files": [
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/controller/AppController.java",
+        "apollo-adminservice/src/main/java/com/ctrip/framework/apollo/adminservice/controller/AppController.java"
+      ],
+      "tables": [
+        "App",
+        "AppNamespace"
+      ]
+    },
+    {
+      "title": "跨服务的调用在图谱里是断开的",
+      "body": "网页保存配置时，会用网络请求调用管理服务，图谱没有把两边连起来。从网页入口往下查，看不到配置表是正常的，要接着看管理服务的入口。",
+      "files": [
+        "apollo-portal/src/main/java/com/ctrip/framework/apollo/portal/api/AdminServiceAPI.java"
+      ],
+      "tables": [
+        "Item",
+        "Release"
+      ]
+    },
+    {
+      "title": "用户令牌表几乎被每个网页接口读写",
+      "body": "这来自统一的登录校验，会更新令牌的使用情况，不是业务写入，看影响范围时可以先略过。",
+      "files": [],
+      "tables": [
+        "UserToken",
+        "Users"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 apollo 的图谱，排查如果修改数据表 App 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /apps/{appId}/clusters/{clusterName}/namespaces/{namespaceName}/releases 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 CHANGES.md 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

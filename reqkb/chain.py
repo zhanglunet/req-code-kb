@@ -886,6 +886,9 @@ class _Reader:
             elif value.kind in ("instance", "super") and name in _SAVING \
                     and not any(self.project.is_function(v) for v in values):
                 key = self.model(value._replace(kind="instance"))
+                if key is None and value.kind == "super" and self.project.me:
+                    value = Value("super", *self.project.me[:2])  # an abstract model has no table of its own
+                    key = self.model(value._replace(kind="instance"))
                 if key and self._is_django(key):
                     self._use(step, line, WRITE, self.models[key].name)
                     self._written(step, line, value, key, name)

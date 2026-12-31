@@ -1,0 +1,184 @@
+{
+  "project": "kutt",
+  "repo_slug": "thedevs-network/kutt",
+  "source": "llm",
+  "tagline": "可自己架设的短链接服务：自定义域名、密码、过期时间和点击统计（Express + Knex）",
+  "overview": {
+    "summary": "Kutt 把很长的网址变成短链接，方便分享。用户可以自定义短链接的结尾、设置密码和过期时间、绑定自己的域名，还能看到每个链接有多少人点击、来自哪些国家和浏览器。它可以装在自己的服务器上，也提供接口给其他程序调用。",
+    "how_it_works": [
+      "用户提交一个长网址，系统检查域名归属和黑名单，生成短地址或使用用户自定义的结尾。",
+      "访客打开短链接时，系统按域名和地址找到原网址并跳转；被封禁的转到提示页，有密码的先要求输入。",
+      "跳转的同时把这次访问放进队列，由后台任务统计浏览器、系统、国家和来源，不拖慢跳转。",
+      "程序每 30 秒清理一次已过期的链接。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "后端和页面都在 server/ 里：routes 定义接口，handlers 处理请求，queries 读写数据库，views 是服务器渲染的页面，queues 处理访问统计。同一组接口同时挂在 /api 和 /api/v2 下，所以每个接口会出现两次。",
+    "layers": [
+      {
+        "name": "路由与请求处理（server/routes、server/handlers）",
+        "role": "定义接口地址，做登录校验、参数检查和具体处理。",
+        "dirs": [
+          "server/routes",
+          "server/handlers"
+        ],
+        "key_files": [
+          "server/routes/renders.routes.js",
+          "server/routes/link.routes.js",
+          "server/handlers/validators.handler.js",
+          "server/handlers/renders.handler.js"
+        ]
+      },
+      {
+        "name": "数据读写（server/queries、server/models、server/migrations）",
+        "role": "数据表定义、历次结构变更和查询，并带有缓存。",
+        "dirs": [
+          "server/queries",
+          "server/models",
+          "server/migrations"
+        ],
+        "key_files": [
+          "server/queries/link.queries.js",
+          "server/queries/user.queries.js",
+          "server/models/domain.model.js",
+          "server/models/host.model.js",
+          "server/migrations/20241223062111_indexes.js"
+        ]
+      },
+      {
+        "name": "页面（server/views、static）",
+        "role": "服务器渲染的页面、样式和图标。",
+        "dirs": [
+          "server/views",
+          "static"
+        ],
+        "key_files": [
+          "static/scripts/main.js",
+          "static/scripts/stats.js"
+        ]
+      },
+      {
+        "name": "后台任务与邮件（server/queues、server/mail）",
+        "role": "异步记录访问，发送验证和重置密码邮件。",
+        "dirs": [
+          "server/queues",
+          "server/mail"
+        ],
+        "key_files": [
+          "server/queues/queues.js",
+          "server/queues/visit.js",
+          "server/mail/mail.js"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "短链接与访问",
+      "desc": "短链接本身，以及按小时汇总的点击统计。",
+      "tables": [
+        "links",
+        "visits"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "域名与封禁",
+      "desc": "用户绑定的域名，以及不允许缩短的主机。",
+      "tables": [
+        "domains",
+        "hosts"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "用户",
+      "desc": "账号、接口密钥和封禁状态。",
+      "tables": [
+        "users"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/v2/links",
+      "title": "创建短链接",
+      "summary": "检查所选域名是否属于本人，目标网址是否在黑名单里，自定义地址是否被占用；若选择复用，已有相同网址就直接返回，否则生成新链接。",
+      "impact": "对外接口最常用的入口。改地址生成规则要防止重复，改黑名单检查要防止被滥用。"
+    },
+    {
+      "entry_id": "endpoint:GET /{id}",
+      "title": "打开短链接并跳转",
+      "summary": "按访问的域名和地址找到链接，依次处理不存在、被封禁、查看信息和密码保护，记录访问后跳到原网址。",
+      "impact": "访问量最大的入口，任何变慢都会被直接感受到；它还会接住其他页面没匹配到的地址，要留意路由顺序。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/v2/links/admin/ban/{id}",
+      "title": "管理员封禁链接",
+      "summary": "封禁指定链接，并可一并封禁它的目标主机、域名和创建者的其他链接。",
+      "impact": "影响范围可以很大，改动时要核对每个勾选项分别会封掉什么。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/v2/auth/signup",
+      "title": "注册账号",
+      "summary": "检查邮箱是否已注册，写入新用户并发送验证邮件。",
+      "impact": "受“是否允许注册”等环境设置影响，改动后要在开启和关闭两种情况下测试。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "访问统计走队列，图谱没有连上",
+      "body": "点击统计由队列任务写入，这一步是运行时才接上的，所以图谱里看不到谁写 visits 表。改统计逻辑时直接看队列代码。",
+      "files": [
+        "server/queues/visit.js",
+        "server/queues/queues.js"
+      ],
+      "tables": [
+        "visits"
+      ]
+    },
+    {
+      "title": "域名表牵连最多",
+      "body": "登录用户的信息会连带查出域名，所以一半以上的入口都读这张表。",
+      "files": [
+        "server/queries/domain.queries.js"
+      ],
+      "tables": [
+        "domains",
+        "links"
+      ]
+    },
+    {
+      "title": "配置文件改动频繁",
+      "body": "环境变量集中在一个文件里，新功能多半会加开关，改动时要同步示例配置。",
+      "files": [
+        "server/env.js",
+        ".example.env"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 kutt 的图谱，排查如果修改数据表 visits 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/v2/links 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 README.md 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

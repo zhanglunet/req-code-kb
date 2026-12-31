@@ -1,0 +1,168 @@
+{
+  "project": "xxl-job",
+  "repo_slug": "xuxueli/xxl-job",
+  "source": "llm",
+  "tagline": "分布式任务调度平台：集中管理定时任务、失败重试、报警和执行日志（Spring Boot + MyBatis）",
+  "overview": {
+    "summary": "XXL-JOB 是国内使用很广的分布式任务调度平台。公司里往往有许多要定时执行的程序，比如每天对账、每小时同步数据。XXL-JOB 用一个管理页面集中设置它们什么时候跑、在哪台机器上跑，失败后重试和报警，并能查看每次执行的日志。",
+    "how_it_works": [
+      "业务程序引入 xxl-job-core 作为执行器，启动后定期向调度中心报到，说明自己的地址。",
+      "管理员在页面上新建任务，设置执行时间、选机器的规则、超时和重试次数。",
+      "调度中心到时间后选一台执行器，把任务发过去，同时写一条调度日志。",
+      "执行器跑完后把结果回传给调度中心；失败的任务会重试，并按设置发出报警。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "xxl-job-admin 是调度中心，包含管理页面和调度线程；xxl-job-core 是业务程序要引入的执行器组件；xxl-job-executor-samples 是几种接入示例。",
+    "layers": [
+      {
+        "name": "调度中心（xxl-job-admin）",
+        "role": "管理页面、接口，以及到点触发、失败重试、报警和日志统计的后台线程。",
+        "dirs": [
+          "xxl-job-admin"
+        ],
+        "key_files": [
+          "xxl-job-admin/src/main/java/com/xxl/job/admin/business/controller/JobInfoController.java",
+          "xxl-job-admin/src/main/java/com/xxl/job/admin/business/model/XxlJobInfo.java",
+          "xxl-job-admin/src/main/java/com/xxl/job/admin/business/controller/JobGroupController.java",
+          "xxl-job-admin/src/main/java/com/xxl/job/admin/business/controller/JobLogController.java"
+        ]
+      },
+      {
+        "name": "执行器组件（xxl-job-core）",
+        "role": "装在业务程序里，负责报到、接收任务、执行和回传结果。",
+        "dirs": [
+          "xxl-job-core"
+        ],
+        "key_files": [
+          "xxl-job-core/src/main/java/com/xxl/job/core/openapi/admin/dto/JobAddRequest.java",
+          "xxl-job-core/src/main/java/com/xxl/job/core/openapi/admin/dto/JobUpdateRequest.java",
+          "xxl-job-core/src/main/java/com/xxl/job/core/executor/XxlJobExecutor.java",
+          "xxl-job-core/src/main/java/com/xxl/job/core/openapi/executor/dto/TriggerRequest.java"
+        ]
+      },
+      {
+        "name": "接入示例（xxl-job-executor-samples）",
+        "role": "Spring Boot、无框架和 AI 任务三种接入示例。",
+        "dirs": [
+          "xxl-job-executor-samples"
+        ],
+        "key_files": [
+          "xxl-job-executor-samples/xxl-job-executor-sample-frameless/src/main/java/com/xxl/job/executor/sample/frameless/jobhandler/SampleXxlJob.java",
+          "xxl-job-executor-samples/xxl-job-executor-sample-springboot/src/main/java/com/xxl/job/executor/jobhandler/SampleXxlJob.java",
+          "xxl-job-executor-samples/xxl-job-executor-sample-springboot-ai/src/main/java/com/xxl/job/executor/jobhandler/AIXxlJob.java",
+          "xxl-job-executor-samples/xxl-job-executor-sample-springboot-ai/src/main/java/com/xxl/job/executor/controller/IndexController.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "任务与执行器",
+      "desc": "有哪些执行器，每个任务怎么跑，以及在线编写的脚本历史。",
+      "tables": [
+        "xxl_job_info",
+        "xxl_job_group",
+        "xxl_job_registry",
+        "xxl_job_logglue"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "执行记录",
+      "desc": "每次调度和执行的结果，以及每天的统计。",
+      "tables": [
+        "xxl_job_log",
+        "xxl_job_log_report"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "管理账号",
+      "desc": "能登录调度中心的人。",
+      "tables": [
+        "xxl_job_user"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:ANY /api/{uri}",
+      "title": "执行器和调度中心通信的接口",
+      "summary": "执行器通过它报到、注销和回传执行结果，外部程序也能用它新增或修改任务；按地址最后一段区分要做的事，并校验访问令牌。",
+      "impact": "所有执行器都依赖它，格式变了旧版执行器就连不上；升级时要先考虑兼容。"
+    },
+    {
+      "entry_id": "endpoint:ANY /jobinfo/insert",
+      "title": "新增任务",
+      "summary": "检查执行器、执行时间、运行方式、子任务等设置是否合法，然后保存任务。",
+      "impact": "新增和修改各有一套校验，加新选项时两边都要改。"
+    },
+    {
+      "entry_id": "endpoint:ANY /jobinfo/delete",
+      "title": "删除任务",
+      "summary": "删除任务，同时删掉它的调度日志和在线脚本历史。",
+      "impact": "日志会一起删掉，不能恢复；日志多的任务删除时可能较慢。"
+    },
+    {
+      "entry_id": "endpoint:ANY /joblog/logKill",
+      "title": "终止正在执行的任务",
+      "summary": "找到这次执行所在的机器，通知执行器停止，再把日志标为失败。",
+      "impact": "能否真正停下取决于业务代码是否响应中断，改动时不要误以为一定能停。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "到点触发在后台线程里，图谱看不到",
+      "body": "真正按时间触发任务、重试和报警的是调度中心启动后常驻的线程，不是接口，所以上面的入口里没有它们。改调度逻辑时直接看这些线程。",
+      "files": [
+        "xxl-job-admin/src/main/java/com/xxl/job/admin/business/scheduler/thread/JobFailAlarmMonitorHelper.java"
+      ],
+      "tables": [
+        "xxl_job_info",
+        "xxl_job_log"
+      ]
+    },
+    {
+      "title": "日志表增长很快",
+      "body": "每次调度都会写一条日志，任务多时这张表最大，清理和统计都围绕它。",
+      "files": [
+        "doc/db/tables_xxl_job.sql"
+      ],
+      "tables": [
+        "xxl_job_log"
+      ]
+    },
+    {
+      "title": "执行器组件装在别人的程序里",
+      "body": "xxl-job-core 会被许多业务程序引用，改它的接口要考虑老版本。",
+      "files": [
+        "xxl-job-core/src/main/java/com/xxl/job/core/thread/JobThread.java"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 xxl-job 的图谱，排查如果修改数据表 xxl_job_info 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:ANY /api/{uri} 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 doc/XXL-JOB官方文档.md 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

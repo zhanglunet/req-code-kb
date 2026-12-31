@@ -1,0 +1,267 @@
+{
+  "project": "immich",
+  "repo_slug": "immich-app/immich",
+  "source": "llm",
+  "tagline": "自托管的照片视频备份与管理，支持手机自动备份、相册共享、人脸识别和智能搜索（NestJS + Svelte + Flutter）",
+  "overview": {
+    "summary": "Immich 用来把手机里的照片和视频自动备份到自己的服务器，并提供类似云相册的使用体验：按时间线浏览，建相册，和家人共享，按人脸、地点和画面内容搜索。照片存在自己的机器上，不依赖第三方云服务。",
+    "how_it_works": [
+      "手机应用或网页把照片和视频上传到服务器；已经传过的文件会被认出来，不会重复保存。",
+      "上传后，后台依次读取拍摄时间和地点，生成缩略图，必要时转换视频格式。",
+      "机器学习服务识别人脸和画面内容，结果存进数据库，用于人物分组和用一句话搜索照片。",
+      "用户可以建立相册、与其他用户共享，或生成公开链接；伙伴之间可以直接看到对方的照片。",
+      "也可以指定服务器上已有的文件夹作为外部图库，只建立索引，不移动文件。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "server 是 NestJS 接口和后台任务，web 是 Svelte 网页，mobile 是 Flutter 手机应用，machine-learning 是单独运行的 Python 识别服务。服务器用 Kysely 直接写查询，接口文档会自动生成给网页和手机使用的调用代码。",
+    "layers": [
+      {
+        "name": "网页（web）",
+        "role": "时间线、相册、人物、搜索和管理页面。",
+        "dirs": [
+          "web/src"
+        ],
+        "key_files": [
+          "web/src/lib/services/asset.service.ts",
+          "web/src/lib/queries/query-keys.ts",
+          "web/src/lib/route.ts",
+          "web/src/lib/managers/timeline-manager/timeline-manager.svelte.ts"
+        ]
+      },
+      {
+        "name": "手机应用（mobile）",
+        "role": "浏览照片和自动备份。",
+        "dirs": [
+          "mobile/lib"
+        ],
+        "key_files": []
+      },
+      {
+        "name": "服务器接口与业务（server）",
+        "role": "控制器接收请求，服务处理业务，也负责后台任务。",
+        "dirs": [
+          "server/src/controllers",
+          "server/src/services"
+        ],
+        "key_files": [
+          "server/src/controllers/asset.controller.ts",
+          "server/src/controllers/user.controller.ts",
+          "server/src/services/sync.service.ts",
+          "server/src/services/library.service.ts"
+        ]
+      },
+      {
+        "name": "数据访问（server/src/repositories）",
+        "role": "所有数据库查询和对外部工具的调用，表结构定义也在这里旁边。",
+        "dirs": [
+          "server/src/repositories",
+          "server/src/schema/tables"
+        ],
+        "key_files": [
+          "server/src/repositories/sync.repository.ts",
+          "server/src/repositories/asset.repository.ts",
+          "server/src/schema/tables/asset-av.table.ts",
+          "server/src/schema/tables/video-stream.table.ts"
+        ]
+      },
+      {
+        "name": "机器学习服务（machine-learning）",
+        "role": "识别人脸、文字和画面内容。",
+        "dirs": [
+          "machine-learning"
+        ],
+        "key_files": [
+          "machine-learning/immich_ml/sessions/ort.py",
+          "machine-learning/immich_ml/main.py",
+          "machine-learning/immich_ml/schemas.py",
+          "machine-learning/immich_ml/models/base.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "照片与视频",
+      "desc": "每个文件，以及它的拍摄信息、生成的文件、编辑和上传过程。",
+      "tables": [
+        "asset",
+        "asset_exif",
+        "asset_file",
+        "asset_edit",
+        "asset_metadata",
+        "asset_upload",
+        "asset_video",
+        "asset_audio",
+        "asset_keyframe",
+        "video_stream_session",
+        "stack",
+        "library",
+        "integrity_report"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "相册、回忆与标签",
+      "desc": "把照片组织起来的几种方式。",
+      "tables": [
+        "album",
+        "album_asset",
+        "album_user",
+        "activity",
+        "memory",
+        "memory_asset",
+        "tag",
+        "tag_asset",
+        "tag_closure"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "人物、搜索与地点",
+      "desc": "识别出的人脸和人物，以及搜索和地图用的数据。",
+      "tables": [
+        "person",
+        "person_group",
+        "person_user",
+        "person_audit",
+        "asset_face",
+        "face_search",
+        "cluster_group",
+        "cluster_group_request",
+        "smart_search",
+        "asset_ocr",
+        "ocr_search",
+        "geodata_places",
+        "naturalearth_countries"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "共享与通知",
+      "desc": "把照片分享给别人，以及发给用户的提醒。",
+      "tables": [
+        "shared_link",
+        "shared_link_asset",
+        "partner",
+        "notification"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "用户与登录",
+      "desc": "账号、登录方式、会话和手机同步进度。",
+      "tables": [
+        "user",
+        "user_metadata",
+        "session",
+        "session_sync_checkpoint",
+        "api_key",
+        "passkey",
+        "auth_challenge"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "系统、插件与自动流程",
+      "desc": "系统设置、版本、插件和自动流程，另有几张数据库自带的状态表。",
+      "tables": [
+        "system_metadata",
+        "version_history",
+        "plugin",
+        "plugin_method",
+        "workflow",
+        "workflow_step",
+        "workflow_log",
+        "pg_class",
+        "pg_locks",
+        "pg_stat_activity"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/assets",
+      "title": "上传照片或视频",
+      "summary": "检查权限和用户的空间配额，保存文件和照片记录，写入时间等信息，再安排后台读取拍摄信息；如果内容和已有照片相同，就返回已有的那一张。",
+      "impact": "手机备份、网页上传和命令行都走这里。改动时要同时验证重复文件、实况照片和配额三种情况。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/search/smart",
+      "title": "用一句话或一张图搜索照片",
+      "summary": "把文字或参考照片变成一组特征数值，再到特征表里找出最接近的照片。",
+      "impact": "结果依赖机器学习服务和所选模型；更换模型后，已有照片要重新识别。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/duplicates/resolve",
+      "title": "处理重复照片",
+      "summary": "确认每张照片要么保留要么删除，把相册、标签等信息合并到唯一保留的那张上，再把其余的移到回收站。",
+      "impact": "它既合并信息又删除照片，改动合并规则可能让用户丢掉相册归属或标签。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/shared-links",
+      "title": "建立分享链接",
+      "summary": "检查用户对相册或照片有没有分享权限，然后保存分享链接，以及它包含的照片。",
+      "impact": "分享链接不用登录就能打开，权限检查和有效期是这里最重要的部分。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "权限检查会读很多表",
+      "body": "每个接口先经过统一的权限检查，它可能查相册、伙伴、分享链接等十几张表。看某个接口读了哪些表时，要把这部分分开看。",
+      "files": [
+        "server/src/repositories/access.repository.ts"
+      ],
+      "tables": [
+        "album_user",
+        "partner",
+        "shared_link",
+        "session"
+      ]
+    },
+    {
+      "title": "照片表是所有功能的中心",
+      "body": "上传、识别、搜索、相册、同步都读写照片表。改字段前先查清读写它的接口和后台任务。",
+      "files": [
+        "server/src/schema/tables/asset.table.ts"
+      ],
+      "tables": [
+        "asset",
+        "asset_exif",
+        "asset_file"
+      ]
+    },
+    {
+      "title": "网页和手机的调用代码是自动生成的",
+      "body": "接口说明文件和 SDK 的改动次数都排在最前面。改接口后要重新生成，手工改会被覆盖。",
+      "files": [
+        "open-api/immich-openapi-specs.json",
+        "packages/sdk/src/fetch-client.ts"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 immich 的图谱，排查如果修改数据表 album_user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/assets 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 open-api/immich-openapi-specs.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

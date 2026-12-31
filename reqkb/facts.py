@@ -214,11 +214,13 @@ class _Facts:
                                 [f"{step['path']}:{entry['line']}"], start)
         for route, entry in zip(chains["routes"], entries):
             place = [f"{route['path']}:{route['line']}"]
-            if route["handler"] is not None:
-                self._relate("runs", entry, steps[route["handler"]], place, way="handler")
+            handler = None if route["handler"] is None else steps[route["handler"]]
+            if handler is not None:
+                self._relate("runs", entry, handler, place, way="handler")
             for around in route["around"]:
-                self._relate("runs", entry, steps[around["to"]],
-                             [f"{around['path']}:{around['line']}"], way=around["way"])
+                # A Next.js function that asks for the method itself is its own start.
+                self._relate("runs", entry, steps[around["to"]], [f"{around['path']}:{around['line']}"],
+                             way="handler" if steps[around["to"]] == handler else around["way"])
             for what in route["unknown"]:
                 self._not_known("entry", what, place, entry)
             for at, way in reach(chains, route).items():

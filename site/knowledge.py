@@ -18,7 +18,7 @@ NO_FRAMEWORK = {"", "自己判断路径", "package.json", "HTML"}
 
 def load() -> list[dict]:
     names = [p["name"] for path in (ROOT.parent / "tools" / "selfeval" / "repos.json", DATA / "more.json")
-             for p in json.loads(path.read_text(encoding="utf-8"))]
+             for p in json.loads(path.read_text(encoding="utf-8")) if p.get("graph", True)]
     projects = [json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
                 for name in names if (DATA / f"{name}.json").exists()]
     for project in projects:

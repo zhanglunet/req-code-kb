@@ -217,6 +217,40 @@ class Chains(unittest.TestCase):
                           for r in self.data["routes"] if r["kind"] != "http"},
                          {("schedule", "0 4 * * *"): {"logs"}, ("task", "队列 mail"): {"mails"}})
 
+    def test_a_named_part_of_a_query_is_no_table(self):
+        found = self.chains({"w.ts":
+            "import { Hono } from 'hono';\nimport { Kysely } from 'kysely';\n"
+            "const db = new Kysely<any>({});\nconst app = new Hono();\n"
+            "app.get('/a', async (c) => c.json(await db\n"
+            "  .with('recent', (q) => q.selectFrom('posts').selectAll())\n"
+            "  .with((cte) => cte('kept').materialized(), (q) => q.selectFrom('posts').selectAll())\n"
+            "  .withRecursive('tree(id)', (q) => q.selectFrom('tags').selectAll())\n"
+            "  .with('users', (q) => q.updateTable('users').set({ seen: 1 }).returningAll())\n"
+            "  .selectFrom('recent').innerJoin('tree', 'tree.id', 'recent.id').crossJoin('users').leftJoin('kept', 'kept.id', 'tree.id').execute()));\n"
+            "export default app;\n"})
+        self.assertEqual(set(found["GET /a"]), {"posts", "tags", "users"})
+
+    def test_sql_put_together_from_parts_names_its_parts(self):
+        found = self.chains({"w.ts":
+            "import { Hono } from 'hono';\nconst app = new Hono<{ Bindings: Env }>();\n"
+            "const visits = (all: string) => all ? 'with visits as (select * from events)' : 'WITH visits AS (' + all + ')';\n"
+            "app.get('/a', async (c) => c.json(await c.env.DB.prepare(\n"
+            "  `${visits(c.req.query('all'))} select * from visits join pages on true`).all()));\n"
+            "app.get('/b', async (c) => c.json(await c.env.DB.prepare('select * from visits').all()));\n"
+            "app.get('/c', async (c) => c.json(await c.env.DB.prepare('update visits set n = n + 1').run()));\n"
+            "export default app;\n"})
+        self.assertNotIn("visits", found["GET /a"])
+        self.assertEqual((found["GET /b"], found["GET /c"]), ({"visits": "r"}, {"visits": "w"}))
+        self.assertIn("pages", found["GET /a"])
+
+    def test_a_label_is_no_sql(self):
+        found = self.chains({"w.ts":
+            "import { Hono } from 'hono';\nconst app = new Hono<{ Bindings: Env }>();\n"
+            "const t = (key: string, text: string) => text;\n"
+            "app.get('/a', async (c) => { await c.env.DB.prepare('UPDATE posts SET seen = 1').run();\n"
+            "  return c.text(t('update', 'Update your settings')); });\nexport default app;\n"})
+        self.assertEqual(found["GET /a"], {"posts": "w"})
+
     def test_a_path_taken_apart(self):
         found = self.chains({"w.ts":
             "const under = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + '/');\n"

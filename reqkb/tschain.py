@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from .chain import _SHOWN_SQL, CALL, CANDIDATES, EVENT, REFERENCE, RENDER, SURE, Table
 from .entries import COMMAND, PAGE
 from .interfaces import DYNAMIC
-from .sqltables import HOLE, tables_in
+from .sqltables import HOLE, READ, tables_in
 from .tsproject import EACH, TsProject, Value, read_config
 from .tspages import Pages
 from .tsrequests import Requests
@@ -233,8 +233,12 @@ class _Reader:
             shown = text.replace(HOLE, DYNAMIC).strip()
             if (line, shown[:_SHOWN_SQL]) not in step.sql:
                 step.sql.append((line, shown[:_SHOWN_SQL]))
+            # Only a text with an unread part may take a name from a WITH that
+            # is written elsewhere in the file; a complete one says it itself.
+            named = self.tables.named(path) if HOLE in text else set()
             for table, how in tables_in(text):
-                step.tables.setdefault((table, how, "sql"), set()).add(line)
+                if how != READ or table not in named:
+                    step.tables.setdefault((table, how, "sql"), set()).add(line)
         if not units and not found and not given and not any(
                 v.kind in ("ext", "list", "of list", "fn") for v in values) and called in self.names \
                 and callee[0] == ".":

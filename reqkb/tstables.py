@@ -45,6 +45,8 @@ _KYSELY = {"selectFrom": READ, "insertInto": WRITE, "updateTable": WRITE, "delet
            "replaceInto": WRITE, "mergeInto": WRITE}
 _JOINS = {"join", "innerJoin", "leftJoin", "rightJoin", "fullJoin", "crossJoin", "outerJoin",
           "leftOuterJoin", "rightOuterJoin", "fullOuterJoin"}
+_NAMED_SQL = re.compile(r"(?<!table\s)(?<!view\s)\b(\w+)\s+as\s+(?:(?:not\s+)?materialized\s*)?"
+                        rf"\(\s*(?:select\b|with\b|{re.escape(HOLE)})", re.I)
 
 
 class Tables:
@@ -69,8 +71,45 @@ class Tables:
                     self._made(path, made)
                 elif made["type"] == "class":
                     self._entity(path, number, made)
+        self._named, written = self._named_queries()
+        self._named = {path: names - written for path, names in self._named.items()}
 
     # --- what declares a table
+
+    def _named_queries(self) -> tuple[dict[str, set[str]], set[str]]:
+        """What SQL's WITH and Kysely's ``.with('recent', (db) => ...)`` name in each file:
+        a part of the query, read like a table but none. One with the name of
+        a table that is written somewhere stays a table, since a page that
+        leaves a table out misleads more."""
+        named: dict[str, set[str]] = {}
+        written: set[str] = set()
+        for path, module in self.project.modules.items():
+            for node in module.nodes:
+                if node[0] in ("s", "t"):
+                    # with recent as (select ...), often put together from several texts
+                    text = node[1] if node[0] == "s" else "".join(
+                        part if isinstance(part, str) else HOLE for part in node[1])
+                    named.setdefault(path, set()).update(
+                        name for name in _NAMED_SQL.findall(text) if name not in self.known)
+                if node[0] != "c":
+                    continue
+                callee = module.nodes[node[1]]
+                if callee[0] == "." and callee[2] in ("materialized", "notMaterialized"):
+                    # .with((cte) => cte('recent').materialized(), ...)
+                    made = module.nodes[callee[1]]
+                    if made[0] == "c" and made[2] and (name := module.nodes[made[2][0]])[0] == "s":
+                        named.setdefault(path, set()).add(name[1])
+                if not node[2]:
+                    continue
+                first = module.nodes[node[2][0]]
+                if callee[0] != "." or first[0] != "s":
+                    continue
+                if callee[2] in ("with", "withRecursive") and len(node[2]) == 2 \
+                        and module.nodes[node[2][1]][0] != "o":
+                    named.setdefault(path, set()).add(re.split(r"[\s(]", first[1].strip())[0])
+                elif _KYSELY.get(callee[2]) == WRITE:
+                    written.add(re.split(r"\s", first[1].strip())[0])
+        return named, written
 
     def _add(self, name: str, path: str, made: dict, model: str, derived: bool = False) -> str:
         self.known.setdefault(name, Table(name, path, made["line"], model, derived, (
@@ -206,6 +245,10 @@ class Tables:
                 found |= {self.classes[k] for k in self.project.line(value.key) if k in self.classes}
         return found
 
+    def named(self, path: str) -> set[str]:
+        """Parts of queries that this file gives a name: no tables."""
+        return self._named.get(path, set())
+
     def sql(self, path: str, number: int, called: str) -> list[str]:
         """The SQL a call is given."""
         node = self.project.node(path, number)
@@ -238,12 +281,15 @@ class Tables:
         first = node[2][0] if node[2] else None
         if op in _KYSELY and first is not None:
             for text in self._listed(path, first):
-                yield _KYSELY[op], text
+                if text not in self._named.get(path, ()):
+                    yield _KYSELY[op], text
         if op in _JOINS and first is not None:
             for name in self.tables(path, first):
                 yield READ, name
             if self.project.node(path, first)[0] == "s" and self._ext(path, base, r".*(?:knex|kysely).*"):
-                yield READ, re.split(r"\s+(?:as\s+)?", self.text(path, first), flags=re.I)[0]
+                name = re.split(r"\s+(?:as\s+)?", self.text(path, first), flags=re.I)[0]
+                if name not in self._named.get(path, ()):
+                    yield READ, name
         if op in ("from", "insert", "update", "delete", "$count", "into", "table") and first is not None:
             for name in self.tables(path, first):
                 yield (WRITE if op not in ("from", "$count") else self._built(path, number)

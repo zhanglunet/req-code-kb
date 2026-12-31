@@ -214,14 +214,14 @@ def _build_overlay_for_repo(
     existing_path = wiki.WIKI_DIR / f"{name}.json"
     if existing_path.is_file() and not args.overwrite_curated:
         existing = json.loads(existing_path.read_text(encoding="utf-8"))
-        if wiki.overlay_source(existing) == "curated":
+        if wiki.overlay_source(existing) in wiki.WRITTEN:
             # Written for the commit of site/graph/. At another one, leave out what is gone.
             stored = knowledge.DATA / f"{name}.json"
             pinned = json.loads(stored.read_text(encoding="utf-8"))["commit"] if stored.is_file() else ""
             if graph["commit"] != pinned:
                 existing, gone = wiki.prune_overlay(graph, existing)
                 if gone:
-                    print(f"::warning::{name}：人工解读里有 {len(gone)} 处在新代码中已不存在，已从页面去掉："
+                    print(f"::warning::{name}：写好的解读里有 {len(gone)} 处在新代码中已不存在，已从页面去掉："
                           + "、".join(gone), file=sys.stderr)
             wiki.verify_overlay(graph, existing)
             wiki_gen._validate_handler_invariant(graph, existing)

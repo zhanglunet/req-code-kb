@@ -391,9 +391,13 @@ class GraphIndex:
 
 SOURCE_LABELS = {
     "curated": "精编样板",
-    "llm": "AI 润色 · 已核验",
+    "llm": "AI 编写 · 引用已核验",
     "draft": "图谱自动生成",
 }
+
+
+# Texts kept in site/wiki/: written for the project by a person or an AI, not made from the graph.
+WRITTEN = ("curated", "llm")
 
 
 def overlay_source(overlay: dict) -> str:
@@ -762,7 +766,7 @@ def _render_project_page(
         f'<div class="wiki-reader-grid">{reader_cards}</div>'
         f'<div class="wiki-subhead"><h3>代码库静态规模</h3>{_badge_fact()}</div>'
         f'{stats_strip}'
-        f'<div class="wiki-libs"><span class="muted">主要直接依赖：</span>{lib_chips}{lib_more}</div>'
+        + (f'<div class="wiki-libs"><span class="muted">主要直接依赖：</span>{lib_chips}{lib_more}</div>' if lib_chips else "") +
         "</section>"
     )
 
@@ -1040,6 +1044,9 @@ def _render_project_page(
     )
     unknown_reasons = Counter(u[0] for u in idx.data.get("unknown", []))
     unknown_summary = "、".join(f"{_esc(k)} {v} 处" for k, v in unknown_reasons.most_common()) or "无记录"
+    if not pr_rows:  # titles of commits without numbers
+        pr_rows = '<tr><td colspan="4" class="muted">这个仓库的提交标题没有写 PR 或 issue 编号，所以没有这项数据，不代表没有改动过。</td></tr>'
+        hot_file_rows = hot_file_rows or '<tr><td colspan="2" class="muted">同上，没有这项数据。</td></tr>'
     sec_evolution = (
         '<section id="section-evolution" class="wiki-chapter">'
         f'<div class="wiki-ch-head"><h2><span class="wiki-ch-num">05</span>历史演化与风险点</h2>{_badge_guide()}</div>'
@@ -1316,8 +1323,8 @@ def _render_portal(
             '<section class="wiki-portal-section">'
             '<div class="wiki-callout">'
             f'<h3>已覆盖全部 {len(all_projects)} 个静态图谱项目</h3>'
-            '<p>当前仓库收录的全部公开项目均已生成并通过构建期出处核验；下一步将通过 <code>tools/wiki_r2.py</code> 迁出到 Cloudflare R2，'
-            '并按计划扩展到 100–300 个热门仓库（见 <a href="../docs/repo-wiki-plan.html">三阶段架构规划</a>）。</p>'
+            '<p>收录的公开项目都已生成百科，页面引用的文件、表和入口在构建时逐一核对过，并每周跟进各项目的最新代码。'
+            '接下来按计划扩展到 100–300 个热门仓库（见 <a href="../docs/repo-wiki-plan.html">三阶段架构规划</a>）。</p>'
             '</div></section>'
         )
 
@@ -1349,8 +1356,9 @@ def _render_portal(
         '<button type="button" class="wiki-filter-pill is-active" data-wiki-filter="all" aria-pressed="true">全部</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="python" aria-pressed="false">Python</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="typescript" aria-pressed="false">TypeScript</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="java" aria-pressed="false">Java</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="curated" aria-pressed="false">精编样板</button>'
-        '<button type="button" class="wiki-filter-pill" data-wiki-filter="llm" aria-pressed="false">AI 润色</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="llm" aria-pressed="false">AI 编写</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="draft" aria-pressed="false">图谱自动生成</button>'
         '</div>'
         f'<span id="wiki-portal-count" class="muted">共 {len(overlays_info)} 个项目</span>'

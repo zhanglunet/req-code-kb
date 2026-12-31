@@ -1,0 +1,231 @@
+{
+  "project": "eladmin",
+  "repo_slug": "elunez/eladmin",
+  "source": "llm",
+  "tagline": "前后端都在一起的后台管理系统，支持数据权限、站内通知、文件存储、定时任务和代码生成（Spring Boot + JPA + Vue）",
+  "overview": {
+    "summary": "eladmin 是一套开箱即用的后台管理系统，后端和前端页面都在一个仓库里。它提供用户、部门、岗位、角色和菜单管理，可以控制每个人能看到哪些部门的数据，还带有站内通知、登录保护、在线用户、文件存储、邮件、支付宝支付、定时任务和代码生成，适合作为内部管理系统的起点。",
+    "how_it_works": [
+      "管理员维护部门、岗位、菜单和角色，再给用户分配；角色的数据范围决定能看到哪些部门的数据。",
+      "登录时先检查失败次数和验证码，再核对密码，成功后生成令牌，并保存在线信息，管理员可以把人强制下线。",
+      "每个带令牌的请求都要认出是谁、有哪些权限，所以几乎所有接口都会读到用户、角色、菜单和部门。",
+      "通知可以先存草稿再发布，发布后记下发给了谁，用户打开后标为已读。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "后端是 Maven 多模块工程，全部在 eladmin/ 下：启动和认证在 eladmin-server，系统管理在 eladmin-system，定时任务、代码生成和第三方工具在 eladmin-modules，公共代码在 eladmin-common；前端是 eladmin-web 里的 Vue 项目。",
+    "layers": [
+      {
+        "name": "启动与登录认证（eladmin-server）",
+        "role": "应用入口、登录退出、令牌和在线用户。",
+        "dirs": [
+          "eladmin/eladmin-server"
+        ],
+        "key_files": [
+          "eladmin/eladmin-server/src/main/java/vip/eladmin/service/impl/MonitorServiceImpl.java",
+          "eladmin/eladmin-server/src/main/java/vip/eladmin/controller/AuthController.java",
+          "eladmin/eladmin-server/src/main/java/vip/eladmin/controller/MonitorController.java",
+          "eladmin/eladmin-server/src/main/java/vip/eladmin/EladminApplication.java"
+        ]
+      },
+      {
+        "name": "系统管理（eladmin-system）",
+        "role": "用户、部门、岗位、角色、菜单、字典、参数、通知和日志。",
+        "dirs": [
+          "eladmin/eladmin-system"
+        ],
+        "key_files": [
+          "eladmin/eladmin-system/src/main/java/vip/eladmin/system/controller/SysNoticeController.java",
+          "eladmin/eladmin-system/src/main/java/vip/eladmin/system/controller/UserController.java",
+          "eladmin/eladmin-system/src/main/java/vip/eladmin/system/controller/RoleController.java",
+          "eladmin/eladmin-system/src/main/java/vip/eladmin/system/controller/MenuController.java"
+        ]
+      },
+      {
+        "name": "扩展模块（eladmin-modules）",
+        "role": "定时任务、代码生成、文件存储、邮件和支付宝支付。",
+        "dirs": [
+          "eladmin/eladmin-modules"
+        ],
+        "key_files": [
+          "eladmin/eladmin-modules/eladmin-gen/src/main/java/vip/eladmin/gen/controller/GeneratorController.java",
+          "eladmin/eladmin-modules/eladmin-quartz/src/main/java/vip/eladmin/quartz/controller/QuartzJobController.java",
+          "eladmin/eladmin-modules/eladmin-tools/src/main/java/vip/eladmin/tools/controller/LocalStorageController.java",
+          "eladmin/eladmin-modules/eladmin-tools/src/main/java/vip/eladmin/tools/controller/AliPayController.java"
+        ]
+      },
+      {
+        "name": "管理页面与公共代码（eladmin-web、eladmin-common）",
+        "role": "Vue 写的后台页面，以及后端各模块共用的工具。",
+        "dirs": [
+          "eladmin-web",
+          "eladmin/eladmin-common"
+        ],
+        "key_files": [
+          "eladmin/eladmin-common/src/main/java/vip/eladmin/common/utils/RedisUtils.java",
+          "eladmin/eladmin-common/src/main/java/vip/eladmin/common/utils/ExcelUtil.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "用户与组织",
+      "desc": "后台账号、部门和岗位。",
+      "tables": [
+        "sys_user",
+        "sys_dept",
+        "sys_job",
+        "sys_users_jobs"
+      ],
+      "key_files": [
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/User.java",
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/Dept.java",
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/Job.java"
+      ]
+    },
+    {
+      "name": "角色与权限",
+      "desc": "角色能用的菜单，以及能看到的部门数据。",
+      "tables": [
+        "sys_role",
+        "sys_menu",
+        "sys_users_roles",
+        "sys_roles_menus",
+        "sys_roles_depts"
+      ],
+      "key_files": [
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/Role.java",
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/Menu.java"
+      ]
+    },
+    {
+      "name": "配置、通知与日志",
+      "desc": "字典、系统参数、站内通知，以及操作和登录日志。",
+      "tables": [
+        "sys_dict",
+        "sys_dict_detail",
+        "sys_config",
+        "sys_notice",
+        "sys_notice_user",
+        "sys_log",
+        "sys_login_log"
+      ],
+      "key_files": [
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/Dict.java",
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/DictDetail.java",
+        "eladmin/eladmin-system/src/main/java/vip/eladmin/system/model/entity/SysConfig.java"
+      ]
+    },
+    {
+      "name": "定时任务与代码生成",
+      "desc": "定时任务及其日志，以及代码生成的配置。",
+      "tables": [
+        "sys_quartz_job",
+        "sys_quartz_log",
+        "code_config",
+        "code_column",
+        "information_schema.tables",
+        "information_schema.columns"
+      ],
+      "key_files": [
+        "eladmin/eladmin-modules/eladmin-quartz/src/main/java/vip/eladmin/quartz/model/entity/QuartzJob.java",
+        "eladmin/eladmin-modules/eladmin-quartz/src/main/java/vip/eladmin/quartz/model/entity/QuartzLog.java",
+        "eladmin/eladmin-modules/eladmin-gen/src/main/java/vip/eladmin/gen/model/entity/GenConfig.java"
+      ]
+    },
+    {
+      "name": "第三方工具",
+      "desc": "文件存储、邮件和支付宝的配置与记录。",
+      "tables": [
+        "tool_local_storage",
+        "tool_s3_storage",
+        "tool_email_config",
+        "tool_alipay_config"
+      ],
+      "key_files": [
+        "eladmin/eladmin-modules/eladmin-tools/src/main/java/vip/eladmin/tools/model/entity/LocalStorage.java",
+        "eladmin/eladmin-modules/eladmin-tools/src/main/java/vip/eladmin/tools/model/entity/S3Storage.java",
+        "eladmin/eladmin-modules/eladmin-tools/src/main/java/vip/eladmin/tools/model/entity/EmailConfig.java"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /auth/login",
+      "title": "账号登录",
+      "summary": "先按来源地址和用户名检查失败次数，再校验验证码、解密并核对密码；用户不存在和密码错误给出同样的提示。成功后生成令牌、保存在线信息，并记录登录日志。",
+      "impact": "防止暴力破解的检查分布在好几步，调整顺序可能让保护失效；改动后要测试账号被锁定和单点登录的情况。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/users",
+      "title": "新增用户",
+      "summary": "检查操作人能否管理所选角色和部门，写入新用户及其角色、岗位，并记一条操作日志。",
+      "impact": "涉及权限级别校验，放宽检查可能让低级别管理员建出更高权限的账号。"
+    },
+    {
+      "entry_id": "endpoint:PUT /api/notices/publish",
+      "title": "修改并发布通知",
+      "summary": "保存通知内容并发布，再实时推送给在线用户；只发给指定用户时，还会为每个人写一条接收记录，用来统计已读。",
+      "impact": "每次重新发布都算新的一轮，会另建接收和已读记录；改动时要分清是哪一轮。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/menus",
+      "title": "删除菜单",
+      "summary": "删除菜单和它下面的子菜单，并解除与角色的关联。",
+      "impact": "会连带影响角色权限，删错一个上级菜单会让很多人同时失去入口。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "用户、角色、菜单、部门牵连所有接口",
+      "body": "因为每个请求都要认证，图谱里几乎每个接口都会读这些表。改它们的结构或加载方式，影响的是整个系统的响应速度和权限。",
+      "files": [],
+      "tables": [
+        "sys_user",
+        "sys_role",
+        "sys_menu",
+        "sys_dept"
+      ]
+    },
+    {
+      "title": "公共工具类改动频繁",
+      "body": "文件和字符串工具类是关联需求最多的文件之一，多个模块都在用，改动后要跑到各模块的主要功能。",
+      "files": [
+        "eladmin/eladmin-common/src/main/java/vip/eladmin/common/utils/FileUtil.java",
+        "eladmin/eladmin-common/src/main/java/vip/eladmin/common/utils/StringUtils.java"
+      ],
+      "tables": []
+    },
+    {
+      "title": "操作日志由切面统一写入",
+      "body": "带日志注解的接口都会写操作日志，参数里若有敏感内容，要确认没有原样存下来。",
+      "files": [],
+      "tables": [
+        "sys_log"
+      ]
+    }
+  ],
+  "agent_prompts": [
+    "请结合 eladmin 的图谱，排查如果修改数据表 sys_user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /auth/login 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 eladmin/eladmin-common/src/main/java/vip/eladmin/common/utils/FileUtil.java 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

@@ -1,0 +1,208 @@
+{
+  "project": "RuoYi-Vue",
+  "repo_slug": "yangzongzhuan/RuoYi-Vue",
+  "source": "llm",
+  "tagline": "国内常用的前后端分离后台管理框架，自带权限、字典、日志、定时任务和代码生成（Spring Boot + MyBatis）",
+  "overview": {
+    "summary": "RuoYi-Vue（若依）是国内常用的后台管理系统脚手架。它把几乎每个后台都要做的事先做好：用户、部门、岗位、角色和菜单权限，数据字典、参数设置、通知公告，登录和操作日志，定时任务。它还能读取数据库里已有的表，直接生成增删改查的前后端代码，开发团队在它上面接着写自己的业务。",
+    "how_it_works": [
+      "管理员先建好部门、岗位、菜单和角色，再给用户分配角色；角色决定能看到哪些菜单，也决定能看到哪些部门的数据。",
+      "用户登录时先校验验证码和密码，成功后记下登录日志，返回一个令牌；之后每个请求都带着令牌，由框架核对是否有相应权限。",
+      "多数新增、修改、删除会经过操作日志切面，自动往操作日志表写一条记录，所以这张表的写入方特别多。",
+      "代码生成器读取数据库自带的表结构信息，导入成可编辑的配置，再按模板生成后端、前端和 SQL。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "一个 Maven 多模块工程：接口在 ruoyi-admin，业务和数据访问在 ruoyi-system，登录、权限和切面在 ruoyi-framework，定时任务和代码生成各是一个独立模块。这个仓库里没有前端界面的源码，前端另放在单独的项目里。",
+    "layers": [
+      {
+        "name": "接口层（ruoyi-admin）",
+        "role": "启动入口，以及系统管理、监控、登录等接口的控制器。",
+        "dirs": [
+          "ruoyi-admin"
+        ],
+        "key_files": [
+          "ruoyi-admin/src/main/java/com/ruoyi/web/controller/system/SysRoleController.java",
+          "ruoyi-admin/src/main/java/com/ruoyi/web/controller/system/SysUserController.java",
+          "ruoyi-admin/src/main/java/com/ruoyi/web/controller/system/SysNoticeController.java",
+          "ruoyi-admin/src/main/java/com/ruoyi/web/controller/system/SysConfigController.java"
+        ]
+      },
+      {
+        "name": "业务与数据访问（ruoyi-system）",
+        "role": "用户、角色、部门、菜单、字典、公告、日志的业务逻辑和 MyBatis 映射文件。",
+        "dirs": [
+          "ruoyi-system"
+        ],
+        "key_files": [
+          "ruoyi-system/src/main/java/com/ruoyi/system/domain/SysOperLog.java",
+          "ruoyi-system/src/main/java/com/ruoyi/system/service/impl/SysMenuServiceImpl.java",
+          "ruoyi-system/src/main/java/com/ruoyi/system/service/impl/SysUserServiceImpl.java",
+          "ruoyi-system/src/main/java/com/ruoyi/system/service/ISysUserService.java"
+        ]
+      },
+      {
+        "name": "安全框架与切面（ruoyi-framework）",
+        "role": "登录认证、令牌、数据权限、操作日志、限流和多数据源。",
+        "dirs": [
+          "ruoyi-framework"
+        ],
+        "key_files": [
+          "ruoyi-framework/src/main/java/com/ruoyi/framework/web/domain/Server.java",
+          "ruoyi-framework/src/main/java/com/ruoyi/framework/web/domain/server/Jvm.java",
+          "ruoyi-framework/src/main/java/com/ruoyi/framework/web/domain/server/SysFile.java",
+          "ruoyi-framework/src/main/java/com/ruoyi/framework/web/service/TokenService.java"
+        ]
+      },
+      {
+        "name": "定时任务与代码生成（ruoyi-quartz、ruoyi-generator）",
+        "role": "可在页面上管理的定时任务，以及从数据表生成增删改查代码。",
+        "dirs": [
+          "ruoyi-quartz",
+          "ruoyi-generator"
+        ],
+        "key_files": [
+          "ruoyi-quartz/src/main/java/com/ruoyi/quartz/controller/SysJobController.java",
+          "ruoyi-quartz/src/main/java/com/ruoyi/quartz/controller/SysJobLogController.java",
+          "ruoyi-generator/src/main/java/com/ruoyi/generator/controller/GenController.java",
+          "ruoyi-generator/src/main/java/com/ruoyi/generator/domain/GenTable.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "用户与组织",
+      "desc": "谁在用系统，属于哪个部门、担任什么岗位。",
+      "tables": [
+        "sys_user",
+        "sys_dept",
+        "sys_post",
+        "sys_user_post"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "角色与菜单权限",
+      "desc": "角色能看哪些菜单、哪些部门的数据，以及用户拥有哪些角色。",
+      "tables": [
+        "sys_role",
+        "sys_menu",
+        "sys_user_role",
+        "sys_role_menu",
+        "sys_role_dept"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "系统配置与公告",
+      "desc": "页面下拉选项用的字典、可随时改的系统参数，以及通知公告和已读情况。",
+      "tables": [
+        "sys_dict_type",
+        "sys_dict_data",
+        "sys_config",
+        "sys_notice",
+        "sys_notice_read"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "日志与定时任务",
+      "desc": "登录和操作留痕，以及定时任务的配置和执行结果。",
+      "tables": [
+        "sys_oper_log",
+        "sys_logininfor",
+        "sys_job",
+        "sys_job_log"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "代码生成",
+      "desc": "导入的业务表和字段配置，来源是数据库自带的表结构信息。",
+      "tables": [
+        "gen_table",
+        "gen_table_column",
+        "information_schema.tables",
+        "information_schema.columns"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /login",
+      "title": "账号登录",
+      "summary": "先校验验证码，再核对账号密码，不论成败都记一条登录日志；成功后更新用户的最近登录信息，返回令牌。",
+      "impact": "改这里会影响所有人登录。登录日志是异步写的，排查问题时留意它可能比响应晚一点。"
+    },
+    {
+      "entry_id": "endpoint:POST /system/user",
+      "title": "新增用户",
+      "summary": "检查账号、手机号、邮箱是否重复以及部门、角色是否在可管理范围内，然后写入用户，再写岗位和角色的关联。",
+      "impact": "一次要写用户、岗位关联和角色关联三张业务表，另加操作日志；加字段或改校验时要连同修改用户的接口一起看。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /system/role/{roleIds}",
+      "title": "删除角色",
+      "summary": "逐个检查角色是否允许操作、是否已分配给用户，已分配的不能删；通过后先删菜单和部门关联，再删角色。",
+      "impact": "删除顺序和“已分配不能删”的检查是防止权限数据残留的关键，改动后要测试批量删除。"
+    },
+    {
+      "entry_id": "endpoint:POST /tool/gen/importTable",
+      "title": "导入数据表用于生成代码",
+      "summary": "按选中的表名读取数据库自带的表和字段信息，套用默认规则后存成可编辑的生成配置。",
+      "impact": "依赖 MySQL 的 information_schema；换数据库时，这条链路上的查询要一起改。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "操作日志几乎跟着每次写操作",
+      "body": "操作日志表被几十个接口写入，来自统一的切面。改切面、改这张表的字段，或日志量变大，影响面都是整个系统。",
+      "files": [],
+      "tables": [
+        "sys_oper_log"
+      ]
+    },
+    {
+      "title": "部门、用户、角色牵连最广",
+      "body": "数据权限依赖部门和角色，许多列表查询都会连到这几张表。改表结构或数据权限规则前，先查清读它们的接口。",
+      "files": [
+        "ruoyi-system/src/main/resources/mapper/system/SysUserMapper.xml"
+      ],
+      "tables": [
+        "sys_dept",
+        "sys_user",
+        "sys_role"
+      ]
+    },
+    {
+      "title": "提交记录里没有需求编号",
+      "body": "这个仓库的提交标题不带 PR 或 issue 编号，所以本页没有“哪个需求改了哪些代码”的数据，看不到不等于没有改动历史。",
+      "files": [],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 RuoYi-Vue 的图谱，排查如果修改数据表 sys_oper_log 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /login 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请梳理 RuoYi-Vue 中「用户与组织」涉及的核心数据表与主要对外入口。"
+  ]
+}

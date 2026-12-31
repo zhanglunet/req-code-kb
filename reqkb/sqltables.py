@@ -33,7 +33,10 @@ _AFTER_TABLES = {"where", "group", "order", "limit", "having", "union", "on", "u
 
 
 def looks_like_sql(text: str) -> bool:
-    return bool(_START_RE.match(text))
+    """A label like "Update your settings" starts like SQL, but no UPDATE is
+    without SET."""
+    return bool(_START_RE.match(text)) and not (
+        re.match(r"\s*update\s", text, re.I) and HOLE not in text and not re.search(r"\bset\b", text, re.I))
 
 
 def _plain(name: str) -> str:

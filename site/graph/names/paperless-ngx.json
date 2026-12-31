@@ -1,0 +1,266 @@
+{
+ "auth_group": [
+  "用户组",
+  "一起授权的一组用户"
+ ],
+ "auth_group_permissions": [
+  "用户组的权限",
+  "用户组能做什么"
+ ],
+ "auth_permission": [
+  "权限项",
+  "可以授予的每种权限"
+ ],
+ "auth_user": [
+  "用户",
+  "登录系统的账号"
+ ],
+ "auth_user_groups": [
+  "用户所在的组",
+  "用户和用户组的对应关系"
+ ],
+ "auth_user_user_permissions": [
+  "用户的单独权限",
+  "直接授予用户的权限"
+ ],
+ "authtoken_token": [
+  "接口令牌",
+  "供手机应用等程序登录"
+ ],
+ "django_content_type": [
+  "数据类型目录",
+  "框架自带，标明权限对应哪类数据"
+ ],
+ "django_session": [
+  "登录会话",
+  "网页的登录状态"
+ ],
+ "document_chunks": [
+  "文档片段索引",
+  "供 AI 检索的文字片段"
+ ],
+ "document_meta": [
+  "文档索引信息",
+  "AI 索引里每份文档的信息"
+ ],
+ "documents_correspondent": [
+  "往来单位",
+  "文件来自谁或寄给谁"
+ ],
+ "documents_customfield": [
+  "自定义字段",
+  "用户自己增加的字段"
+ ],
+ "documents_document": [
+  "文档",
+  "每份归档文件和识别出的文字"
+ ],
+ "documents_document_tags": [
+  "文档的标签",
+  "文档和标签的对应关系"
+ ],
+ "documents_documentbarcode": [
+  "文档条形码",
+  "从文件里识别出的条码"
+ ],
+ "documents_documenttype": [
+  "文档类型",
+  "发票、合同等类别"
+ ],
+ "documents_ocrtemplate": [
+  "识别模板",
+  "固定版式文件的识别方法"
+ ],
+ "documents_ocrtemplatezone": [
+  "识别模板区域",
+  "从版面哪个位置取内容"
+ ],
+ "documents_paperlesstask": [
+  "后台任务记录",
+  "文件处理等任务的结果"
+ ],
+ "documents_savedview": [
+  "保存的视图",
+  "常用的查找条件"
+ ],
+ "documents_savedviewfilterrule": [
+  "视图的筛选条件",
+  "视图里的每个条件"
+ ],
+ "documents_sharelinkbundle": [
+  "分享文件包",
+  "打包分享给别人的一组文档"
+ ],
+ "documents_sharelinkbundle_documents": [
+  "分享包里的文档",
+  "分享包和文档的对应关系"
+ ],
+ "documents_storagepath": [
+  "存放路径",
+  "文件在磁盘上怎样分目录"
+ ],
+ "documents_tag": [
+  "标签",
+  "给文档分类，可以分层"
+ ],
+ "documents_uisettings": [
+  "界面设置",
+  "每个用户的显示偏好"
+ ],
+ "documents_workflow": [
+  "自动流程",
+  "满足条件时自动处理文档"
+ ],
+ "documents_workflow_actions": [
+  "流程包含的动作",
+  "流程和动作的对应关系"
+ ],
+ "documents_workflow_triggers": [
+  "流程的触发条件",
+  "流程和触发条件的对应关系"
+ ],
+ "documents_workflowaction": [
+  "流程动作",
+  "触发后要改什么、发什么"
+ ],
+ "documents_workflowaction_assign_change_groups": [
+  "动作：授权用户组修改",
+  "给哪些用户组修改权限"
+ ],
+ "documents_workflowaction_assign_change_users": [
+  "动作：授权用户修改",
+  "给哪些用户修改权限"
+ ],
+ "documents_workflowaction_assign_custom_fields": [
+  "动作：添加自定义字段",
+  "要加上的字段"
+ ],
+ "documents_workflowaction_assign_tags": [
+  "动作：添加标签",
+  "要加上的标签"
+ ],
+ "documents_workflowaction_assign_view_groups": [
+  "动作：授权用户组查看",
+  "给哪些用户组查看权限"
+ ],
+ "documents_workflowaction_assign_view_users": [
+  "动作：授权用户查看",
+  "给哪些用户查看权限"
+ ],
+ "documents_workflowaction_remove_change_groups": [
+  "动作：取消用户组修改",
+  "收回哪些用户组的修改权限"
+ ],
+ "documents_workflowaction_remove_change_users": [
+  "动作：取消用户修改",
+  "收回哪些用户的修改权限"
+ ],
+ "documents_workflowaction_remove_correspondents": [
+  "动作：移除往来单位",
+  "要去掉的往来单位"
+ ],
+ "documents_workflowaction_remove_custom_fields": [
+  "动作：移除自定义字段",
+  "要去掉的字段"
+ ],
+ "documents_workflowaction_remove_document_types": [
+  "动作：移除文档类型",
+  "要去掉的类型"
+ ],
+ "documents_workflowaction_remove_owners": [
+  "动作：移除所有者",
+  "要去掉的所有者"
+ ],
+ "documents_workflowaction_remove_storage_paths": [
+  "动作：移除存放路径",
+  "要去掉的路径"
+ ],
+ "documents_workflowaction_remove_tags": [
+  "动作：移除标签",
+  "要去掉的标签"
+ ],
+ "documents_workflowaction_remove_view_groups": [
+  "动作：取消用户组查看",
+  "收回哪些用户组的查看权限"
+ ],
+ "documents_workflowaction_remove_view_users": [
+  "动作：取消用户查看",
+  "收回哪些用户的查看权限"
+ ],
+ "documents_workflowactionemail": [
+  "动作：发送邮件",
+  "邮件的收件人和内容"
+ ],
+ "documents_workflowactionwebhook": [
+  "动作：通知其他系统",
+  "要调用的网址和内容"
+ ],
+ "documents_workflowtrigger": [
+  "触发条件",
+  "什么时候开始执行流程"
+ ],
+ "documents_workflowtrigger_filter_has_all_tags": [
+  "条件：具有全部标签",
+  "必须同时带有的标签"
+ ],
+ "documents_workflowtrigger_filter_has_any_correspondents": [
+  "条件：属于往来单位",
+  "符合其中一个即可"
+ ],
+ "documents_workflowtrigger_filter_has_any_document_types": [
+  "条件：属于文档类型",
+  "符合其中一个即可"
+ ],
+ "documents_workflowtrigger_filter_has_any_storage_paths": [
+  "条件：属于存放路径",
+  "符合其中一个即可"
+ ],
+ "documents_workflowtrigger_filter_has_not_correspondents": [
+  "条件：不属于往来单位",
+  "排除这些往来单位"
+ ],
+ "documents_workflowtrigger_filter_has_not_document_types": [
+  "条件：不属于文档类型",
+  "排除这些类型"
+ ],
+ "documents_workflowtrigger_filter_has_not_storage_paths": [
+  "条件：不属于存放路径",
+  "排除这些路径"
+ ],
+ "documents_workflowtrigger_filter_has_not_tags": [
+  "条件：不带标签",
+  "排除这些标签"
+ ],
+ "documents_workflowtrigger_filter_has_tags": [
+  "条件：具有任一标签",
+  "带有其中一个即可"
+ ],
+ "index_meta": [
+  "AI 索引设置",
+  "AI 索引的版本等信息"
+ ],
+ "paperless_applicationconfiguration": [
+  "系统配置",
+  "文字识别等全局设置"
+ ],
+ "paperless_mail_mailaccount": [
+  "邮箱账号",
+  "用来收取文件的邮箱"
+ ],
+ "paperless_mail_mailrule": [
+  "收件规则",
+  "哪些邮件要取、怎样归类"
+ ],
+ "paperless_mail_mailrule_assign_tags": [
+  "收件规则的标签",
+  "收到文件后加上的标签"
+ ],
+ "paperless_mail_processedmail": [
+  "已处理邮件",
+  "防止同一封邮件重复导入"
+ ],
+ "sqlite_master": [
+  "数据库自带目录",
+  "SQLite 自带，用来检查索引表是否存在"
+ ]
+}

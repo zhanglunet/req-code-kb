@@ -638,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", action="append", default=[], help="Project name(s) in site/graph/")
     ap.add_argument("--all", action="store_true", help="Process every project in site/graph/")
     ap.add_argument("--skip-existing", action="store_true", help="Skip projects that already have site/wiki/<name>.json")
-    ap.add_argument("--overwrite", action="store_true", help="Overwrite existing overlays (including curated)")
+    ap.add_argument("--overwrite", action="store_true", help="Overwrite existing overlays (including the written ones)")
     ap.add_argument("--mode", choices=("draft", "llm"), default="draft")
     ap.add_argument("--base-url", default=os.environ.get("WIKI_LLM_BASE_URL", "https://api.openai.com/v1"))
     ap.add_argument("--model", default=os.environ.get("WIKI_LLM_MODEL", "gpt-4.1-mini"))
@@ -685,7 +685,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if out_path.exists():
             existing = json.loads(out_path.read_text(encoding="utf-8"))
-            if args.skip_existing or (wiki.overlay_source(existing) == "curated" and not args.overwrite):
+            if args.skip_existing or (wiki.overlay_source(existing) in wiki.WRITTEN and not args.overwrite):
                 print(f"SKIP {name}（已存在：{out_path.name}）")
                 continue
 

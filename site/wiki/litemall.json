@@ -1,0 +1,224 @@
+{
+  "project": "litemall",
+  "repo_slug": "linlinjava/litemall",
+  "source": "llm",
+  "tagline": "小商城系统：微信小程序、手机网页和管理后台，支持优惠券、团购、微信支付和售后（Spring Boot + MyBatis + Vue）",
+  "overview": {
+    "summary": "litemall 是一套小程序商城，包含商城接口、后台管理接口、后台页面，以及两套微信小程序和一个手机网页版。顾客可以浏览商品、加购物车、用优惠券、参加团购、微信支付、申请售后和写评价，店家在后台管理商品、订单、推广活动和客服反馈。它适合小型店铺或用来学习。",
+    "how_it_works": [
+      "店家在后台录入商品、规格和库存，设置优惠券、团购规则、专题和首页广告。",
+      "顾客用微信登录小程序，浏览商品、加购物车，结算时选地址、优惠券或团购。",
+      "提交订单时减库存、标记优惠券已使用；没付款的订单会安排一个超时任务，到时自动取消。",
+      "微信付款成功后回调系统，订单变为已付款，团购凑够人数后成团，并给顾客和管理员发通知。"
+    ],
+    "readers": [
+      {
+        "role": "业务 / 产品人员",
+        "desc": "先看业务对象与数据模型，弄清系统里有哪些东西、彼此什么关系。",
+        "target": "#section-models"
+      },
+      {
+        "role": "开发人员",
+        "desc": "看分层和精选调用链，改代码前核对会读写哪些数据表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护人员",
+        "desc": "看风险点和改动最多的文件，确定回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "Maven 多模块工程：小程序和手机网页用的接口在 litemall-wx-api，后台接口在 litemall-admin-api，数据访问在 litemall-db，通知、存储、支付等公共能力在 litemall-core，最后由 litemall-all 打包成一个服务。前端有 Vue 后台、Vue 手机商城和两套小程序。",
+    "layers": [
+      {
+        "name": "商城接口（litemall-wx-api）",
+        "role": "小程序和手机网页调用的接口：登录、商品、购物车、订单、售后。",
+        "dirs": [
+          "litemall-wx-api"
+        ],
+        "key_files": [
+          "litemall-wx-api/src/main/java/org/linlinjava/litemall/wx/web/WxOrderController.java",
+          "litemall-wx-api/src/main/java/org/linlinjava/litemall/wx/web/WxAuthController.java",
+          "litemall-wx-api/src/main/java/org/linlinjava/litemall/wx/web/WxCartController.java",
+          "litemall-wx-api/src/main/java/org/linlinjava/litemall/wx/web/WxCouponController.java"
+        ]
+      },
+      {
+        "name": "后台接口（litemall-admin-api）",
+        "role": "店家管理商品、订单、推广和权限的接口，也包含定时任务。",
+        "dirs": [
+          "litemall-admin-api"
+        ],
+        "key_files": [
+          "litemall-admin-api/src/main/java/org/linlinjava/litemall/admin/web/AdminRoleController.java",
+          "litemall-admin-api/src/main/java/org/linlinjava/litemall/admin/web/AdminConfigController.java",
+          "litemall-admin-api/src/main/java/org/linlinjava/litemall/admin/web/AdminIndexController.java",
+          "litemall-admin-api/src/main/java/org/linlinjava/litemall/admin/web/AdminOrderController.java"
+        ]
+      },
+      {
+        "name": "数据访问（litemall-db）",
+        "role": "数据表模型、查询和建表脚本。",
+        "dirs": [
+          "litemall-db"
+        ],
+        "key_files": [
+          "litemall-db/src/main/java/org/linlinjava/litemall/db/domain/LitemallOrderExample.java",
+          "litemall-db/src/main/java/org/linlinjava/litemall/db/domain/LitemallGoodsExample.java",
+          "litemall-db/src/main/java/org/linlinjava/litemall/db/domain/LitemallCouponExample.java",
+          "litemall-db/src/main/java/org/linlinjava/litemall/db/domain/LitemallUserExample.java"
+        ]
+      },
+      {
+        "name": "公共能力与各端页面（litemall-core、litemall-admin、litemall-vue、litemall-wx）",
+        "role": "通知、文件存储、物流和微信支付，以及后台、手机网页和小程序的界面。",
+        "dirs": [
+          "litemall-core",
+          "litemall-admin",
+          "litemall-vue",
+          "litemall-wx"
+        ],
+        "key_files": [
+          "litemall-core/src/main/java/org/linlinjava/litemall/core/notify/config/NotifyProperties.java",
+          "litemall-core/src/main/java/org/linlinjava/litemall/core/storage/config/StorageProperties.java"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "商品",
+      "desc": "商品、规格、参数、货品库存、分类和品牌。",
+      "tables": [
+        "litemall_goods",
+        "litemall_goods_product",
+        "litemall_goods_specification",
+        "litemall_goods_attribute",
+        "litemall_category",
+        "litemall_brand",
+        "litemall_comment"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "交易与售后",
+      "desc": "购物车、订单、订单商品和售后申请。",
+      "tables": [
+        "litemall_cart",
+        "litemall_order",
+        "litemall_order_goods",
+        "litemall_aftersale"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "推广活动",
+      "desc": "优惠券、团购、专题、广告和搜索关键词。",
+      "tables": [
+        "litemall_coupon",
+        "litemall_coupon_user",
+        "litemall_groupon_rules",
+        "litemall_groupon",
+        "litemall_topic",
+        "litemall_ad",
+        "litemall_keyword"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "顾客",
+      "desc": "顾客账号、地址，以及收藏、足迹、搜索历史和反馈。",
+      "tables": [
+        "litemall_user",
+        "litemall_address",
+        "litemall_region",
+        "litemall_collect",
+        "litemall_footprint",
+        "litemall_search_history",
+        "litemall_feedback",
+        "litemall_issue"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "后台与系统",
+      "desc": "管理员、角色权限、通知、日志、系统设置和上传的文件。",
+      "tables": [
+        "litemall_admin",
+        "litemall_role",
+        "litemall_permission",
+        "litemall_notice",
+        "litemall_notice_admin",
+        "litemall_log",
+        "litemall_system",
+        "litemall_storage"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /wx/order/submit",
+      "title": "顾客提交订单",
+      "summary": "检查团购和优惠券是否可用，算出商品价、运费和应付金额，写入订单和订单商品，清掉购物车、减库存、标记优惠券已用；有团购时再写团购记录，最后安排超时取消。应付金额为零时直接当作已付款。",
+      "impact": "一次要写七张左右的表。零元订单会跳过支付，改优惠计算时要防止被利用；代码注释里也提醒了这一点。"
+    },
+    {
+      "entry_id": "endpoint:POST /wx/order/pay-notify",
+      "title": "微信支付结果通知",
+      "summary": "收到微信通知后核对订单是否处理过、金额是否一致，再把订单改为已付款；团购订单会更新成团状态，并发送短信和邮件，取消超时任务。",
+      "impact": "通知可能重复到达，也可能和超时取消同时发生；代码用乐观锁防止互相覆盖，改动时不要绕过它。"
+    },
+    {
+      "entry_id": "endpoint:POST /admin/order/refund",
+      "title": "后台给订单退款",
+      "summary": "向微信发起退款，成功后更新订单状态、把库存加回去、退回优惠券，并记录管理员操作。",
+      "impact": "牵涉真实的钱，退款成功但后面步骤失败时要能补救。"
+    },
+    {
+      "entry_id": "endpoint:POST /admin/goods/update",
+      "title": "后台修改商品",
+      "summary": "更新商品及其规格、参数和货品，并同步购物车里的名称、图片和价格，重新生成分享图。",
+      "impact": "会改到顾客购物车里的数据，改价后顾客看到的价格会跟着变。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "订单服务集中了大部分交易逻辑",
+      "body": "下单、付款、取消、退款都在一个文件里，它也是关联需求较多的文件。改动后要把四种流程都走一遍。",
+      "files": [
+        "litemall-wx-api/src/main/java/org/linlinjava/litemall/wx/service/WxOrderService.java"
+      ],
+      "tables": [
+        "litemall_order",
+        "litemall_goods_product",
+        "litemall_coupon_user"
+      ]
+    },
+    {
+      "title": "超时取消放在内存里",
+      "body": "未付款订单的超时任务由程序内的任务服务安排，重启时要重新加载，改动启动过程时要确认没有漏掉。",
+      "files": [
+        "litemall-core/src/main/java/org/linlinjava/litemall/core/task/TaskService.java"
+      ],
+      "tables": [
+        "litemall_order"
+      ]
+    },
+    {
+      "title": "数据访问代码由工具生成",
+      "body": "litemall-db 里的模型和映射大多自动生成，改表结构后应重新生成，不要手改。",
+      "files": [
+        "litemall-db/sql/litemall_table.sql"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 litemall 的图谱，排查如果修改数据表 litemall_order 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /wx/order/submit 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 pom.xml 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

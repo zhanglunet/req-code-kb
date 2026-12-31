@@ -309,7 +309,10 @@ class Site(unittest.TestCase):
             with self.subTest(page=str(page.relative_to(self.out))):
                 self.assertEqual(len(re.findall(r"<h1\b[^>]*>", no_script)), 1)
                 self.assertNotIn("{{", no_script)
-                self.assertNotRegex(no_script, r"/home/|/tmp/|file://")
+                # A shop has routes such as "/home/content"; no path of this
+                # machine or a home directory may be there.
+                self.assertNotIn(str(ROOT), no_script)
+                self.assertNotRegex(no_script, r"/home/(?:runner|user|claude)\b|/tmp/|file://")
                 for link in re.findall(r'(?:href|src)="([^"]+)"', no_script):
                     path, _, anchor = unquote(html.unescape(link)).partition("#")
                     if "://" in path or anchor.startswith("/"):

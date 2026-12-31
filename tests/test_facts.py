@@ -240,5 +240,26 @@ class Answers(Released):
         self.assertEqual(list(self.ask("pending", "--reason", "untested")["found"]), ["untested"])
 
 
+@unittest.skipUnless(importlib.util.find_spec("tree_sitter_typescript"), "needs the parsers")
+class PagesApi(unittest.TestCase):
+    def test_a_function_that_asks_for_the_method_is_the_handler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            commit = repo.commit("start", {
+                "reqkb.json": '{"languages": ["typescript"]}',
+                "package.json": '{"dependencies": {"next": "14"}}',
+                "pages/api/links.ts": "export default async function links(req, res) {\n"
+                                      "  const user = await verify(req);\n"
+                                      "  if (req.method === \"GET\") {\n    return res.json(user);\n  }\n}\n\n"
+                                      "async function verify(req) {\n  return req.user;\n}\n"})
+            out = Path(tmp) / "facts.jsonl"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["export", "--system", "links", "--release", "1", "--commit", commit,
+                                       "--repo", tmp, "--out", str(out)]), 0)
+            runs = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+            runs = [(r["from"], r["way"]) for r in runs if r.get("type") == "runs"]
+        self.assertEqual(runs, [("endpoint:GET /api/links", "handler")])
+
+
 if __name__ == "__main__":
     unittest.main()

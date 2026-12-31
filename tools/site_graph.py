@@ -44,8 +44,8 @@ BASIS = {"certain": 1, "possible": 0}
 MANIFEST = re.compile(r"(?:^|/)(?:pyproject\.toml|Pipfile|requirements[^/]*\.txt|package\.json)$")
 # Not what the program itself needs to run.
 ASIDE = re.compile(r"(?:^|/)(?:tests?|examples?|docs?|fixtures|node_modules)/|requirements[^/]*(?:dev|test|doc)[^/]*\.txt$", re.I)
-LICENSES = (("AGPL-3.0", "AFFERO GENERAL PUBLIC LICENSE"), ("Apache-2.0", "Apache License"),
-            ("MIT", "Permission is hereby granted, free of charge"),
+LICENSES = (("AGPL-3.0", "AFFERO GENERAL PUBLIC LICENSE"), ("GPL-3.0", "GNU GENERAL PUBLIC LICENSE"),
+            ("Apache-2.0", "Apache License"), ("MIT", "Permission is hereby granted, free of charge"),
             ("BSD-3-Clause", "Neither the name of"), ("BSD-2-Clause", "Redistribution and use in source"))
 
 

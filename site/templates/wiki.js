@@ -186,7 +186,7 @@
     var portalCount = document.getElementById('wiki-portal-count');
     var portalEmpty = document.getElementById('wiki-portal-empty');
     var activeFilter = 'all';
-    var SOURCE_LABELS = { curated: '精编样板', llm: 'AI 润色', draft: '图谱自动生成' };
+    var SOURCE_LABELS = { curated: '精编样板', llm: 'AI 编写', draft: '图谱自动生成' };
     var PORTAL_CHIPS = [
       ['section-overview', '项目总览'],
       ['section-architecture', '架构与模块地图'],
@@ -284,7 +284,7 @@
         var matchFilter = activeFilter === 'all'
           || (activeFilter === 'curated' || activeFilter === 'draft' || activeFilter === 'llm'
               ? source === activeFilter
-              : langs.indexOf(activeFilter) !== -1);
+              : langs.split(' ').indexOf(activeFilter) !== -1);  // "java" is also in "javascript"
         var visible = matchText && matchFilter;
         card.hidden = !visible;
         if (visible) shown++;
