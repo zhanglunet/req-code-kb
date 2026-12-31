@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       all:
-        description: Also run the two held-out sets
+        description: Also run the held-out sets
         type: boolean
         default: false
       against:

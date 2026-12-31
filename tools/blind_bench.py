@@ -15,8 +15,8 @@ Compare two versions of reqkb, layer by layer:
     REQKB_CODE=/path/to/old python3 tools/blind_bench.py --json old.json
     python3 tools/blind_bench.py --against old.json    # --from new.json: do not run again
 
-Needs git and network on the first run (GitHub for sources, Hugging
-Face for issue texts); both are kept in --cache. Issue texts are not
+Needs git and network on the first run (GitHub for sources and the commits
+before them, Hugging Face for issue texts); both are kept in --cache. Issue texts are not
 stored in this repository: tools/blind_cases.json holds only ids,
 commits, file paths and a SHA-256 that each downloaded text must match.
 
@@ -54,13 +54,17 @@ sys.path[:0] = [os.environ.get("REQKB_CODE") or str(ROOT), str(HERE)]
 
 from layers import FEW, LAYERS, label, layer, nearest_layer  # noqa: E402
 
+try:
+    from reqkb.history import read_history  # noqa: E402
+except ImportError:  # REQKB_CODE from before history was read
+    read_history = None
 from reqkb.parse import parse_repo  # noqa: E402
 from reqkb.retrieve import (  # noqa: E402
     LEVELS, TfIdfIndex, build_context, extract_seed_identifiers, score_files, tokenize)
 
 CASES_PATH = HERE / "blind_cases.json"
 LAYERS_PATH = HERE / "blind_layers.json"
-SETS = {"cases": "开发集", "holdout": "复核集", "holdout2": "第二复核集", "click": "手写需求（click）",
+SETS = {"cases": "开发集", "holdout": "复核集", "holdout2": "第二复核集", "holdout3": "第三复核集", "click": "手写需求（click）",
         "unseen": "没看过的一批"}
 UNSEEN = "unseen"  # never part of --all: once looked at, it proves nothing
 ROWS_URL = ("https://datasets-server.huggingface.co/rows?dataset="
@@ -100,18 +104,30 @@ def load_issues(cases: list[dict], cache: Path) -> dict[str, str]:
     return issues | written
 
 
-def checkout(case: dict, cache: Path) -> Path:
-    """The case's source tree at its pinned commit, fetched once."""
+def checkout(case: dict, cache: Path, github: str = "https://github.com") -> Path:
+    """The case's source tree at its pinned commit, with the commits before it.
+
+    The fix is not among them: only what the pinned commit descends from is
+    fetched, no branch and no tag, and the clone the cases of a repository
+    share lends its objects but not its names.
+    """
     dest = cache / "src" / case["id"]
-    done = dest / ".git" / "reqkb-ready"
+    done = dest / ".git" / "reqkb-history"
     if done.exists():
         return dest
-    git = ["git", "-C", str(dest)]
-    subprocess.run(["git", "init", "-q", str(dest)], check=True)
-    subprocess.run([*git, "fetch", "-q", "--depth", "1",
-                    f"https://github.com/{case['repo']}.git", case["base"]], check=True)
-    subprocess.run([*git, "-c", "advice.detachedHead=false", "checkout", "-q",
-                    "--force", "FETCH_HEAD"], check=True)
+    shared = cache / "git" / f"{case['repo'].replace('/', '--')}.git"
+
+    def git(where: Path, *args: str) -> None:
+        subprocess.run(["git", "-C", str(where), *args], check=True)
+    if not shared.exists():
+        subprocess.run(["git", "init", "-q", "--bare", str(shared)], check=True)
+    if not dest.exists():
+        subprocess.run(["git", "init", "-q", str(dest)], check=True)
+    git(shared, "fetch", "-q", "--no-tags", f"{github}/{case['repo']}.git",
+        f"{case['base']}:refs/cases/{case['id']}")
+    (dest / ".git" / "objects" / "info" / "alternates").write_text(f"{shared.resolve() / 'objects'}\n")
+    (dest / ".git" / "shallow").unlink(missing_ok=True)  # kept by an older version of this tool
+    git(dest, "-c", "advice.detachedHead=false", "checkout", "-q", "--force", case["base"])
     done.touch()
     return dest
 
@@ -176,8 +192,8 @@ def explain(files: dict, issue: str, source: list[str]) -> str:
     return "；".join(out)
 
 
-def run_case(job: tuple[dict, str, str, bool, str, bool, bool]) -> dict:
-    case, issue, cache, baseline, level, relabel, explained = job
+def run_case(job: tuple[dict, str, str, bool, str, bool, bool, bool]) -> dict:
+    case, issue, cache, baseline, level, relabel, explained, past = job
     # Old sources are full of invalid escapes; ast.parse warns on each.
     warnings.simplefilter("ignore", SyntaxWarning)
     root = checkout(case, Path(cache))
@@ -185,7 +201,8 @@ def run_case(job: tuple[dict, str, str, bool, str, bool, bool]) -> dict:
     tests = [p for p in case["tests"] if (root / p).is_file()]
     start = time.perf_counter()
     files = parse_repo(str(root))
-    ctx = build_context(files, case["id"], issue, level=level)
+    told = {"history": read_history(str(root), set(files))} if past and read_history else {}
+    ctx = build_context(files, case["id"], issue, level=level, **told)
     result = {
         "id": case["id"], "repo": case["repo"], "indexed": len(files),
         "seconds": round(time.perf_counter() - start, 1),
@@ -328,12 +345,16 @@ def main() -> int:
                              "change; do not tune against it")
     parser.add_argument("--holdout2", action="store_true",
                         help="run the third set, first used for title matches")
+    parser.add_argument("--holdout3", action="store_true",
+                        help="run the fourth set, first used for matches in history")
     parser.add_argument("--click", action="store_true",
                         help="run the three requirements written for click")
     parser.add_argument("--unseen", action="store_true",
                         help="run the set nobody has looked at; once, for a finished change")
     parser.add_argument("--all", action="store_true", help="run every set but the unseen one")
     parser.add_argument("--level", choices=LEVELS, default="full")
+    parser.add_argument("--no-history", action="store_true",
+                        help="leave out what earlier commits said")
     parser.add_argument("--cache", type=Path,
                         default=Path.home() / ".cache" / "reqkb-blind")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
@@ -368,7 +389,10 @@ def main() -> int:
     args.cache.mkdir(parents=True, exist_ok=True)
     issues = load_issues(cases, args.cache)
     jobs = [(case, issues[case["id"]], str(args.cache), args.baseline, args.level,
-             args.label or case["id"] not in labels, args.explain) for case in cases]
+             args.label or case["id"] not in labels, args.explain,
+             not args.no_history) for case in cases]
+    for case in cases:  # one after another: the cases of a repository share a clone
+        checkout(case, args.cache)
     results = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         # The largest repositories sort last; start them first.

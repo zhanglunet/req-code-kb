@@ -20,6 +20,7 @@ from .treesitter import normalize_sql_identifier
 
 if TYPE_CHECKING:
     from .coverage import Coverage
+    from .history import Change, History
 
 STOPWORDS = {
     "the", "a", "an", "and", "or", "to", "of", "in", "for", "with",
@@ -59,6 +60,8 @@ _FENCED_SEED_CAP = 10.0
 # best by score stay, then the two kinds alternate.
 _TITLE_FILES = 3
 _TITLE_PLACES = (2, 4, 6)
+# Files that earlier changes like this one touched take the last places.
+_HISTORY_FILES = 3
 
 
 def split_markdown_sections(lines: list[str]) -> list[dict]:
@@ -416,6 +419,9 @@ class Context:
         self.via: dict[str, str] = {}
         # Files that only the title led to.
         self.by_title: set[str] = set()
+        # The files that history speaks for, and the ones only it led to.
+        self.history: dict[str, list[Change]] = {}
+        self.by_history: set[str] = set()
         self.level = "full"
         # Impact analysis: seed file -> top callers of its seed symbols
         # ("caller_path:caller_symbol"), i.e. what breaks if you touch it.
@@ -488,13 +494,15 @@ def _defined_seeds(info: FileInfo, seeds: set[str]) -> set[str]:
 
 def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
                   budget_tokens: int | None = None,
-                  level: str = "full") -> Context:
+                  level: str = "full", history: History | None = None) -> Context:
     """Seeds -> 1-hop neighbours (always) -> 2-hop by PageRank -> budget cut.
 
     level picks the depth: full goes 2 hops, lite 1 hop, vibe seeds only.
     budget_tokens overrides the level's budget when given explicitly.
+    history adds what past changes with a similar message touched.
     """
-    from .coverage import measure  # both need this module itself
+    from . import history as past  # these need this module itself
+    from .coverage import measure
     from .topic import nearest, title_of
 
     if level not in LEVELS:
@@ -609,6 +617,10 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
         title_symbols = nearest(files, title, _TITLE_FILES)
         ctx.by_title = title_symbols.keys() - ctx.hops.keys()
         ctx.hops.update(dict.fromkeys(ctx.by_title, 0))
+        if history is not None:
+            ctx.history = past.nearest(files, history, title, _HISTORY_FILES)
+            ctx.by_history = ctx.history.keys() - ctx.hops.keys()
+            ctx.hops.update(dict.fromkeys(ctx.by_history, 0))
 
     # Rank every candidate file by retrieval score, then cut by budget.
     # Fragments are the file's seed / neighbour symbols, not whole files:
@@ -698,12 +710,14 @@ def build_context(files: dict[str, FileInfo], req_id: str, req_text: str,
     candidates.sort(
         key=lambda p: (-(scores.get(p, 0.0) + _walk_bonus(p)), p),
     )
-    # Scores of the two rankings do not compare, so go by place. Only
+    # Scores of these rankings do not compare, so go by place. Only
     # upwards: a file that ranks higher anyway stays there.
-    for path, place in zip([p for p in title_symbols if p in candidates], _TITLE_PLACES):
-        if candidates.index(path) > place:
-            candidates.remove(path)
-            candidates.insert(place, path)
+    last = range(max_files - _HISTORY_FILES, max_files)
+    for found, places in ((title_symbols, _TITLE_PLACES), (ctx.history, last)):
+        for path, place in zip([p for p in found if p in candidates], places):
+            if candidates.index(path) > place:
+                candidates.remove(path)
+                candidates.insert(place, path)
     # Translated copies of the same document (README.md / README_CN.md /
     # README_DE.md / ...) say the same thing in different languages and
     # each scores as high as the original; without dedup they crowd the
