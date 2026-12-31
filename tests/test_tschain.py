@@ -237,8 +237,10 @@ class Chains(unittest.TestCase):
             "app.get('/a', async (c) => c.json(await c.env.DB.prepare(\n"
             "  `${visits(c.req.query('all'))} select * from visits join pages on true`).all()));\n"
             "app.get('/b', async (c) => c.json(await c.env.DB.prepare('select * from visits').all()));\n"
+            "app.get('/c', async (c) => c.json(await c.env.DB.prepare('update visits set n = n + 1').run()));\n"
             "export default app;\n"})
         self.assertNotIn("visits", found["GET /a"])
+        self.assertEqual((found["GET /b"], found["GET /c"]), ({"visits": "r"}, {"visits": "w"}))
         self.assertIn("pages", found["GET /a"])
 
     def test_a_label_is_no_sql(self):
