@@ -1,0 +1,228 @@
+{
+  "project": "codex-lb",
+  "repo_slug": "Soju06/codex-lb",
+  "source": "draft",
+  "tagline": "ChatGPT 账号的统一入口（FastAPI）",
+  "overview": {
+    "summary": "它把多个 ChatGPT 账号合在一起，让 Codex 这类编程工具只连一个地址，由它决定每次请求用哪个账号。它还统计每个账号用了多少、花了多少，并给不同的使用者设上限。主要给开发人员用。",
+    "how_it_works": [
+      "系统共识别出 262 个入口（以 FastAPI 为主），11322 个函数/类与 60 张数据表，构成 67,946 条静态关系边。",
+      "代码主要分布在 app、frontend、deploy/helm 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 5 个主题域（如 dashboard 域、http 域、api 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 486 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 app（app）",
+        "role": "主要代码模块目录（821 个文件，240 个入口，定义 60 张表）。",
+        "dirs": [
+          "app"
+        ],
+        "key_files": [
+          "app/modules/proxy/api.py",
+          "app/db/models.py",
+          "app/modules/proxy/_service/http_bridge/helpers.py",
+          "app/core/clients/proxy.py"
+        ]
+      },
+      {
+        "name": "前端界面层（frontend）",
+        "role": "前端与交互界面层（343 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "frontend"
+        ],
+        "key_files": [
+          "frontend/.gitignore",
+          "frontend/README.md"
+        ]
+      },
+      {
+        "name": "模块 helm（deploy/helm）",
+        "role": "主要代码模块目录（36 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "deploy/helm"
+        ],
+        "key_files": [
+          "deploy/helm/codex-lb/.helmignore",
+          "deploy/helm/codex-lb/Chart.lock"
+        ]
+      },
+      {
+        "name": "模块 codex-lb-egress（crates/codex-lb-egress）",
+        "role": "主要代码模块目录（8 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "crates/codex-lb-egress"
+        ],
+        "key_files": [
+          "crates/codex-lb-egress/Cargo.toml",
+          "crates/codex-lb-egress/README.md"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "dashboard 域",
+      "desc": "包含 dashboard_settings、dashboard_identities、dashboard_users、dashboard_auth_providers 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "dashboard_settings",
+        "dashboard_identities",
+        "dashboard_users",
+        "dashboard_auth_providers",
+        "dashboard_user_invites",
+        "dashboard_roles",
+        "dashboard_role_mappings",
+        "dashboard_scim_tokens",
+        "dashboard_oidc_login_flows",
+        "dashboard_role_grants"
+      ],
+      "key_files": [
+        "app/db/models.py"
+      ]
+    },
+    {
+      "name": "http 域",
+      "desc": "包含 http_bridge_sessions、http_bridge_session_aliases、http_bridge_operations、http_bridge_operation_event_chunks 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "http_bridge_sessions",
+        "http_bridge_session_aliases",
+        "http_bridge_operations",
+        "http_bridge_operation_event_chunks",
+        "http_bridge_operation_events",
+        "http_bridge_recovery_attempts",
+        "http_bridge_retry_circuits"
+      ],
+      "key_files": [
+        "app/db/models.py"
+      ]
+    },
+    {
+      "name": "api 域",
+      "desc": "包含 api_keys、api_key_limits、api_key_accounts、api_firewall_allowlist 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "api_keys",
+        "api_key_limits",
+        "api_key_accounts",
+        "api_firewall_allowlist",
+        "api_key_model_sources"
+      ],
+      "key_files": [
+        "app/db/models.py"
+      ]
+    },
+    {
+      "name": "codex 域",
+      "desc": "包含 codex_context_participants、codex_context_sessions 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "codex_context_participants",
+        "codex_context_sessions"
+      ],
+      "key_files": [
+        "app/db/models.py"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 cache_invalidation、accounts、usage_history、sticky_sessions 等数据表（本域共 36 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "cache_invalidation",
+        "accounts",
+        "usage_history",
+        "sticky_sessions",
+        "request_logs",
+        "model_sources",
+        "proxy_pools",
+        "proxy_pool_members",
+        "account_proxy_bindings",
+        "rate_limit_attempts",
+        "model_source_models",
+        "account_limit_warmups"
+      ],
+      "key_files": [
+        "app/db/models.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "endpoint:POST /api/quota-planner/warm-now",
+      "title": "HTTP 接口：POST /api/quota-planner/war…",
+      "summary": "由 quota_planner_warm_now 处理，沿静态调用链展开；写入 accounts、api_keys、cache_invalidation，读取 account_proxy_bindings、additional_usage_history。",
+      "impact": "修改 quota_planner_warm_now 或 POST /api/quota-planner/warm-now 时，请重点核对受影响数据表（accounts、api_keys、cache_invalidation、account_proxy_bindings、additional_usage_history）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/automations/{automation_id}/run-now",
+      "title": "HTTP 接口：POST /api/automations/{auto…",
+      "summary": "由 run_automation_now 处理，沿静态调用链展开；写入 accounts、automation_run_cycle_accounts、automation_run_cycles，读取 account_proxy_bindings、automation_jobs。",
+      "impact": "修改 run_automation_now 或 POST /api/automations/{automation_id}/run-now 时，请重点核对受影响数据表（accounts、automation_run_cycle_accounts、automation_run_cycles、account_proxy_bindings、automation_jobs）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /backend-api/codex/responses@app/modules/proxy/api.py",
+      "title": "HTTP 接口：POST /backend-api/codex/res…",
+      "summary": "由 responses 处理，沿静态调用链展开；写入 accounts、api_keys、cache_invalidation，读取 bridge_ring_members。",
+      "impact": "修改 responses 或 POST /backend-api/codex/responses 时，请重点核对受影响数据表（accounts、api_keys、cache_invalidation、bridge_ring_members）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /v1/chat/completions",
+      "title": "HTTP 接口：POST /v1/chat/completions",
+      "summary": "由 v1_chat_completions 处理，沿静态调用链展开；写入 accounts、api_keys、codex_context_participants，读取 bridge_ring_members、codex_context_sessions。",
+      "impact": "修改 v1_chat_completions 或 POST /v1/chat/completions 时，请重点核对受影响数据表（accounts、api_keys、codex_context_participants、bridge_ring_members、codex_context_sessions）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：dashboard_settings / cache_invalidation",
+      "body": "静态图谱显示 dashboard_settings 等表被最多入口读写（最高 216 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "app/db/models.py"
+      ],
+      "tables": [
+        "dashboard_settings",
+        "cache_invalidation",
+        "dashboard_identities"
+      ]
+    },
+    {
+      "title": "高频变更文件：app/modules/proxy/service.py",
+      "body": "历史提交中 app/modules/proxy/service.py 关联了 213 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "app/modules/proxy/service.py",
+        ".all-contributorsrc"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（486 处未知/动态）",
+      "body": "本提交共记录 486 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "app/modules/proxy/api.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 codex-lb 的图谱，排查如果修改数据表 dashboard_settings 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 endpoint:POST /api/quota-planner/warm-now 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 app/modules/proxy/service.py 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

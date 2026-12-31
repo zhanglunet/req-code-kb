@@ -1,0 +1,174 @@
+{
+  "project": "karakeep",
+  "repo_slug": "karakeep-app/karakeep",
+  "source": "draft",
+  "tagline": "什么都能存的收藏夹（Hono、Next.js、React Router）",
+  "overview": {
+    "summary": "它用来收藏网页、笔记、图片和 PDF，存进去以后由 AI 自动打标签、写摘要，之后可以按内容搜到。网页会留一份存档，原网页没了也还能看。有浏览器插件和手机应用，以前叫 Hoarder。",
+    "how_it_works": [
+      "系统共识别出 242 个入口（以 Hono、Next.js、React Router 为主），7019 个函数/类与 23 张数据表，构成 35,229 条静态关系边。",
+      "代码主要分布在 apps/web、apps/mobile、packages/api 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 1 个主题域（如 db 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 91 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "前端界面层（apps/web）",
+        "role": "前端与交互界面层（456 个文件，76 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "apps/web"
+        ],
+        "key_files": [
+          "apps/web/components/dashboard/bookmarks/BookmarkOptions.tsx",
+          "apps/web/components/wrapped/slides.tsx",
+          "apps/web/server/auth.ts",
+          "apps/web/app/api/[[...route]]/route.ts"
+        ]
+      },
+      {
+        "name": "移动端应用（apps/mobile）",
+        "role": "前端与交互界面层（255 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "apps/mobile"
+        ],
+        "key_files": [
+          "apps/mobile/lib/i18n/index.ts",
+          "apps/mobile/lib/offlineLibrary.ts",
+          "apps/mobile/components/bookmarks/BottomActions.tsx",
+          "apps/mobile/lib/offlineSync.ts"
+        ]
+      },
+      {
+        "name": "接口与路由层（packages/api）",
+        "role": "入口与接口层（33 个文件，138 个入口），接收外部请求并调度下游业务。",
+        "dirs": [
+          "packages/api"
+        ],
+        "key_files": [
+          "packages/api/routes/bookmarks.ts",
+          "packages/api/routes/lists.ts",
+          "packages/api/routes/tags.ts",
+          "packages/api/routes/feeds.ts"
+        ]
+      },
+      {
+        "name": "模块 workers（apps/workers）",
+        "role": "核心业务与公共能力层（89 个文件，15 个入口），承载领域逻辑与基础设施。",
+        "dirs": [
+          "apps/workers"
+        ],
+        "key_files": [
+          "apps/workers/workers/sandbox/server.ts",
+          "apps/workers/workers/utils/html/htmlPreprocess.ts",
+          "apps/workers/workers/crawler/localCrawler.ts",
+          "apps/workers/workers/sandbox/protocol.ts"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "db 域",
+      "desc": "包含 assets、user、bookmarks、bookmarksInLists 等数据表（本域共 23 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "assets",
+        "user",
+        "bookmarks",
+        "bookmarksInLists",
+        "listCollaborators",
+        "bookmarkLinks",
+        "rssFeeds",
+        "inAppSubscriptions",
+        "referrals",
+        "subscriptions",
+        "oauthConsent",
+        "bookmarkTags"
+      ],
+      "key_files": [
+        "packages/db/schema.ts"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:apps/workers/index.ts",
+      "title": "命令行：apps/workers/index.ts",
+      "summary": "由 <module> 处理，沿静态调用链展开；写入 importSessionBookmarks、importSessions、importStagingBookmarks，读取 bookmarkLinks、bookmarks。",
+      "impact": "修改 <module> 或 命令行 apps/workers/index.ts 时，请重点核对受影响数据表（importSessionBookmarks、importSessions、importStagingBookmarks、bookmarkLinks、bookmarks）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:GET /api/v1/rss/lists/{listId}@packages/api/routes/rss.ts",
+      "title": "HTTP 接口：GET /api/v1/rss/lists/{list…",
+      "summary": "由 app.（匿名函数） 处理，沿静态调用链展开；读取 assets、bookmarkAssets、bookmarkLinks。",
+      "impact": "修改 app.（匿名函数） 或 GET /api/v1/rss/lists/{listId} 时，请重点核对受影响数据表（assets、bookmarkAssets、bookmarkLinks）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:GET /api/bookmarks/export",
+      "title": "HTTP 接口：GET /api/bookmarks/export",
+      "summary": "由 GET 处理，沿静态调用链展开；写入 apiKey，读取 bookmarks、bookmarksInLists。",
+      "impact": "修改 GET 或 GET /api/bookmarks/export 时，请重点核对受影响数据表（apiKey、bookmarks、bookmarksInLists）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /mcp",
+      "title": "HTTP 接口：DELETE /mcp",
+      "summary": "由 handler 处理，沿静态调用链展开；读取 oauthConsent、user。",
+      "impact": "修改 handler 或 DELETE /mcp 时，请重点核对受影响数据表（oauthConsent、user）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：assets / user",
+      "body": "静态图谱显示 assets 等表被最多入口读写（最高 60 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "packages/db/schema.ts"
+      ],
+      "tables": [
+        "assets",
+        "user",
+        "bookmarks"
+      ]
+    },
+    {
+      "title": "高频变更文件：pnpm-lock.yaml",
+      "body": "历史提交中 pnpm-lock.yaml 关联了 176 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "pnpm-lock.yaml",
+        "apps/web/lib/i18n/locales/en/translation.json"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（91 处未知/动态）",
+      "body": "本提交共记录 91 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "packages/api/routes/bookmarks.ts"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 karakeep 的图谱，排查如果修改数据表 assets 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:apps/workers/index.ts 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 pnpm-lock.yaml 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

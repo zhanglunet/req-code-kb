@@ -1,0 +1,156 @@
+{
+  "project": "full-stack-fastapi-template",
+  "repo_slug": "fastapi/full-stack-fastapi-template",
+  "source": "draft",
+  "tagline": "网站开发的起步模板（FastAPI、Typer）",
+  "overview": {
+    "summary": "它本身不是一个给人用的产品，而是一套现成的网站骨架：登录、找回密码、用户管理和一个简单的“物品”增删改例子都写好了，前台、后台和数据库也已经接好。开发人员复制一份，在上面加自己的业务。",
+    "how_it_works": [
+      "系统共识别出 26 个入口（以 FastAPI、Typer 为主），96 个函数/类与 2 张数据表，构成 2,785 条静态关系边。",
+      "代码主要分布在 backend、frontend、packages/react-email 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 1 个主题域（如 核心数据模型），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 1 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 backend（backend）",
+        "role": "主要代码模块目录（41 个文件，23 个入口，定义 2 张表）。",
+        "dirs": [
+          "backend"
+        ],
+        "key_files": [
+          "backend/app/api/routes/users.py",
+          "backend/app/api/routes/items.py",
+          "backend/app/api/routes/login.py",
+          "backend/app/models.py"
+        ]
+      },
+      {
+        "name": "前端界面层（frontend）",
+        "role": "前端与交互界面层（107 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "frontend"
+        ],
+        "key_files": [
+          "frontend/Dockerfile.playwright",
+          "frontend/README.md"
+        ]
+      },
+      {
+        "name": "模块 react-email（packages/react-email）",
+        "role": "主要代码模块目录（10 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "packages/react-email"
+        ],
+        "key_files": [
+          "packages/react-email/biome.json",
+          "packages/react-email/emails/new_account.tsx"
+        ]
+      },
+      {
+        "name": "模块 hooks（hooks）",
+        "role": "主要代码模块目录（1 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "hooks"
+        ],
+        "key_files": [
+          "hooks/post_gen_project.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "核心数据模型",
+      "desc": "包含 user、item 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "user",
+        "item"
+      ],
+      "key_files": [
+        "backend/app/models.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:release-notes",
+      "title": "命令行：release-notes",
+      "summary": "由 release_notes 处理，沿静态调用链展开；静态图谱未检出直接数据表读写。",
+      "impact": "修改 release_notes 或 命令行 release-notes 时，请重点核对调用该入口的上游页面与测试覆盖。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/v1/users/{user_id}",
+      "title": "HTTP 接口：DELETE /api/v1/users/{user_…",
+      "summary": "由 delete_user 处理，沿静态调用链展开；写入 item、user。",
+      "impact": "修改 delete_user 或 DELETE /api/v1/users/{user_id} 时，请重点核对受影响数据表（item、user）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/v1/users/",
+      "title": "HTTP 接口：POST /api/v1/users/",
+      "summary": "由 create_user 处理，沿静态调用链展开；写入 user。",
+      "impact": "修改 create_user 或 POST /api/v1/users/ 时，请重点核对受影响数据表（user）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/v1/items/",
+      "title": "HTTP 接口：POST /api/v1/items/",
+      "summary": "由 create_item 处理，沿静态调用链展开；写入 item，读取 user。",
+      "impact": "修改 create_item 或 POST /api/v1/items/ 时，请重点核对受影响数据表（item、user）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：user / item",
+      "body": "静态图谱显示 user 等表被最多入口读写（最高 22 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "backend/app/models.py"
+      ],
+      "tables": [
+        "user",
+        "item"
+      ]
+    },
+    {
+      "title": "高频变更文件：frontend/package.json",
+      "body": "历史提交中 frontend/package.json 关联了 177 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "frontend/package.json",
+        "backend/pyproject.toml"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（1 处未知/动态）",
+      "body": "本提交共记录 1 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "backend/app/api/routes/users.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 full-stack-fastapi-template 的图谱，排查如果修改数据表 user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:release-notes 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 frontend/package.json 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

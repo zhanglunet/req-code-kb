@@ -136,6 +136,8 @@ class GraphIndex:
             if fw not in knowledge.NO_FRAMEWORK
         ]
         self.total_edges = sum(len(v) for v in data.get("edges", {}).values())
+        self._table_stats_cache: dict[int, dict] = {}
+        self._tables_reached_cache: dict[int, dict[tuple[str, str], int]] = {}
 
     def _count_dirs(self) -> dict[str, int]:
         counts: dict[str, int] = Counter()
@@ -180,6 +182,9 @@ class GraphIndex:
         return table_name, ""
 
     def table_stats(self, table_idx: int) -> dict:
+        cached = self._table_stats_cache.get(table_idx)
+        if cached is not None:
+            return cached
         nid = self.offsets["table"] + table_idx
         e_start = self.offsets["entry"]
         r_start = self.offsets["requirement"]
@@ -197,7 +202,7 @@ class GraphIndex:
                 for et2, r, _, _, _ in self.in_edges[src]:
                     if et2 == "changed" and r_start <= r < r_end:
                         reqs.add(r)
-        return {
+        result = {
             "readers": len(readers),
             "writers": len(writers),
             "entries": len(readers | writers),
@@ -205,6 +210,8 @@ class GraphIndex:
             "reader_nodes": readers,
             "writer_nodes": writers,
         }
+        self._table_stats_cache[table_idx] = result
+        return result
 
     def entry_chain(self, entry_idx: int) -> dict:
         """What one entry runs, what that calls, and the tables it touches.
@@ -325,6 +332,9 @@ class GraphIndex:
 
     def tables_reached(self, start: int) -> dict[tuple[str, str], int]:
         """(reads or writes, table) -> 1 when every step there is certain, else 0."""
+        cached = self._tables_reached_cache.get(start)
+        if cached is not None:
+            return cached
         c_off, t_off, e_off = (self.offsets[k] for k in ("code", "table", "entry"))
         found: dict[tuple[str, str], int] = {}
         for certain in (1, 0):
@@ -338,6 +348,7 @@ class GraphIndex:
                         todo.append(dst)
                     elif et in ("reads", "writes") and t_off <= dst < e_off:
                         found.setdefault((et, self.data["table"][dst - t_off][0]), certain)
+        self._tables_reached_cache[start] = found
         return found
 
     def top_prs(self, limit: int = 12) -> list[dict]:
@@ -378,10 +389,24 @@ class GraphIndex:
         return [{"path": self.file_path(fi), "reqs": len(rset)} for fi, rset in ranked if self.file_path(fi)]
 
 
+SOURCE_LABELS = {
+    "curated": "精编样板",
+    "llm": "AI 润色 · 已核验",
+    "draft": "图谱自动生成",
+}
+
+
+def overlay_source(overlay: dict) -> str:
+    src = overlay.get("source", "curated")
+    return src if src in SOURCE_LABELS else "curated"
+
+
 def load_overlays() -> list[dict]:
     if not WIKI_DIR.is_dir():
         return []
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(WIKI_DIR.glob("*.json"))]
+    items = [json.loads(p.read_text(encoding="utf-8")) for p in WIKI_DIR.glob("*.json")]
+    items.sort(key=lambda ov: (0 if overlay_source(ov) == "curated" else 1, ov["project"].lower()))
+    return items
 
 
 def verify_overlay(graph: dict, overlay: dict) -> dict:
@@ -1057,6 +1082,9 @@ def _render_project_page(
     )
 
     # ----- 3-Column Shell -----
+    src_kind = overlay_source(overlay)
+    src_label = SOURCE_LABELS[src_kind]
+    src_cls = "wiki-badge is-source is-draft" if src_kind == "draft" else "wiki-badge is-source"
     switcher = "".join(
         f'<a href="../{_esc(o["project"])}/index.html"'
         + (' aria-current="page"' if o["project"] == name else "")
@@ -1071,8 +1099,11 @@ def _render_project_page(
         '<details class="wiki-nav-drawer" open>'
         '<summary class="wiki-drawer-toggle">章节目录与项目信息</summary>'
         '<div class="wiki-side-card">'
-        '<p class="wiki-side-label">切换样板项目</p>'
-        f'<div class="wiki-switcher">{switcher}<a href="../index.html">全部百科</a></div>'
+        '<div class="wiki-switcher-head">'
+        '<p class="wiki-side-label">切换项目</p>'
+        f'<a class="wiki-switcher-all" href="../index.html">全部 {len(all_overlays)} 个 →</a>'
+        '</div>'
+        f'<div class="wiki-switcher wiki-switcher-list">{switcher}</div>'
         '</div>'
         '<div class="wiki-side-card">'
         f'<p class="wiki-repo-slug"><a href="{_esc(idx.url)}" target="_blank" rel="noopener noreferrer">{_esc(overlay["repo_slug"])}</a></p>'
@@ -1122,6 +1153,7 @@ def _render_project_page(
         '<div class="wiki-legend-row">'
         f'{_badge_fact()}<span>静态抽取，零大模型，带固定提交行号</span>'
         f'{_badge_guide()}<span>基于图谱整理的中文说明，已通过出处核验</span>'
+        f'<span class="{src_cls}">{_esc(src_label)}</span>'
         f'<span class="wiki-verified-pill">✓ {verif["passed"]}/{verif["total"]} 核验通过</span>'
         '</div></header>'
     )
@@ -1179,43 +1211,83 @@ def _render_project_page(
     return page_html, "\n".join(llms_lines)
 
 
+def _portal_card(idx: GraphIndex, ov: dict, verif: dict, heading_tag: str = "h3", filterable: bool = False) -> str:
+    src_kind = overlay_source(ov)
+    src_label = SOURCE_LABELS[src_kind]
+    src_cls = "wiki-badge is-source is-draft" if src_kind == "draft" else "wiki-badge is-source"
+    ch_links = "".join(
+        f'<a class="chip" href="{_esc(idx.name)}/index.html#{cid}">{_esc(lbl)}</a>'
+        for cid, _, lbl in CHAPTERS[:4]
+    )
+    attrs = ""
+    if filterable:
+        langs = " ".join(idx.data.get("languages", []))
+        hay = " ".join([
+            idx.name,
+            ov["repo_slug"],
+            ov["tagline"],
+            " ".join(idx.frameworks),
+            langs,
+            src_label,
+        ])
+        attrs = (
+            f' data-wiki-card="{_esc(hay)}"'
+            f' data-langs="{_esc(langs)}"'
+            f' data-source="{_esc(src_kind)}"'
+        )
+    return (
+        f'<article class="wiki-portal-card"{attrs}>'
+        f'<div class="wiki-portal-top"><div><p class="wiki-repo-slug">{_esc(ov["repo_slug"])}</p>'
+        f'<{heading_tag}><a href="{_esc(idx.name)}/index.html">{_esc(idx.name)}</a></{heading_tag}></div>'
+        f'<div class="wiki-portal-badges">'
+        f'<span class="{src_cls}">{_esc(src_label)}</span>'
+        f'<span class="wiki-verified-pill">✓ {verif["passed"]}/{verif["total"]} 已核验</span>'
+        '</div></div>'
+        f'<p class="wiki-prose">{_esc(ov["tagline"])}</p>'
+        '<div class="wiki-portal-stats">'
+        f'<span><b>{idx.counts["entry"]}</b> 入口</span>'
+        f'<span><b>{idx.counts["table"]}</b> 数据表</span>'
+        f'<span><b>{idx.counts["requirement"]}</b> PR</span>'
+        f'<span><b>{idx.total_edges:,}</b> 关系</span>'
+        f'<span><b>{idx.commit[:7]}</b> 提交</span></div>'
+        f'<div class="wiki-chip-wrap">{ch_links}</div>'
+        '<div class="wiki-portal-actions">'
+        f'<a class="btn btn-primary" href="{_esc(idx.name)}/index.html">阅读代码百科 →</a>'
+        f'<a class="btn btn-secondary" href="{_esc(idx.name)}/llms.txt">llms.txt</a>'
+        f'<a class="btn btn-secondary" href="../graph/index.html#/{_esc(idx.name)}">全量图谱</a>'
+        '</div></article>'
+    )
+
+
 def _render_portal(
     overlays_info: list[tuple[GraphIndex, dict, dict]],
     all_projects: list[dict],
     generated: str,
     render: Callable[..., str],
 ) -> str:
-    featured_names = {idx.name for idx, _, _ in overlays_info}
-    featured_cards = []
-    for idx, ov, verif in overlays_info:
-        ch_links = "".join(
-            f'<a class="chip" href="{_esc(idx.name)}/index.html#{cid}">{_esc(lbl)}</a>'
-            for cid, _, lbl in CHAPTERS[:4]
+    covered_names = {idx.name for idx, _, _ in overlays_info}
+    curated_items = [item for item in overlays_info if overlay_source(item[1]) == "curated"]
+    curated_section = ""
+    if curated_items:
+        curated_cards = "".join(
+            _portal_card(idx, ov, verif, heading_tag="h2", filterable=False)
+            for idx, ov, verif in curated_items
         )
-        featured_cards.append(
-            '<article class="wiki-portal-card">'
-            f'<div class="wiki-portal-top"><div><p class="wiki-repo-slug">{_esc(ov["repo_slug"])}</p>'
-            f'<h2><a href="{_esc(idx.name)}/index.html">{_esc(idx.name)}</a></h2></div>'
-            f'<span class="wiki-verified-pill">✓ {verif["passed"]}/{verif["total"]} 已核验</span></div>'
-            f'<p class="wiki-prose">{_esc(ov["tagline"])}</p>'
-            '<div class="wiki-portal-stats">'
-            f'<span><b>{idx.counts["entry"]}</b> 入口</span>'
-            f'<span><b>{idx.counts["table"]}</b> 数据表</span>'
-            f'<span><b>{idx.counts["requirement"]}</b> PR</span>'
-            f'<span><b>{idx.total_edges:,}</b> 关系</span>'
-            f'<span><b>{idx.commit[:7]}</b> 提交</span></div>'
-            f'<div class="wiki-chip-wrap">{ch_links}</div>'
-            '<div class="wiki-portal-actions">'
-            f'<a class="btn btn-primary" href="{_esc(idx.name)}/index.html">阅读代码百科 →</a>'
-            f'<a class="btn btn-secondary" href="{_esc(idx.name)}/llms.txt">llms.txt</a>'
-            f'<a class="btn btn-secondary" href="../graph/index.html#/{_esc(idx.name)}">全量图谱</a>'
-            '</div></article>'
+        curated_section = (
+            '<section class="wiki-portal-section">'
+            f'<h2>精编样板（{len(curated_items)} 个仓库）</h2>'
+            f'<div class="wiki-portal-grid">{curated_cards}</div></section>'
         )
+
+    catalog_cards = "".join(
+        _portal_card(idx, ov, verif, heading_tag="h3", filterable=True)
+        for idx, ov, verif in overlays_info
+    )
 
     other_rows = []
     about = json.loads((knowledge.DATA / "about.json").read_text(encoding="utf-8"))
     for p in all_projects:
-        if p["name"] in featured_names:
+        if p["name"] in covered_names:
             continue
         c = knowledge.counts(p)
         short = about.get(p["name"], ["", ""])[0]
@@ -1225,41 +1297,76 @@ def _render_portal(
             + '</td>'
             f'<td class="num">{c["entry"]}</td><td class="num">{c["table"]}</td>'
             f'<td class="num">{c["requirement"]}</td>'
-            '<td><span class="wiki-badge is-fact">已建静态图谱 · 阶段 2 扩展</span></td>'
+            '<td><span class="wiki-badge is-fact">已建静态图谱 · 待生成</span></td>'
             f'<td><a href="../graph/index.html#/{_esc(p["name"])}">看图谱 →</a></td></tr>'
         )
 
+    if other_rows:
+        tail_section = (
+            '<section class="wiki-portal-section">'
+            f'<h2>已建好静态图谱、待扩展百科的项目（{len(other_rows)} 个）</h2>'
+            '<p class="muted">这些仓库已完成 <code>reqkb export</code> 静态图谱抽取，运行 <code>tools/wiki_gen.py</code> 即可批量补齐。</p>'
+            '<div class="table-wrap"><table><thead><tr><th>项目</th><th class="num">入口</th><th class="num">数据表</th>'
+            '<th class="num">PR / issue</th><th>状态</th><th>入口</th></tr></thead>'
+            f'<tbody>{"".join(other_rows)}</tbody></table></div></section>'
+        )
+    else:
+        tail_section = (
+            '<section class="wiki-portal-section">'
+            '<div class="wiki-callout">'
+            f'<h3>已覆盖全部 {len(all_projects)} 个静态图谱项目</h3>'
+            '<p>当前仓库收录的全部公开项目均已生成并通过构建期出处核验；下一步将通过 <code>tools/wiki_r2.py</code> 迁出到 Cloudflare R2，'
+            '并按计划扩展到 100–300 个热门仓库（见 <a href="../docs/repo-wiki-plan.html">三阶段架构规划</a>）。</p>'
+            '</div></section>'
+        )
+
+    hero_links = "".join(
+        f'<a class="btn btn-primary" href="{_esc(idx.name)}/index.html">看 {_esc(idx.name)} 百科</a>'
+        if i == 0
+        else f'<a class="btn btn-secondary" href="{_esc(idx.name)}/index.html">看 {_esc(idx.name)} 百科</a>'
+        for i, (idx, _, _) in enumerate((curated_items or overlays_info)[:2])
+    )
     content = (
         '<link rel="stylesheet" href="../assets/wiki.css">'
         '<section class="wiki-portal-hero">'
-        '<p class="hero-kicker">Code Wiki · Phase 1 Demo</p>'
+        '<p class="hero-kicker">Code Wiki · Phase 2 Batch Catalog</p>'
         '<h1>开源代码百科</h1>'
         '<p class="lead">类似 DeepWiki 的分章阅读体验，但底层由 <strong>reqkb 静态图谱</strong> 驱动：'
-        '每个章节明确区分「源码事实」与「业务解读」，所有文件、表和入口引用都在构建期自动核验，并同步输出给 AI Agent 使用的 <code>llms.txt</code>。</p>'
+        '每个章节明确区分「源码事实」与「业务解读」，所有文件、表和入口引用都在构建期自动核验，并同步输出给 AI Agent 使用的 <code>llms.txt</code> 与索引清单 <code>manifest.json</code>。</p>'
         '<div class="wiki-portal-actions">'
-        '<a class="btn btn-primary" href="healthchecks/index.html">看 healthchecks 百科</a>'
-        '<a class="btn btn-secondary" href="mealie/index.html">看 mealie 百科</a>'
+        f'{hero_links}'
+        '<a class="btn btn-secondary" href="manifest.json">manifest.json</a>'
         '<a class="btn btn-secondary" href="../docs/repo-wiki-plan.html">架构与三阶段规划</a>'
         '</div></section>'
-        '<section class="wiki-portal-section">'
-        f'<h2>阶段 1 精选样板（{len(overlays_info)} 个仓库）</h2>'
-        f'<div class="wiki-portal-grid">{"".join(featured_cards)}</div></section>'
-        '<section class="wiki-portal-section">'
-        f'<h2>已建好静态图谱、待扩展百科的项目（{len(other_rows)} 个）</h2>'
-        '<p class="muted">这些仓库已完成 <code>reqkb export</code> 静态图谱抽取，阶段 2 将由自动化脚本 + Cloudflare R2 批量生成分章百科。</p>'
-        '<div class="table-wrap"><table><thead><tr><th>项目</th><th class="num">入口</th><th class="num">数据表</th>'
-        '<th class="num">PR / issue</th><th>状态</th><th>入口</th></tr></thead>'
-        f'<tbody>{"".join(other_rows)}</tbody></table></div></section>'
+        f'{curated_section}'
+        '<section class="wiki-portal-section" id="catalog">'
+        f'<h2>全部开源代码百科（{len(overlays_info)} 个项目）</h2>'
+        '<div class="wiki-portal-controls">'
+        '<input type="search" id="wiki-portal-search" class="wiki-filter-input" '
+        'placeholder="搜索项目名、仓库、框架或关键词…" aria-label="搜索开源代码百科">'
+        '<div class="wiki-filter-pills" role="group" aria-label="筛选代码百科">'
+        '<button type="button" class="wiki-filter-pill is-active" data-wiki-filter="all" aria-pressed="true">全部</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="python" aria-pressed="false">Python</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="typescript" aria-pressed="false">TypeScript</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="curated" aria-pressed="false">精编样板</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="draft" aria-pressed="false">图谱自动生成</button>'
+        '</div>'
+        f'<span id="wiki-portal-count" class="muted">共 {len(overlays_info)} 个项目</span>'
+        '</div>'
+        f'<div class="wiki-portal-grid-3">{catalog_cards}</div>'
+        '<p id="wiki-portal-empty" class="wiki-portal-empty" hidden>没有匹配的代码百科，换个关键词或筛选条件试试。</p>'
+        '</section>'
+        f'{tail_section}'
     )
     return render(
         "base.html",
         title="代码百科",
-        description="基于码需知静态图谱构建的类 DeepWiki 可核验开源代码百科样板：包含 healthchecks 与 mealie 完整六章百科、交互式分层图谱与 llms.txt。",
+        description=f"基于码需知静态图谱构建的类 DeepWiki 可核验开源代码百科：覆盖 {len(overlays_info)} 个开源项目的六章百科、交互式分层图谱、llms.txt 与 manifest.json。",
         body_class="page-wiki page-wiki-portal",
         root="../",
         content=content,
         generated=generated,
-        mermaid="",
+        mermaid='<script src="../assets/wiki.js" defer></script>',
     )
 
 
@@ -1269,7 +1376,7 @@ def build_wiki(
     render: Callable[..., str],
     base_url: str = "https://req-code-kb.pages.dev",
 ) -> list[str]:
-    """Build /wiki/ portal and verified per-project wiki pages + llms.txt."""
+    """Build /wiki/ portal, verified per-project wiki pages, llms.txt, and manifest.json."""
     overlays = load_overlays()
     if not overlays:
         return []
@@ -1291,6 +1398,7 @@ def build_wiki(
         overlays_info.append((GraphIndex(graph), ov, verif))
 
     urls = ["wiki/"]
+    manifest_projects: list[dict] = []
     for idx, ov, verif in overlays_info:
         pdir = wiki_root / idx.name
         pdir.mkdir(parents=True, exist_ok=True)
@@ -1300,7 +1408,33 @@ def build_wiki(
         (pdir / "index.html").write_text(page_html, encoding="utf-8")
         (pdir / "llms.txt").write_text(llms_txt, encoding="utf-8")
         urls.append(f"wiki/{idx.name}/")
+        manifest_projects.append({
+            "project": idx.name,
+            "repo_slug": ov["repo_slug"],
+            "url": idx.url,
+            "commit": idx.commit,
+            "date": idx.date,
+            "license": idx.license[0],
+            "languages": idx.data.get("languages", []),
+            "frameworks": idx.frameworks,
+            "source": overlay_source(ov),
+            "tagline": ov["tagline"],
+            "counts": {**idx.counts, "relations": idx.total_edges, "unknown": len(idx.data.get("unknown", []))},
+            "verified": verif,
+            "wiki_path": f"wiki/{idx.name}/index.html",
+            "llms_path": f"wiki/{idx.name}/llms.txt",
+            "graph_path": f"graph/{idx.name}.json",
+        })
 
+    manifest = {
+        "generated": generated,
+        "base_url": base_url.rstrip("/"),
+        "count": len(manifest_projects),
+        "projects": manifest_projects,
+    }
+    (wiki_root / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     (wiki_root / "index.html").write_text(
         _render_portal(overlays_info, projects, generated, render), encoding="utf-8"
     )

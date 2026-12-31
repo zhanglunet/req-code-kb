@@ -1,0 +1,220 @@
+{
+  "project": "Django-CRM",
+  "repo_slug": "MicroPyramid/Django-CRM",
+  "source": "draft",
+  "tagline": "客户关系管理（Django、Celery）",
+  "overview": {
+    "summary": "它帮销售和客服团队管理客户：从最初的线索，到联系人、商机、任务和发票，再到售后工单，都记在一处。它有网页和手机应用，一套系统可以给多家公司用，数据互相隔开。现在的产品名叫 BottleCRM。",
+    "how_it_works": [
+      "系统共识别出 597 个入口（以 Django、Celery 为主），5337 个函数/类与 146 张数据表，构成 55,531 条静态关系边。",
+      "代码主要分布在 backend、frontend、mobile 等目录，按职责划分为 3 个架构层级。",
+      "数据模型按命名与定义目录聚为 5 个主题域（如 common 域、automation 域、webhook 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 479 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 3 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 backend（backend）",
+        "role": "主要代码模块目录（782 个文件，597 个入口，定义 95 张表）。",
+        "dirs": [
+          "backend"
+        ],
+        "key_files": [
+          "backend/common/urls.py",
+          "backend/cases/urls.py",
+          "backend/invoices/api_urls.py",
+          "backend/leads/urls.py"
+        ]
+      },
+      {
+        "name": "前端界面层（frontend）",
+        "role": "前端与交互界面层（627 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "frontend"
+        ],
+        "key_files": [
+          "frontend/.dockerignore",
+          "frontend/.env.example"
+        ]
+      },
+      {
+        "name": "移动端应用（mobile）",
+        "role": "前端与交互界面层（462 个文件，0 个入口），承载页面渲染与客户端状态。",
+        "dirs": [
+          "mobile"
+        ],
+        "key_files": [
+          "mobile/.gitignore",
+          "mobile/.metadata"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "common 域",
+      "desc": "包含 profile、organization、notification、tags 等数据表（本域共 13 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "profile",
+        "organization",
+        "notification",
+        "tags",
+        "users",
+        "teams",
+        "comment",
+        "activity",
+        "attachments",
+        "commentFiles",
+        "address",
+        "document"
+      ],
+      "key_files": [
+        "backend/common/models.py"
+      ]
+    },
+    {
+      "name": "automation 域",
+      "desc": "包含 automation_run、automation_rule、automation_wait 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "automation_run",
+        "automation_rule",
+        "automation_wait"
+      ],
+      "key_files": [
+        "backend/automation/models.py"
+      ]
+    },
+    {
+      "name": "webhook 域",
+      "desc": "包含 webhook_endpoint、webhook_delivery 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "webhook_endpoint",
+        "webhook_delivery"
+      ],
+      "key_files": [
+        "backend/webhooks/models.py"
+      ]
+    },
+    {
+      "name": "opportunity 域",
+      "desc": "包含 opportunity_pipeline_stage、opportunity、opportunity_pipeline、opportunity_assigned_to 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "opportunity_pipeline_stage",
+        "opportunity",
+        "opportunity_pipeline",
+        "opportunity_assigned_to",
+        "opportunity_line_item",
+        "opportunity_contacts",
+        "opportunity_tags",
+        "opportunity_teams"
+      ],
+      "key_files": [
+        "backend/opportunity/models.py"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 record_change、custom_field_definition、security_audit_log、personal_access_token 等数据表（本域共 120 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "record_change",
+        "custom_field_definition",
+        "security_audit_log",
+        "personal_access_token",
+        "case",
+        "contacts",
+        "accounts",
+        "django_content_type",
+        "lead",
+        "time_entry",
+        "invoice",
+        "task"
+      ],
+      "key_files": [
+        "backend/common/models.py",
+        "backend/cases/models.py",
+        "backend/common/audit_log.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:manage.py seed_data",
+      "title": "命令行：seed_data",
+      "summary": "由 Command.handle 处理，沿静态调用链展开；写入 account_email、account_email_recipients、accounts，读取 automation_rule、automation_run、custom_field_definition。",
+      "impact": "修改 Command.handle 或 命令行 manage.py seed_data 时，请重点核对受影响数据表（account_email、account_email_recipients、accounts、automation_rule、automation_run、custom_field_definition）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/auth/magic-link/verify-code/",
+      "title": "HTTP 接口：POST /api/auth/magic-link/v…",
+      "summary": "由 MagicLinkVerifyCodeView.post 处理，沿静态调用链展开；写入 accounts_assigned_to、activity、address，读取 approval、automation_rule、automation_run。",
+      "impact": "修改 MagicLinkVerifyCodeView.post 或 POST /api/auth/magic-link/verify-code/ 时，请重点核对受影响数据表（accounts_assigned_to、activity、address、approval、automation_rule、automation_run）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:DELETE /api/user/<uid:pk>/",
+      "title": "HTTP 接口：DELETE /api/user/<uid:pk>/",
+      "summary": "由 UserDetailView.delete 处理，沿静态调用链展开；写入 accounts_assigned_to、activity、apiSettings_lead_assigned_to，读取 approval、automation_rule、automation_run。",
+      "impact": "修改 UserDetailView.delete 或 DELETE /api/user/<uid:pk>/ 时，请重点核对受影响数据表（accounts_assigned_to、activity、apiSettings_lead_assigned_to、approval、automation_rule、automation_run）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /api/contacts/<uid:pk>/personal-data/",
+      "title": "HTTP 接口：POST /api/contacts/<uid:pk>…",
+      "summary": "由 PersonalDataView.post 处理，沿静态调用链展开；写入 account_email、account_email_recipients、activity，读取 accounts。",
+      "impact": "修改 PersonalDataView.post 或 POST /api/contacts/<uid:pk>/personal-data/ 时，请重点核对受影响数据表（account_email、account_email_recipients、activity、accounts）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：profile / organization",
+      "body": "静态图谱显示 profile 等表被最多入口读写（最高 575 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "backend/common/models.py"
+      ],
+      "tables": [
+        "profile",
+        "organization",
+        "notification"
+      ]
+    },
+    {
+      "title": "高频变更文件：backend/pyproject.toml",
+      "body": "历史提交中 backend/pyproject.toml 关联了 103 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "backend/pyproject.toml",
+        "backend/uv.lock"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（479 处未知/动态）",
+      "body": "本提交共记录 479 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "backend/common/urls.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 Django-CRM 的图谱，排查如果修改数据表 profile 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:manage.py seed_data 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 backend/pyproject.toml 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

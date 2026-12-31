@@ -1,0 +1,143 @@
+{
+  "project": "linkding",
+  "repo_slug": "sissbruecker/linkding",
+  "source": "draft",
+  "tagline": "书签收藏（Django）",
+  "overview": {
+    "summary": "它用来收藏和整理网址。可以打标签、写笔记、标记稍后再读，也可以分享给别人，还能把网页存一份，免得以后打不开。它装在自己的服务器上，功能简单，打开很快。",
+    "how_it_works": [
+      "系统共识别出 81 个入口（以 Django 为主），815 个函数/类与 13 张数据表，构成 6,094 条静态关系边。",
+      "代码主要分布在 bookmarks 等目录，按职责划分为 1 个架构层级。",
+      "数据模型按命名与定义目录聚为 2 个主题域（如 bookmarks 域、其他业务与系统表），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 9 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 1 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 bookmarks（bookmarks）",
+        "role": "主要代码模块目录（267 个文件，81 个入口，定义 9 张表）。",
+        "dirs": [
+          "bookmarks"
+        ],
+        "key_files": [
+          "bookmarks/urls.py",
+          "bookmarks/api/routes.py",
+          "bookmarks/models.py",
+          "bookmarks/views/contexts.py"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "bookmarks 域",
+      "desc": "包含 全站设置、书签、接口令牌、标签 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "bookmarks_globalsettings",
+        "bookmarks_bookmark",
+        "bookmarks_apitoken",
+        "bookmarks_tag",
+        "bookmarks_toast",
+        "bookmarks_bookmarkbundle",
+        "bookmarks_bookmark_tags",
+        "bookmarks_bookmarkasset",
+        "bookmarks_userprofile",
+        "bookmarks_feedtoken"
+      ],
+      "key_files": [
+        "bookmarks/models.py"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 用户、旧的后台任务、数据库目录 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "auth_user",
+        "background_task",
+        "sqlite_master"
+      ],
+      "key_files": []
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "command:manage.py import_netscape",
+      "title": "命令行：import_netscape",
+      "summary": "由 Command.handle 处理，沿静态调用链展开；写入 bookmarks_bookmark、bookmarks_tag，读取 auth_user。",
+      "impact": "修改 Command.handle 或 命令行 manage.py import_netscape 时，请重点核对受影响数据表（bookmarks_bookmark、bookmarks_tag、auth_user）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:ANY /bookmarks/<int:bookmark_id>/edit",
+      "title": "HTTP 接口：/bookmarks/<int:bookmark_id…",
+      "summary": "由 edit 处理，沿静态调用链展开；写入 bookmarks_bookmark、bookmarks_bookmark_tags、bookmarks_bookmarkasset，读取 auth_user。",
+      "impact": "修改 edit 或 ANY /bookmarks/<int:bookmark_id>/edit 时，请重点核对受影响数据表（bookmarks_bookmark、bookmarks_bookmark_tags、bookmarks_bookmarkasset、auth_user）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:ANY /bookmarks/action",
+      "title": "HTTP 接口：/bookmarks/action",
+      "summary": "由 index_action 处理，沿静态调用链展开；写入 bookmarks_bookmark、bookmarks_bookmark_tags、bookmarks_bookmarkasset，读取 auth_user。",
+      "impact": "修改 index_action 或 ANY /bookmarks/action 时，请重点核对受影响数据表（bookmarks_bookmark、bookmarks_bookmark_tags、bookmarks_bookmarkasset、auth_user）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:ANY /bookmarks/archived/action",
+      "title": "HTTP 接口：/bookmarks/archived/action",
+      "summary": "由 archived_action 处理，沿静态调用链展开；写入 bookmarks_bookmark、bookmarks_bookmark_tags、bookmarks_bookmarkasset，读取 auth_user。",
+      "impact": "修改 archived_action 或 ANY /bookmarks/archived/action 时，请重点核对受影响数据表（bookmarks_bookmark、bookmarks_bookmark_tags、bookmarks_bookmarkasset、auth_user）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：auth_user / bookmarks_globalsettings",
+      "body": "静态图谱显示 auth_user 等表被最多入口读写（最高 76 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "bookmarks/models.py"
+      ],
+      "tables": [
+        "auth_user",
+        "bookmarks_globalsettings",
+        "bookmarks_bookmark"
+      ]
+    },
+    {
+      "title": "高频变更文件：bookmarks/models.py",
+      "body": "历史提交中 bookmarks/models.py 关联了 65 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "bookmarks/models.py",
+        "README.md"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（9 处未知/动态）",
+      "body": "本提交共记录 9 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "bookmarks/urls.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 linkding 的图谱，排查如果修改数据表 auth_user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 command:manage.py import_netscape 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 bookmarks/models.py 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}

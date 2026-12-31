@@ -1,0 +1,235 @@
+{
+  "project": "wger",
+  "repo_slug": "wger-project/wger",
+  "source": "draft",
+  "tagline": "健身和饮食记录（Django、Celery）",
+  "overview": {
+    "summary": "它用来安排训练计划，记录每次练了什么、体重和身体数据的变化，也能记每天吃了什么、有多少热量。里面有一个大家一起维护的动作库，还带简单的健身房会员管理。",
+    "how_it_works": [
+      "系统共识别出 509 个入口（以 Django、Celery 为主），2439 个函数/类与 79 张数据表，构成 28,040 条静态关系边。",
+      "代码主要分布在 wger、extras/authors、settings 等目录，按职责划分为 4 个架构层级。",
+      "数据模型按命名与定义目录聚为 5 个主题域（如 manager 域、auth 域、core 域），便于从业务视角定位关键表。",
+      "本页精选 4 条代表性调用链，标注实线确定边与虚线可能边，并将 66 处动态边界单独列出。"
+    ],
+    "readers": [
+      {
+        "role": "产品 / 业务梳理",
+        "desc": "先看业务对象与数据模型，快速把握系统有哪些核心表和主题域。",
+        "target": "#section-models"
+      },
+      {
+        "role": "前后端开发",
+        "desc": "查看分层架构、三维关系图与精选调用链，改代码前核对读写表。",
+        "target": "#section-chains"
+      },
+      {
+        "role": "测试 / 维护者",
+        "desc": "查看历史演化热点、高频变更文件与静态分析边界，明确回归范围。",
+        "target": "#section-evolution"
+      }
+    ]
+  },
+  "architecture": {
+    "summary": "以下分层由静态图谱按代码目录与入口/模型密度自动识别，覆盖 4 个主要层级（引用已在构建期核验）。",
+    "layers": [
+      {
+        "name": "模块 wger（wger）",
+        "role": "主要代码模块目录（1045 个文件，509 个入口，定义 60 张表）。",
+        "dirs": [
+          "wger"
+        ],
+        "key_files": [
+          "wger/urls.py",
+          "wger/gym/urls.py",
+          "wger/core/urls.py",
+          "wger/exercises/urls.py"
+        ]
+      },
+      {
+        "name": "模块 authors（extras/authors）",
+        "role": "主要代码模块目录（2 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "extras/authors"
+        ],
+        "key_files": [
+          "extras/authors/generate_authors_api.py"
+        ]
+      },
+      {
+        "name": "模块 settings（settings）",
+        "role": "主要代码模块目录（7 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "settings"
+        ],
+        "key_files": [
+          "settings/settings_global.py"
+        ]
+      },
+      {
+        "name": "模块 open-food-facts（extras/open-food-facts）",
+        "role": "主要代码模块目录（3 个文件，0 个入口，定义 0 张表）。",
+        "dirs": [
+          "extras/open-food-facts"
+        ],
+        "key_files": [
+          "extras/open-food-facts/README.md",
+          "extras/open-food-facts/docker-compose.yml"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "manager 域",
+      "desc": "包含 manager_workoutlog、manager_slotentry、manager_day、manager_slot 等数据表（本域共 17 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "manager_workoutlog",
+        "manager_slotentry",
+        "manager_day",
+        "manager_slot",
+        "manager_routine",
+        "manager_workoutsession",
+        "manager_maxrepetitionsconfig",
+        "manager_maxrestconfig",
+        "manager_maxrirconfig",
+        "manager_maxsetsconfig",
+        "manager_maxweightconfig",
+        "manager_repetitionsconfig"
+      ],
+      "key_files": [
+        "wger/manager/models/repetitions_config.py",
+        "wger/manager/models/log.py",
+        "wger/manager/models/slot_entry.py"
+      ]
+    },
+    {
+      "name": "auth 域",
+      "desc": "包含 auth_user、auth_group、auth_group_permissions、auth_permission 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "auth_user",
+        "auth_group",
+        "auth_group_permissions",
+        "auth_permission",
+        "auth_user_groups",
+        "auth_user_user_permissions"
+      ],
+      "key_files": []
+    },
+    {
+      "name": "core 域",
+      "desc": "包含 core_usercache、core_userprofile、core_language、core_license 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "core_usercache",
+        "core_userprofile",
+        "core_language",
+        "core_license",
+        "core_weightunit",
+        "core_repetitionunit",
+        "core_longlivedsession"
+      ],
+      "key_files": [
+        "wger/core/models/cache.py",
+        "wger/core/models/profile.py",
+        "wger/core/models/language.py"
+      ]
+    },
+    {
+      "name": "measurements 域",
+      "desc": "包含 measurements_measurement、measurements_category 等数据表，由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "measurements_measurement",
+        "measurements_category"
+      ],
+      "key_files": [
+        "wger/measurements/models/measurement.py",
+        "wger/measurements/models/category.py"
+      ]
+    },
+    {
+      "name": "其他业务与系统表",
+      "desc": "包含 authtoken_token、config_gymconfig、nutrition_ingredient、exercises_exercise 等数据表（本域共 47 张表，卡片展示关联入口最多的 12 张），由静态图谱按命名与模型目录聚类。",
+      "tables": [
+        "authtoken_token",
+        "config_gymconfig",
+        "nutrition_ingredient",
+        "exercises_exercise",
+        "nutrition_mealitem",
+        "nutrition_ingredientweightunit",
+        "trophies_userstatistics",
+        "exercises_translation",
+        "nutrition_logitem",
+        "nutrition_image",
+        "nutrition_meal",
+        "nutrition_nutritionplan"
+      ],
+      "key_files": [
+        "wger/config/models/gym_config.py",
+        "wger/nutrition/models/ingredient.py",
+        "wger/exercises/models/base.py"
+      ]
+    }
+  ],
+  "featured_chains": [
+    {
+      "entry_id": "schedule:wger.exercises.tasks.sync_exercises_task",
+      "title": "定时任务：wger.exercises.tasks.sync_e…",
+      "summary": "由 sync_exercises_task 处理，沿静态调用链展开；写入 core_language、core_license、exercises_alias，读取 exercises_equipment、exercises_exercise、exercises_exerciseimage。",
+      "impact": "修改 sync_exercises_task 或 定时任务 wger.exercises.tasks.sync_exercises_task 时，请重点核对受影响数据表（core_language、core_license、exercises_alias、exercises_equipment、exercises_exercise、exercises_exerciseimage）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /<dynamic>/license/license/<int:pk>/delete",
+      "title": "HTTP 接口：POST /license/license/<int…",
+      "summary": "由 LicenseDeleteView 处理，沿静态调用链展开；写入 auth_user、core_license、core_usercache，读取 auth_group、auth_group_permissions、auth_permission。",
+      "impact": "修改 LicenseDeleteView 或 POST /<dynamic>/license/license/<int:pk>/delete 时，请重点核对受影响数据表（auth_user、core_license、core_usercache、auth_group、auth_group_permissions、auth_permission）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:ANY /<dynamic>/user/<int:user_pk>/delete",
+      "title": "HTTP 接口：/user/<int:user_pk>/delete",
+      "summary": "由 delete 处理，沿静态调用链展开；写入 auth_user、auth_user_groups、auth_user_user_permissions，读取 auth_group、auth_group_permissions、auth_permission。",
+      "impact": "修改 delete 或 ANY /<dynamic>/user/<int:user_pk>/delete 时，请重点核对受影响数据表（auth_user、auth_user_groups、auth_user_user_permissions、auth_group、auth_group_permissions、auth_permission）及下游调用方。"
+    },
+    {
+      "entry_id": "endpoint:POST /<dynamic>/exercise/category/<int:pk>/delete/",
+      "title": "HTTP 接口：POST /exercise/category/<i…",
+      "summary": "由 ExerciseCategoryDeleteView 处理，沿静态调用链展开；写入 auth_user、core_usercache、core_userprofile，读取 auth_group、auth_group_permissions、auth_permission。",
+      "impact": "修改 ExerciseCategoryDeleteView 或 POST /<dynamic>/exercise/category/<int:pk>/delete/ 时，请重点核对受影响数据表（auth_user、core_usercache、core_userprofile、auth_group、auth_group_permissions、auth_permission）及下游调用方。"
+    }
+  ],
+  "risk_notes": [
+    {
+      "title": "高频关联核心表：auth_user / manager_workoutlog",
+      "body": "静态图谱显示 auth_user 等表被最多入口读写（最高 490 个入口）。调整字段、约束或查询逻辑前，应先沿图谱反查所有关联接口与任务。",
+      "files": [
+        "wger/manager/models/log.py",
+        "wger/measurements/models/category.py"
+      ],
+      "tables": [
+        "auth_user",
+        "manager_workoutlog",
+        "measurements_category"
+      ]
+    },
+    {
+      "title": "高频变更文件：uv.lock",
+      "body": "历史提交中 uv.lock 关联了 112 个 PR/issue，是改动冲突与回归风险最集中的代码位置之一。",
+      "files": [
+        "uv.lock",
+        "pyproject.toml"
+      ],
+      "tables": []
+    },
+    {
+      "title": "静态分析边界（66 处未知/动态）",
+      "body": "本提交共记录 66 处动态或未解析关系。未连线不代表没有依赖；涉及反射、动态路由或跨服务调用时需人工核对源码与测试。",
+      "files": [
+        "wger/urls.py"
+      ],
+      "tables": []
+    }
+  ],
+  "agent_prompts": [
+    "请结合 wger 的图谱，排查如果修改数据表 auth_user 的结构，哪些入口和下游函数会受影响？",
+    "请沿着入口 schedule:wger.exercises.tasks.sync_exercises_task 的调用链，列出所有确定与可能读写的数据表及关键源码位置。",
+    "请分析 uv.lock 的历史变更波及面，并给下次改动列出必须回归的接口与测试范围。"
+  ]
+}
