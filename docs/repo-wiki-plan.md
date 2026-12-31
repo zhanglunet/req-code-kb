@@ -2,7 +2,7 @@
 
 把任意 GitHub 公开仓库变成类似 DeepWiki 的分章文档站，但多出三样东西：**可交互的业务对象与调用链图谱**、**构建期自动核验的源码出处**、以及**给 AI Agent 直接读取的 `llms.txt` 与只读 MCP**。
 
-> 状态：阶段 1 样板已上线，阶段 2 批量生成（[`tools/wiki_gen.py`](../tools/wiki_gen.py)）、14/14 项目百科与 R2 打包脚本（[`tools/wiki_r2.py`](../tools/wiki_r2.py)）已落地，R2 桶托管、百级仓库扩展与公开只读 MCP 按路线推进。竞品调研见 GitHub Issue #113。
+> 状态：阶段 1 样板与阶段 2.1（14/14 百科 + 清单）已上线，阶段 2.2/2.3 工程骨架（增量 R2 同步、边缘代理、[`tools/wiki_batch.py`](../tools/wiki_batch.py) 与 GitHub Actions 流水线）已就绪，填入 R2/LLM Secrets 后即可启用。竞品调研见 GitHub Issue #113。
 
 ## 一、定位与差异化
 
@@ -81,8 +81,16 @@ flowchart TB
 | 阶段 | 核心交付 | 验收标准 |
 | --- | --- | --- |
 | **阶段 1：样板验证**（已上线） | `/wiki/` 门户、三栏阅读器、三维/平面分层图谱、Mermaid 调用链、`healthchecks` 与 `mealie` 两份核验样板、每项目 `llms.txt` | 构建期出处核验 100% 通过；`tests/test_site.py` 全绿；PC/移动端无溢出 |
-| **阶段 2：批量化与 R2 外置**（进行中） | 已落地：[`tools/wiki_gen.py`](../tools/wiki_gen.py) 离线生成与核验、现有 **14/14** 项目百科、`/wiki/manifest.json`、门户搜索筛选与 [`tools/wiki_r2.py`](../tools/wiki_r2.py) 打包同步。待办：接入线上 R2 桶、扩至 100–300 个热门仓库、公开只读 MCP | 新增仓库无需手改 HTML 即可自动生成并核验；Git 仓库体积停止随项目数膨胀 |
+| **阶段 2：批量化与 R2 外置**（进行中） | 已落地：[`tools/wiki_gen.py`](../tools/wiki_gen.py)（14/14 核验通过）、[`tools/wiki_r2.py`](../tools/wiki_r2.py) 增量 diff/merge 与原子上传序、[`tools/wiki_batch.py`](../tools/wiki_batch.py) + [`tools/wiki_catalog.json`](../tools/wiki_catalog.json)、Cloudflare Pages Functions 边缘代理（[`site/r2_edge.js`](../site/r2_edge.js)）及门户按清单渐进融合、[`.github/workflows/wiki-batch.yml`](../.github/workflows/wiki-batch.yml)。待办：创建线上 R2 桶与 Secrets、扩至 100–300 个热门仓库、公开只读 MCP | 新增仓库无需手改 HTML 即可自动生成并核验；Git 仓库体积停止随项目数膨胀 |
 | **阶段 3：按需建站 `/<owner>/<repo>`** | Workers 动态路由、异步索引队列、D1/KV 状态追踪、配额限流与可选 BYOK 问答 | 访问未收录仓库可排队生成并在完成后秒开；有完善的超时、缓存和每日配额熔断 |
+
+### R2 接入与 GitHub Secrets 启用清单
+
+在 Cloudflare 与 GitHub 仓库完成以下配置后，边缘代理和定时批处理即可直接切换为线上 R2 托管（未配置前站内全部回退到静态文件，零副作用）：
+
+- **Cloudflare R2 桶与绑定**：创建桶 `req-code-kb-wiki`，在 Pages 控制台 `Settings → Bindings → R2 bucket` 添加绑定变量 `WIKI_R2` 指向该桶（本地调试可用 [`site/r2/wrangler.example.toml`](../site/r2/wrangler.example.toml)，切勿在建桶前将其重命名为根目录 `wrangler.toml`）。
+- **GitHub Repository Variables**：`WIKI_R2_BUCKET`（桶名）、`WIKI_R2_PUBLIC_BASE`（R2 只读公共地址，供增量对比拉取 `manifest.json` / `wiki-manifest.json`）、可选 `WIKI_LLM_BASE_URL` 与 `WIKI_LLM_MODEL`。
+- **GitHub Repository Secrets**：`CLOUDFLARE_API_TOKEN`（具备 R2 写权限）、`CLOUDFLARE_ACCOUNT_ID`，以及可选 `WIKI_LLM_API_KEY`（缺省时 `--fallback-draft` 自动回退为确定性草稿）。
 
 ### 阶段 2 工具命令速查
 
@@ -95,10 +103,11 @@ python3 tools/wiki_gen.py --verify-all
 python3 tools/wiki_gen.py --project linkding --emit-prompt
 python3 tools/wiki_gen.py --project linkding --mode llm --fallback-draft
 
-# 构建站点后打包为 R2 按提交寻址目录（repos/<owner>/<repo>/<commit>/...），先 dry-run 预览上传命令
-python3 site/sitegen.py --out /tmp/preview-wiki
-python3 tools/wiki_r2.py pack --site-dist /tmp/preview-wiki --out /tmp/r2-bundle
-python3 tools/wiki_r2.py upload --bundle /tmp/r2-bundle --bucket req-code-kb-wiki --dry-run
+# 批处理隔离构建与增量 R2 同步演练（不修改仓库内 site/graph 与 site/wiki）
+python3 tools/wiki_batch.py plan --source site --projects linkding,umami --limit 2
+python3 tools/wiki_batch.py build --source site --project linkding --reuse-site-graph --work-dir /tmp/batch/w1
+python3 tools/wiki_batch.py merge-publish --bundles-dir /tmp/batch --out /tmp/batch/merged --bucket req-code-kb-wiki --dry-run
+python3 tools/wiki_r2.py diff --bundle /tmp/batch/merged --remote-manifest /tmp/batch/merged/manifest.json
 ```
 
 ## 六、相关模块与文档
@@ -106,5 +115,7 @@ python3 tools/wiki_r2.py upload --bundle /tmp/r2-bundle --bucket req-code-kb-wik
 - [导出事实（`reqkb export`）](facts.md) · [调用链（`reqkb chain`）](chain.md) · [业务名称（`ontology`）](ontology.md) · [只读 MCP（`reqkb mcp`）](mcp.md)
 - 图谱采集脚本：[`tools/site_graph.py`](../tools/site_graph.py)
 - 百科批量生成与核验器：[`tools/wiki_gen.py`](../tools/wiki_gen.py)
-- R2 打包与上传脚本：[`tools/wiki_r2.py`](../tools/wiki_r2.py)
+- 批处理清单与编排脚本：[`tools/wiki_catalog.json`](../tools/wiki_catalog.json) · [`tools/wiki_batch.py`](../tools/wiki_batch.py)
+- R2 增量打包与上传脚本：[`tools/wiki_r2.py`](../tools/wiki_r2.py) · [`.github/workflows/wiki-batch.yml`](../.github/workflows/wiki-batch.yml)
+- 边缘 R2 代理与配置样例：[`site/r2_edge.js`](../site/r2_edge.js) · [`site/r2/wrangler.example.toml`](../site/r2/wrangler.example.toml)
 - 百科渲染与核验器：[`site/wiki.py`](../site/wiki.py)

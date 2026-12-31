@@ -125,20 +125,34 @@ class WikiGenAndR2(unittest.TestCase):
             self.assertEqual(info["count"], len(wiki.load_overlays()))
             manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["count"], info["count"])
+            self.assertTrue((bundle / "wiki-manifest.json").is_file())
+            wiki_manifest = json.loads((bundle / "wiki-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(wiki_manifest["count"], info["count"])
             for obj in manifest["objects"]:
                 p = bundle / obj["key"]
                 self.assertTrue(p.is_file(), obj["key"])
                 self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), obj["sha256"])
-                if obj["key"].endswith("/latest.json"):
+                if wiki_r2.is_mutable_key(obj["key"]):
                     self.assertEqual(obj["cache_control"], wiki_r2.MUTABLE_CACHE)
                 else:
                     self.assertEqual(obj["cache_control"], wiki_r2.IMMUTABLE_CACHE)
 
-            # Spot-check latest.json structure
+            # Spot-check latest.json & O(1) projects/<name>.json structure
             first_repo = manifest["repos"][0]
             latest = json.loads((bundle / first_repo["latest_key"]).read_text(encoding="utf-8"))
+            proj_ptr = json.loads((bundle / first_repo["project_key"]).read_text(encoding="utf-8"))
+            self.assertEqual(latest, proj_ptr)
             self.assertEqual(latest["commit"], first_repo["commit"])
             self.assertIn("wiki_html", latest["artifacts"])
+
+            # Verify atomic upload tier ordering
+            diff_all = wiki_r2.diff_bundle(bundle, None)
+            keys = [o["key"] for o in diff_all["to_upload"]]
+            self.assertEqual(keys[-1], "manifest.json")
+            self.assertEqual(keys[-2], "wiki-manifest.json")
+            first_ptr = next(i for i, k in enumerate(keys) if k.startswith("projects/") or k.endswith("/latest.json"))
+            last_imm = max(i for i, k in enumerate(keys) if not wiki_r2.is_mutable_key(k))
+            self.assertLess(last_imm, first_ptr)
 
             wrangler_cmds = wiki_r2.upload_commands(bundle, "my-bucket", tool="wrangler")
             self.assertEqual(len(wrangler_cmds), len(manifest["objects"]) + 1)
@@ -151,6 +165,130 @@ class WikiGenAndR2(unittest.TestCase):
             )
             self.assertEqual(aws_cmds[0][:3], ["aws", "s3", "cp"])
             self.assertIn("--endpoint-url", aws_cmds[0])
+
+    def test_r2_diff_merge_and_check_commit(self):
+        import wiki_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            b1 = tdir / "b1"
+            b2 = tdir / "b2"
+            merged = tdir / "merged"
+            self.assertEqual(
+                wiki_batch.main([
+                    "build", "--source", "site", "--project", "linkding",
+                    "--reuse-site-graph", "--work-dir", str(b1),
+                ]),
+                0,
+            )
+            self.assertEqual(
+                wiki_batch.main([
+                    "build", "--source", "site", "--project", "umami",
+                    "--reuse-site-graph", "--work-dir", str(b2),
+                ]),
+                0,
+            )
+            m1 = json.loads((b1 / "bundle" / "manifest.json").read_text(encoding="utf-8"))
+            wm1 = json.loads((b1 / "bundle" / "wiki-manifest.json").read_text(encoding="utf-8"))
+
+            # Identical remote manifest => 0 objects to upload
+            diff_same = wiki_r2.diff_bundle(b1 / "bundle", m1)
+            self.assertEqual(diff_same["to_upload"], [])
+            self.assertEqual(len(diff_same["skipped"]), len(m1["objects"]))
+
+            # check_commit statuses
+            ld = m1["repos"][0]
+            self.assertEqual(
+                wiki_r2.check_commit(m1, project="linkding", commit=ld["commit"])["status"],
+                "up_to_date",
+            )
+            self.assertEqual(
+                wiki_r2.check_commit(m1, project="linkding", commit="0000000")["status"],
+                "stale",
+            )
+            self.assertEqual(
+                wiki_r2.check_commit(m1, project="umami", commit="abc")["status"],
+                "missing",
+            )
+
+            # Merging b2 onto existing remote m1 preserves linkding metadata and uploads only umami + global manifests
+            info = wiki_r2.merge_bundles(
+                [b2 / "bundle"], merged, existing_manifest=m1, existing_wiki_manifest=wm1
+            )
+            self.assertEqual(info["count"], 2)
+            diff_inc = wiki_r2.diff_bundle(merged, m1)
+            upload_keys = [o["key"] for o in diff_inc["to_upload"]]
+            self.assertTrue(any("umami" in k for k in upload_keys))
+            self.assertFalse(any("linkding" in k for k in upload_keys))
+            self.assertEqual(upload_keys[-2:], ["wiki-manifest.json", "manifest.json"])
+
+            # Mutating one file in b1 causes only that file + manifest to upload
+            mutated = tdir / "mutated"
+            wiki_r2.merge_bundles([b1 / "bundle"], mutated)
+            llms_obj = next(o for o in m1["objects"] if o["key"].endswith("/llms.txt"))
+            target_llms = mutated / llms_obj["key"]
+            target_llms.write_text(target_llms.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+            mut_m = json.loads((mutated / "manifest.json").read_text(encoding="utf-8"))
+            llms_entry = next(o for o in mut_m["objects"] if o["key"] == llms_obj["key"])
+            llms_entry["sha256"] = hashlib.sha256(target_llms.read_bytes()).hexdigest()
+            (mutated / "manifest.json").write_text(json.dumps(mut_m), encoding="utf-8")
+            diff_mut = wiki_r2.diff_bundle(mutated, m1)
+            self.assertEqual([o["key"] for o in diff_mut["to_upload"]], [llms_obj["key"], "manifest.json"])
+
+    def test_wiki_batch_end_to_end(self):
+        import wiki_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            gh_out = tdir / "gh.out"
+            self.assertEqual(
+                wiki_batch.main([
+                    "plan", "--source", "site", "--projects", "linkding,umami",
+                    "--limit", "1", "--github-output", str(gh_out),
+                ]),
+                0,
+            )
+            out_text = gh_out.read_text(encoding="utf-8")
+            self.assertIn("has_work=true", out_text)
+            matrix_line = next(ln for ln in out_text.splitlines() if ln.startswith("matrix="))
+            self.assertEqual(len(json.loads(matrix_line.split("=", 1)[1])), 1)
+
+            w1 = tdir / "work" / "w1"
+            self.assertEqual(
+                wiki_batch.main([
+                    "build", "--source", "site", "--project", "linkding",
+                    "--reuse-site-graph", "--work-dir", str(w1),
+                ]),
+                0,
+            )
+            summary = tdir / "summary.md"
+            self.assertEqual(
+                wiki_batch.main([
+                    "merge-publish", "--bundles-dir", str(tdir / "work"),
+                    "--out", str(tdir / "merged"),
+                    "--bucket", "test-bucket",
+                    "--dry-run", "--summary-file", str(summary),
+                ]),
+                0,
+            )
+            self.assertIn("linkding", summary.read_text(encoding="utf-8"))
+            self.assertTrue((tdir / "merged" / "manifest.json").is_file())
+            self.assertTrue((tdir / "merged" / "wiki-manifest.json").is_file())
+
+    def test_r2_edge_mjs(self):
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        proc = subprocess.run(
+            [node, "--test", str(ROOT / "tests" / "test_r2_edge.mjs")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
 
 
 if __name__ == "__main__":
