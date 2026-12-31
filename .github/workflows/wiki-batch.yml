@@ -1,0 +1,195 @@
+name: wiki-batch
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Candidate source (all / catalog / site)"
+        type: choice
+        options: [all, catalog, site]
+        default: all
+      projects:
+        description: "Optional comma-separated project names"
+        type: string
+        default: ""
+      mode:
+        description: "Overlay generation mode (draft / llm)"
+        type: choice
+        options: [draft, llm]
+        default: draft
+      max_repos:
+        description: "Maximum repositories per run (0 = unlimited)"
+        type: string
+        default: "5"
+      force:
+        description: "Rebuild even if remote commit matches"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Preview R2 upload commands without uploading"
+        type: boolean
+        default: true
+      reuse_site_graph:
+        description: "Reuse matching site/graph/*.json when available"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki-batch
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: plan matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+      effective_dry_run: ${{ steps.plan.outputs.effective_dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Plan batch matrix
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SOURCE: ${{ inputs.source || 'all' }}
+          INPUT_PROJECTS: ${{ inputs.projects || '' }}
+          INPUT_MAX_REPOS: ${{ inputs.max_repos || '5' }}
+          INPUT_FORCE: ${{ inputs.force && 'true' || 'false' }}
+          INPUT_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == false && 'false' || 'true' }}
+          WIKI_R2_BUCKET: ${{ vars.WIKI_R2_BUCKET }}
+          WIKI_R2_PUBLIC_BASE: ${{ vars.WIKI_R2_PUBLIC_BASE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ] && [ -z "$WIKI_R2_BUCKET" ]; then
+            echo "### 码需知代码百科 · 定时批处理跳过" >> "$GITHUB_STEP_SUMMARY"
+            echo "尚未配置 \`vars.WIKI_R2_BUCKET\`，定时任务已安全跳过。" >> "$GITHUB_STEP_SUMMARY"
+            echo "has_work=false" >> "$GITHUB_OUTPUT"
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "effective_dry_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          effective_dry_run="$INPUT_DRY_RUN"
+          if [ "$EVENT_NAME" = "schedule" ] && [ -n "$WIKI_R2_BUCKET" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            effective_dry_run="false"
+          fi
+          if [ -z "$WIKI_R2_BUCKET" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            effective_dry_run="true"
+          fi
+          echo "effective_dry_run=$effective_dry_run" >> "$GITHUB_OUTPUT"
+
+          args=(--source "$INPUT_SOURCE" --limit "$INPUT_MAX_REPOS" --github-output "$GITHUB_OUTPUT")
+          if [ -n "$INPUT_PROJECTS" ]; then
+            args+=(--projects "$INPUT_PROJECTS")
+          fi
+          if [ "$INPUT_FORCE" = "true" ]; then
+            args+=(--force)
+          fi
+          if [ -n "$WIKI_R2_PUBLIC_BASE" ]; then
+            args+=(--remote-manifest "${WIKI_R2_PUBLIC_BASE%/}/manifest.json")
+          fi
+          python tools/wiki_batch.py plan "${args[@]}"
+
+  build:
+    name: build ${{ matrix.item.project }}
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        item: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install optional Tree-sitter parsers
+        run: python -m pip install -r requirements-treesitter.txt
+      - name: Build isolated wiki bundle
+        env:
+          PROJECT: ${{ matrix.item.project }}
+          INPUT_SOURCE: ${{ inputs.source || 'all' }}
+          WIKI_MODE: ${{ inputs.mode || 'draft' }}
+          REUSE_SITE_GRAPH: ${{ github.event_name == 'schedule' && 'false' || (inputs.reuse_site_graph && 'true' || 'false') }}
+          WIKI_LLM_API_KEY: ${{ secrets.WIKI_LLM_API_KEY }}
+          WIKI_LLM_BASE_URL: ${{ vars.WIKI_LLM_BASE_URL || 'https://api.openai.com/v1' }}
+          WIKI_LLM_MODEL: ${{ vars.WIKI_LLM_MODEL || 'gpt-4.1-mini' }}
+        run: |
+          args=(
+            --source "$INPUT_SOURCE"
+            --project "$PROJECT"
+            --work-dir "$RUNNER_TEMP/work"
+            --mode "$WIKI_MODE"
+            --fallback-draft
+            --base-url-llm "$WIKI_LLM_BASE_URL"
+            --model "$WIKI_LLM_MODEL"
+          )
+          if [ "$REUSE_SITE_GRAPH" = "true" ]; then
+            args+=(--reuse-site-graph)
+          fi
+          python tools/wiki_batch.py build "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wiki-bundle-${{ matrix.item.project }}
+          path: ${{ runner.temp }}/work/bundle
+          retention-days: 3
+
+  publish:
+    name: merge and publish to R2
+    needs: [plan, build]
+    if: always() && needs.plan.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wiki-bundle-*
+          path: ${{ runner.temp }}/bundles
+      - name: Setup Node and Wrangler (live upload)
+        if: needs.plan.outputs.effective_dry_run == 'false'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Wrangler (live upload)
+        if: needs.plan.outputs.effective_dry_run == 'false'
+        run: npm install -g wrangler
+      - name: Merge bundles and publish incrementally
+        env:
+          EFFECTIVE_DRY_RUN: ${{ needs.plan.outputs.effective_dry_run }}
+          WIKI_R2_BUCKET: ${{ vars.WIKI_R2_BUCKET }}
+          WIKI_R2_PUBLIC_BASE: ${{ vars.WIKI_R2_PUBLIC_BASE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bucket="${WIKI_R2_BUCKET:-req-code-kb-wiki}"
+          args=(
+            --bundles-dir "$RUNNER_TEMP/bundles"
+            --out "$RUNNER_TEMP/merged"
+            --bucket "$bucket"
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          if [ -n "$WIKI_R2_PUBLIC_BASE" ]; then
+            base="${WIKI_R2_PUBLIC_BASE%/}"
+            args+=(--remote-manifest "$base/manifest.json" --remote-wiki-manifest "$base/wiki-manifest.json")
+          fi
+          if [ "$EFFECTIVE_DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python tools/wiki_batch.py merge-publish "${args[@]}"

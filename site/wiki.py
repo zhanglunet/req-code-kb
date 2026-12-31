@@ -1231,6 +1231,7 @@ def _portal_card(idx: GraphIndex, ov: dict, verif: dict, heading_tag: str = "h3"
             src_label,
         ])
         attrs = (
+            f' data-project="{_esc(idx.name)}"'
             f' data-wiki-card="{_esc(hay)}"'
             f' data-langs="{_esc(langs)}"'
             f' data-source="{_esc(src_kind)}"'
@@ -1349,11 +1350,12 @@ def _render_portal(
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="python" aria-pressed="false">Python</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="typescript" aria-pressed="false">TypeScript</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="curated" aria-pressed="false">精编样板</button>'
+        '<button type="button" class="wiki-filter-pill" data-wiki-filter="llm" aria-pressed="false">AI 润色</button>'
         '<button type="button" class="wiki-filter-pill" data-wiki-filter="draft" aria-pressed="false">图谱自动生成</button>'
         '</div>'
         f'<span id="wiki-portal-count" class="muted">共 {len(overlays_info)} 个项目</span>'
         '</div>'
-        f'<div class="wiki-portal-grid-3">{catalog_cards}</div>'
+        f'<div class="wiki-portal-grid-3" id="wiki-portal-grid">{catalog_cards}</div>'
         '<p id="wiki-portal-empty" class="wiki-portal-empty" hidden>没有匹配的代码百科，换个关键词或筛选条件试试。</p>'
         '</section>'
         f'{tail_section}'
@@ -1368,6 +1370,55 @@ def _render_portal(
         generated=generated,
         mermaid='<script src="../assets/wiki.js" defer></script>',
     )
+
+
+def render_single_project(
+    graph: dict,
+    overlay: dict,
+    all_overlays: list[dict],
+    out_dir: Path,
+    generated: str,
+    render: Callable[..., str],
+    base_url: str = "https://req-code-kb.pages.dev",
+) -> dict:
+    """Verify, render, and write one project's wiki page, llms.txt, and compacted graph.
+
+    Shared by build_wiki() (full static site) and tools/wiki_batch.py (isolated CI builds).
+    Returns the manifest entry dict for this project.
+    """
+    verif = verify_overlay(graph, overlay)
+    idx = GraphIndex(graph)
+    pdir = out_dir / "wiki" / idx.name
+    pdir.mkdir(parents=True, exist_ok=True)
+    page_html, llms_txt = _render_project_page(
+        idx, overlay, verif, all_overlays, generated, render, base_url
+    )
+    (pdir / "index.html").write_text(page_html, encoding="utf-8")
+    (pdir / "llms.txt").write_text(llms_txt, encoding="utf-8")
+
+    graph_dir = out_dir / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    graph_out = graph_dir / f"{idx.name}.json"
+    if not graph_out.exists():
+        graph_out.write_text(knowledge._dump(graph), encoding="utf-8")
+
+    return {
+        "project": idx.name,
+        "repo_slug": overlay["repo_slug"],
+        "url": idx.url,
+        "commit": idx.commit,
+        "date": idx.date,
+        "license": idx.license[0],
+        "languages": idx.data.get("languages", []),
+        "frameworks": idx.frameworks,
+        "source": overlay_source(overlay),
+        "tagline": overlay["tagline"],
+        "counts": {**idx.counts, "relations": idx.total_edges, "unknown": len(idx.data.get("unknown", []))},
+        "verified": verif,
+        "wiki_path": f"wiki/{idx.name}/index.html",
+        "llms_path": f"wiki/{idx.name}/llms.txt",
+        "graph_path": f"graph/{idx.name}.json",
+    }
 
 
 def build_wiki(
@@ -1399,32 +1450,12 @@ def build_wiki(
 
     urls = ["wiki/"]
     manifest_projects: list[dict] = []
-    for idx, ov, verif in overlays_info:
-        pdir = wiki_root / idx.name
-        pdir.mkdir(parents=True, exist_ok=True)
-        page_html, llms_txt = _render_project_page(
-            idx, ov, verif, overlays, generated, render, base_url
+    for idx, ov, _ in overlays_info:
+        entry = render_single_project(
+            by_name[idx.name], ov, overlays, out_dir, generated, render, base_url
         )
-        (pdir / "index.html").write_text(page_html, encoding="utf-8")
-        (pdir / "llms.txt").write_text(llms_txt, encoding="utf-8")
         urls.append(f"wiki/{idx.name}/")
-        manifest_projects.append({
-            "project": idx.name,
-            "repo_slug": ov["repo_slug"],
-            "url": idx.url,
-            "commit": idx.commit,
-            "date": idx.date,
-            "license": idx.license[0],
-            "languages": idx.data.get("languages", []),
-            "frameworks": idx.frameworks,
-            "source": overlay_source(ov),
-            "tagline": ov["tagline"],
-            "counts": {**idx.counts, "relations": idx.total_edges, "unknown": len(idx.data.get("unknown", []))},
-            "verified": verif,
-            "wiki_path": f"wiki/{idx.name}/index.html",
-            "llms_path": f"wiki/{idx.name}/llms.txt",
-            "graph_path": f"graph/{idx.name}.json",
-        })
+        manifest_projects.append(entry)
 
     manifest = {
         "generated": generated,

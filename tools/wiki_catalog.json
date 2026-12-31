@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "defaults": {
+    "mode": "llm",
+    "fallback_draft": true,
+    "timeout_seconds": 900,
+    "max_files": 15000
+  },
+  "repos": []
+}

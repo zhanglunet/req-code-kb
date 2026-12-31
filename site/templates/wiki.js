@@ -177,14 +177,101 @@
     }
   }
 
-  /* 6. Portal search and stack/source filter pills */
+  /* 6. Portal search, stack/source filter pills, and progressive R2 manifest hydration */
+  var portalGrid = document.getElementById('wiki-portal-grid');
   var portalSearch = document.getElementById('wiki-portal-search');
   var portalCards = Array.prototype.slice.call(document.querySelectorAll('[data-wiki-card]'));
   var filterBtns = Array.prototype.slice.call(document.querySelectorAll('[data-wiki-filter]'));
-  if (portalCards.length && (portalSearch || filterBtns.length)) {
+  if ((portalGrid || portalCards.length) && (portalSearch || filterBtns.length)) {
     var portalCount = document.getElementById('wiki-portal-count');
     var portalEmpty = document.getElementById('wiki-portal-empty');
     var activeFilter = 'all';
+    var SOURCE_LABELS = { curated: '精编样板', llm: 'AI 润色', draft: '图谱自动生成' };
+    var PORTAL_CHIPS = [
+      ['section-overview', '项目总览'],
+      ['section-architecture', '架构与模块地图'],
+      ['section-models', '业务对象与数据模型'],
+      ['section-chains', '入口与关键调用链']
+    ];
+
+    var mkEl = function (tag, cls, text) {
+      var node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    };
+
+    var buildPortalCard = function (item) {
+      var srcKind = item.source || 'draft';
+      var srcLabel = SOURCE_LABELS[srcKind] || SOURCE_LABELS.draft;
+      var srcCls = srcKind === 'draft' ? 'wiki-badge is-source is-draft' : 'wiki-badge is-source';
+      var langs = (item.languages || []).join(' ');
+      var frameworks = (item.frameworks || []).join(' ');
+      var hay = [item.project, item.repo_slug, item.tagline, frameworks, langs, srcLabel].join(' ');
+      var counts = item.counts || {};
+      var verif = item.verified || { passed: 0, total: 0 };
+      var encName = encodeURIComponent(item.project);
+
+      var card = mkEl('article', 'wiki-portal-card');
+      card.setAttribute('data-project', item.project);
+      card.setAttribute('data-wiki-card', hay);
+      card.setAttribute('data-langs', langs);
+      card.setAttribute('data-source', srcKind);
+
+      var top = mkEl('div', 'wiki-portal-top');
+      var titleBox = mkEl('div');
+      titleBox.appendChild(mkEl('p', 'wiki-repo-slug', item.repo_slug || item.project));
+      var h3 = mkEl('h3');
+      var titleLink = mkEl('a', '', item.project);
+      titleLink.href = encName + '/index.html';
+      h3.appendChild(titleLink);
+      titleBox.appendChild(h3);
+      var badges = mkEl('div', 'wiki-portal-badges');
+      badges.appendChild(mkEl('span', srcCls, srcLabel));
+      badges.appendChild(mkEl('span', 'wiki-verified-pill', '✓ ' + verif.passed + '/' + verif.total + ' 已核验'));
+      top.appendChild(titleBox);
+      top.appendChild(badges);
+      card.appendChild(top);
+
+      card.appendChild(mkEl('p', 'wiki-prose', item.tagline || ''));
+
+      var stats = mkEl('div', 'wiki-portal-stats');
+      var pairs = [
+        [counts.entry || 0, ' 入口'],
+        [counts.table || 0, ' 数据表'],
+        [counts.requirement || 0, ' PR'],
+        [Number(counts.relations || 0).toLocaleString('en-US'), ' 关系'],
+        [String(item.commit || '').slice(0, 7), ' 提交']
+      ];
+      pairs.forEach(function (pair) {
+        var sp = mkEl('span');
+        sp.appendChild(mkEl('b', '', pair[0]));
+        sp.appendChild(document.createTextNode(pair[1]));
+        stats.appendChild(sp);
+      });
+      card.appendChild(stats);
+
+      var chipWrap = mkEl('div', 'wiki-chip-wrap');
+      PORTAL_CHIPS.forEach(function (pair) {
+        var a = mkEl('a', 'chip', pair[1]);
+        a.href = encName + '/index.html#' + pair[0];
+        chipWrap.appendChild(a);
+      });
+      card.appendChild(chipWrap);
+
+      var actions = mkEl('div', 'wiki-portal-actions');
+      var btnRead = mkEl('a', 'btn btn-primary', '阅读代码百科 →');
+      btnRead.href = encName + '/index.html';
+      var btnLlms = mkEl('a', 'btn btn-secondary', 'llms.txt');
+      btnLlms.href = encName + '/llms.txt';
+      var btnGraph = mkEl('a', 'btn btn-secondary', '全量图谱');
+      btnGraph.href = '../graph/index.html#/' + encName;
+      actions.appendChild(btnRead);
+      actions.appendChild(btnLlms);
+      actions.appendChild(btnGraph);
+      card.appendChild(actions);
+      return card;
+    };
 
     var applyPortal = function () {
       var q = portalSearch ? portalSearch.value.trim().toLowerCase() : '';
@@ -210,6 +297,53 @@
       if (portalEmpty) portalEmpty.hidden = shown > 0;
     };
 
+    var hydrateFromManifest = function () {
+      if (!portalGrid || typeof window.fetch !== 'function') return;
+      if (window.location && window.location.protocol === 'file:') return;
+      var byProject = Object.create(null);
+      portalCards.forEach(function (card) {
+        var name = card.getAttribute('data-project');
+        if (name) byProject[name] = card;
+      });
+      fetch('./manifest.json')
+        .then(function (resp) { return resp.ok ? resp.json() : null; })
+        .then(function (manifest) {
+          if (!manifest || !Array.isArray(manifest.projects)) return;
+          var changed = false;
+          manifest.projects.forEach(function (item) {
+            if (!item || !item.project) return;
+            var existing = byProject[item.project];
+            var srcKind = item.source || 'draft';
+            var srcLabel = SOURCE_LABELS[srcKind] || SOURCE_LABELS.draft;
+            var srcCls = srcKind === 'draft' ? 'wiki-badge is-source is-draft' : 'wiki-badge is-source';
+            if (existing) {
+              if (existing.getAttribute('data-source') !== srcKind) {
+                var langs = (item.languages || []).join(' ');
+                var frameworks = (item.frameworks || []).join(' ');
+                var hay = [item.project, item.repo_slug, item.tagline, frameworks, langs, srcLabel].join(' ');
+                existing.setAttribute('data-source', srcKind);
+                existing.setAttribute('data-langs', langs);
+                existing.setAttribute('data-wiki-card', hay);
+                var badge = existing.querySelector('.wiki-badge.is-source');
+                if (badge) {
+                  badge.className = srcCls;
+                  badge.textContent = srcLabel;
+                }
+                changed = true;
+              }
+            } else {
+              var created = buildPortalCard(item);
+              portalGrid.appendChild(created);
+              portalCards.push(created);
+              byProject[item.project] = created;
+              changed = true;
+            }
+          });
+          if (changed) applyPortal();
+        })
+        .catch(function () { /* offline / static fallback */ });
+    };
+
     if (portalSearch) portalSearch.addEventListener('input', applyPortal);
     filterBtns.forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -223,5 +357,6 @@
       });
     });
     applyPortal();
+    hydrateFromManifest();
   }
 })();

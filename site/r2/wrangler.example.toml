@@ -1,0 +1,20 @@
+# Local dev example for Cloudflare Pages Functions + R2 binding.
+#
+# WARNING: Do NOT copy/rename this file to the repository root `wrangler.toml`
+# until the R2 bucket below actually exists in your Cloudflare account. Once
+# `wrangler.toml` exists at the root with `pages_build_output_dir`, Cloudflare
+# Pages treats it as the source of truth and will fail deploys if the bucket is
+# missing. For dashboard-managed projects, you can instead bind `WIKI_R2` in:
+#   Cloudflare Dashboard -> Pages -> req-code-kb -> Settings -> Bindings -> R2 bucket
+#
+# Local preview:
+#   python3 site/sitegen.py --out dist
+#   npx wrangler pages dev dist --config site/r2/wrangler.example.toml
+
+name = "req-code-kb"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "WIKI_R2"
+bucket_name = "req-code-kb-wiki"
