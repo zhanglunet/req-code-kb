@@ -1764,6 +1764,570 @@
    "issue_sha256": "e4e025ba043919887cf1773f79e5bb6f7b7ad8eab54718e8ec0d0ff2f4c37b14"
   }
  ],
+ "unseen_selection": "the same rule twice more, 24 then 22, picked for issue 116 and not run yet; for checking the next change of the ranking once",
+ "unseen": [
+  {
+   "id": "astropy__astropy-12907",
+   "repo": "astropy/astropy",
+   "base": "d16bfe05a744909de4b27f5875fe0d4ed41ce607",
+   "source": [
+    "astropy/modeling/separable.py"
+   ],
+   "tests": [
+    "astropy/modeling/tests/test_separable.py"
+   ],
+   "issue_sha256": "c01334ec1b21a089c650cf2e7b96ab974469076bf1260d23885799e1f0a7551f"
+  },
+  {
+   "id": "astropy__astropy-13236",
+   "repo": "astropy/astropy",
+   "base": "6ed769d58d89380ebaa1ef52b300691eefda8928",
+   "source": [
+    "astropy/table/table.py"
+   ],
+   "tests": [
+    "astropy/table/tests/test_mixin.py",
+    "astropy/table/tests/test_table.py"
+   ],
+   "issue_sha256": "1f01b57c4e17057a2427b8ed897618f91782d22e98804b706826ba936a3d5ec4"
+  },
+  {
+   "id": "astropy__astropy-14309",
+   "repo": "astropy/astropy",
+   "base": "cdb66059a2feb44ee49021874605ba90801f9986",
+   "source": [
+    "astropy/io/fits/connect.py"
+   ],
+   "tests": [
+    "astropy/io/fits/tests/test_connect.py"
+   ],
+   "issue_sha256": "27b74ed7081579a5f310188d6ed6ac4da1d785c492b00052d605b7ba04d036b9"
+  },
+  {
+   "id": "django__django-11603",
+   "repo": "django/django",
+   "base": "f618e033acd37d59b536d6e6126e6c5be18037f6",
+   "source": [
+    "django/db/models/aggregates.py"
+   ],
+   "tests": [
+    "tests/aggregation/tests.py"
+   ],
+   "issue_sha256": "cc6c06c69faae4c8e525b22f032272081f2dbc5d7d732f3589ca3f5723a0215b"
+  },
+  {
+   "id": "django__django-13821",
+   "repo": "django/django",
+   "base": "e64c1d8055a3e476122633da141f16b50f0c4a2d",
+   "source": [
+    "django/db/backends/sqlite3/base.py"
+   ],
+   "tests": [
+    "tests/backends/sqlite/tests.py"
+   ],
+   "issue_sha256": "265686648c416aaf4879d6757538e5d9ee13c00496288e6fbd5fbdb9901cf3ec"
+  },
+  {
+   "id": "django__django-15916",
+   "repo": "django/django",
+   "base": "88e67a54b7ed0210c11523a337b498aadb2f5187",
+   "source": [
+    "django/forms/models.py"
+   ],
+   "tests": [
+    "tests/model_forms/tests.py"
+   ],
+   "issue_sha256": "561a7dff2336249703a63a8fbfcf8e868324859d74b3da2ade1a4fee5ed23d61"
+  },
+  {
+   "id": "matplotlib__matplotlib-22865",
+   "repo": "matplotlib/matplotlib",
+   "base": "c6c7ec1978c22ae2c704555a873d0ec6e1e2eaa8",
+   "source": [
+    "lib/matplotlib/colorbar.py"
+   ],
+   "tests": [
+    "lib/matplotlib/tests/test_colorbar.py"
+   ],
+   "issue_sha256": "59bd59ccfcb72e1937305af38434e86d804f312430f62fe056769ed708670d49"
+  },
+  {
+   "id": "matplotlib__matplotlib-24026",
+   "repo": "matplotlib/matplotlib",
+   "base": "14c96b510ebeba40f573e512299b1976f35b620e",
+   "source": [
+    "lib/matplotlib/stackplot.py"
+   ],
+   "tests": [
+    "lib/matplotlib/tests/test_axes.py"
+   ],
+   "issue_sha256": "4ee911f96026baf36281275f48621c1a645938de534397eb62e8411bfbd8a34d"
+  },
+  {
+   "id": "matplotlib__matplotlib-25332",
+   "repo": "matplotlib/matplotlib",
+   "base": "66ba515e671638971bd11a34cff12c107a437e0b",
+   "source": [
+    "lib/matplotlib/cbook.py"
+   ],
+   "tests": [
+    "lib/matplotlib/tests/test_pickle.py"
+   ],
+   "issue_sha256": "86c03c9b73bf970095097ed7e90516f96639aaf8b1a81a8ba3ddd8f620e0eee4"
+  },
+  {
+   "id": "pydata__xarray-4075",
+   "repo": "pydata/xarray",
+   "base": "19b088636eb7d3f65ab7a1046ac672e0689371d8",
+   "source": [
+    "xarray/core/weighted.py"
+   ],
+   "tests": [
+    "xarray/tests/test_weighted.py"
+   ],
+   "issue_sha256": "d1cc08eec285573fc56f2a58a623e0b7adf33e6f75fd16b4214dd1db4b3e46a6"
+  },
+  {
+   "id": "pydata__xarray-4356",
+   "repo": "pydata/xarray",
+   "base": "e05fddea852d08fc0845f954b79deb9e9f9ff883",
+   "source": [
+    "xarray/core/nanops.py"
+   ],
+   "tests": [
+    "xarray/tests/test_duck_array_ops.py"
+   ],
+   "issue_sha256": "45eae8de9d15e25d24a44a925c8abe59036ea87382e3c37e60e620e30b2ff0ff"
+  },
+  {
+   "id": "pydata__xarray-6721",
+   "repo": "pydata/xarray",
+   "base": "cc183652bf6e1273e985e1c4b3cba79c896c1193",
+   "source": [
+    "xarray/core/common.py"
+   ],
+   "tests": [
+    "xarray/tests/test_dataset.py"
+   ],
+   "issue_sha256": "8885a8e303e07d8e74f13a24134ecd7d051a2e2ded38ac313d6667e68b93a021"
+  },
+  {
+   "id": "pytest-dev__pytest-5262",
+   "repo": "pytest-dev/pytest",
+   "base": "58e6a09db49f34886ff13f3b7520dd0bcd7063cd",
+   "source": [
+    "src/_pytest/capture.py"
+   ],
+   "tests": [
+    "testing/test_capture.py"
+   ],
+   "issue_sha256": "d957354242a7a545699ec4d161c3e4c6ab6df9288000d6e46a051b8b7ff50301"
+  },
+  {
+   "id": "pytest-dev__pytest-7521",
+   "repo": "pytest-dev/pytest",
+   "base": "41d211c24a6781843b174379d6d6538f5c17adb9",
+   "source": [
+    "src/_pytest/capture.py"
+   ],
+   "tests": [
+    "testing/test_capture.py"
+   ],
+   "issue_sha256": "39f1953e5d5a7481355aa6109b16ecaebbb037957e473cc71e9ab1402d3aa9b9"
+  },
+  {
+   "id": "pytest-dev__pytest-10356",
+   "repo": "pytest-dev/pytest",
+   "base": "3c1534944cbd34e8a41bc9e76818018fadefc9a1",
+   "source": [
+    "src/_pytest/mark/structures.py"
+   ],
+   "tests": [
+    "testing/test_mark.py"
+   ],
+   "issue_sha256": "04324b4ba13d4d4a7c28e790561dc0927851fc39eb3d245b2e688bb6a0de3174"
+  },
+  {
+   "id": "scikit-learn__scikit-learn-10844",
+   "repo": "scikit-learn/scikit-learn",
+   "base": "97523985b39ecde369d83352d7c3baf403b60a22",
+   "source": [
+    "sklearn/metrics/cluster/supervised.py"
+   ],
+   "tests": [
+    "sklearn/metrics/cluster/tests/test_supervised.py"
+   ],
+   "issue_sha256": "43c3e45ef59dc9057830a2c20fe3663e490c3a54df511936a4c7965337f4d1a0"
+  },
+  {
+   "id": "scikit-learn__scikit-learn-13439",
+   "repo": "scikit-learn/scikit-learn",
+   "base": "a62775e99f2a5ea3d51db7160fad783f6cd8a4c5",
+   "source": [
+    "sklearn/pipeline.py"
+   ],
+   "tests": [
+    "sklearn/tests/test_pipeline.py"
+   ],
+   "issue_sha256": "bcdb7c064b7370929b2d8b37e9b35008d95bc4050e49372d9f13723e13f8baa4"
+  },
+  {
+   "id": "scikit-learn__scikit-learn-25973",
+   "repo": "scikit-learn/scikit-learn",
+   "base": "10dbc142bd17ccf7bd38eec2ac04b52ce0d1009e",
+   "source": [
+    "sklearn/feature_selection/_sequential.py"
+   ],
+   "tests": [
+    "sklearn/feature_selection/tests/test_sequential.py"
+   ],
+   "issue_sha256": "73a642843461ddaf31130dd05ca0f888b2e5ae074838ae77651be01c14a677b7"
+  },
+  {
+   "id": "sphinx-doc__sphinx-7748",
+   "repo": "sphinx-doc/sphinx",
+   "base": "9988d5ce267bf0df4791770b469431b1fb00dcdd",
+   "source": [
+    "sphinx/ext/autodoc/__init__.py"
+   ],
+   "tests": [
+    "tests/roots/test-ext-autodoc/target/docstring_signature.py",
+    "tests/test_ext_autodoc_configs.py"
+   ],
+   "issue_sha256": "8d2fa20fad9e7875f1cfb475ed77cbdea0daee392ce09045da39a7468b6e1c99"
+  },
+  {
+   "id": "sphinx-doc__sphinx-8595",
+   "repo": "sphinx-doc/sphinx",
+   "base": "b19bce971e82f2497d67fdacdeca8db08ae0ba56",
+   "source": [
+    "sphinx/ext/autodoc/__init__.py"
+   ],
+   "tests": [
+    "tests/roots/test-ext-autodoc/target/empty_all.py",
+    "tests/test_ext_autodoc_automodule.py"
+   ],
+   "issue_sha256": "f5549e64af66510e584758f04371935b8c6c3a5fec4fda812b8571a7bd733be4"
+  },
+  {
+   "id": "sphinx-doc__sphinx-10466",
+   "repo": "sphinx-doc/sphinx",
+   "base": "cab2d93076d0cca7c53fac885f927dde3e2a5fec",
+   "source": [
+    "sphinx/builders/gettext.py"
+   ],
+   "tests": [
+    "tests/test_build_gettext.py"
+   ],
+   "issue_sha256": "78f4344e3d2bd2d617628d3b78ad561a400fc79d5c2c9f4269e3b32f907bd4cb"
+  },
+  {
+   "id": "sympy__sympy-13551",
+   "repo": "sympy/sympy",
+   "base": "9476425b9e34363c2d9ac38e9f04aa75ae54a775",
+   "source": [
+    "sympy/concrete/products.py"
+   ],
+   "tests": [
+    "sympy/concrete/tests/test_products.py"
+   ],
+   "issue_sha256": "9ab38d31087d297db60978aeca658666788926a0235df297346836b93872311f"
+  },
+  {
+   "id": "sympy__sympy-17139",
+   "repo": "sympy/sympy",
+   "base": "1d3327b8e90a186df6972991963a5ae87053259d",
+   "source": [
+    "sympy/simplify/fu.py"
+   ],
+   "tests": [
+    "sympy/simplify/tests/test_fu.py",
+    "sympy/simplify/tests/test_simplify.py"
+   ],
+   "issue_sha256": "17e532f00dac2a0e2aae1ca47a21c4be3cc3d4686da16dfc58ed0d69f6c02334"
+  },
+  {
+   "id": "sympy__sympy-21930",
+   "repo": "sympy/sympy",
+   "base": "de446c6d85f633271dfec1452f6f28ea783e293f",
+   "source": [
+    "sympy/physics/secondquant.py"
+   ],
+   "tests": [
+    "sympy/physics/tests/test_secondquant.py"
+   ],
+   "issue_sha256": "867fbad616cdb7324c99258b4bd7ad7f6b4a2fb66f7945b669f9ae279ad38535"
+  },
+  {
+   "id": "astropy__astropy-7166",
+   "repo": "astropy/astropy",
+   "base": "26d147868f8a891a6009a25cd6a8576d2e1bd747",
+   "source": [
+    "astropy/utils/misc.py"
+   ],
+   "tests": [
+    "astropy/utils/tests/test_misc.py"
+   ],
+   "issue_sha256": "70c79d6da0284ce81f9e951dbab5c77d94bf8a27cd156f54169b424d75d11e43"
+  },
+  {
+   "id": "astropy__astropy-14182",
+   "repo": "astropy/astropy",
+   "base": "a5917978be39d13cd90b517e1de4e7a539ffaa48",
+   "source": [
+    "astropy/io/ascii/rst.py"
+   ],
+   "tests": [
+    "astropy/io/ascii/tests/test_rst.py"
+   ],
+   "issue_sha256": "2f743a72613ab0e8e063ff7b7f0a233015ad12ba14992625d9f84b315fa885fd"
+  },
+  {
+   "id": "astropy__astropy-14995",
+   "repo": "astropy/astropy",
+   "base": "b16c7d12ccbc7b2d20364b89fb44285bcbfede54",
+   "source": [
+    "astropy/nddata/mixins/ndarithmetic.py"
+   ],
+   "tests": [
+    "astropy/nddata/mixins/tests/test_ndarithmetic.py"
+   ],
+   "issue_sha256": "2eb1c507dd3ad67acc74872966e4bb5e14d571e20e67f246fc454ed9461f5745"
+  },
+  {
+   "id": "django__django-11815",
+   "repo": "django/django",
+   "base": "e02f67ef2d03d48128e7a118bf75f0418e24e8ac",
+   "source": [
+    "django/db/migrations/serializer.py"
+   ],
+   "tests": [
+    "tests/migrations/test_writer.py"
+   ],
+   "issue_sha256": "e022afa957e8b3db88243013133760019ad87c3d207851d0da7af9fdd8483efd"
+  },
+  {
+   "id": "django__django-14011",
+   "repo": "django/django",
+   "base": "e4430f22c8e3d29ce5d9d0263fba57121938d06d",
+   "source": [
+    "django/core/servers/basehttp.py",
+    "django/db/backends/sqlite3/features.py"
+   ],
+   "tests": [
+    "django/test/testcases.py",
+    "tests/servers/tests.py"
+   ],
+   "issue_sha256": "be59236cc1523a08327292712cb4cb8f939a49866e7355254a3efa586ae4fdd2"
+  },
+  {
+   "id": "django__django-16082",
+   "repo": "django/django",
+   "base": "bf47c719719d0e190a99fa2e7f959d5bbb7caf8a",
+   "source": [
+    "django/db/models/expressions.py"
+   ],
+   "tests": [
+    "tests/expressions/tests.py"
+   ],
+   "issue_sha256": "1d2c67bed1ede6923fe1102ec80424352c4ad9263a4049da7684b360d9aeef87"
+  },
+  {
+   "id": "matplotlib__matplotlib-20488",
+   "repo": "matplotlib/matplotlib",
+   "base": "b7ce415c15eb39b026a097a2865da73fbcf15c9c",
+   "source": [
+    "lib/matplotlib/image.py"
+   ],
+   "tests": [
+    "lib/matplotlib/tests/test_image.py"
+   ],
+   "issue_sha256": "12056807682e586594be117be56e64ed357f0907510f7d7fb645a4241e4fa165"
+  },
+  {
+   "id": "matplotlib__matplotlib-24870",
+   "repo": "matplotlib/matplotlib",
+   "base": "6091437be9776139d3672cde28a19cbe6c09dcd5",
+   "source": [
+    "lib/matplotlib/contour.py",
+    "lib/matplotlib/tri/_tricontour.py"
+   ],
+   "tests": [
+    "lib/matplotlib/tests/test_contour.py"
+   ],
+   "issue_sha256": "9fdff9e3329f9ef19a9deb6f152b3a23c9c3e091258eb9deb5f740f036885f70"
+  },
+  {
+   "id": "matplotlib__matplotlib-26291",
+   "repo": "matplotlib/matplotlib",
+   "base": "fa68f46289adf4a8a4bc7ba97ded8258ec9d079c",
+   "source": [
+    "lib/mpl_toolkits/axes_grid1/inset_locator.py"
+   ],
+   "tests": [
+    "lib/mpl_toolkits/axes_grid1/tests/test_axes_grid1.py"
+   ],
+   "issue_sha256": "135da5f1618662180c804de8c65d94b1230e40361752a81fe3e698e8696a6350"
+  },
+  {
+   "id": "pydata__xarray-2905",
+   "repo": "pydata/xarray",
+   "base": "7c4e2ac83f7b4306296ff9b7b51aaf016e5ad614",
+   "source": [
+    "xarray/core/variable.py"
+   ],
+   "tests": [
+    "xarray/tests/test_variable.py"
+   ],
+   "issue_sha256": "0d3a9b692fc42e67214ed21e669b85cd5c6a222b3a4abc2055d93915876b6be8"
+  },
+  {
+   "id": "pydata__xarray-6599",
+   "repo": "pydata/xarray",
+   "base": "6bb2b855498b5c68d7cca8cceb710365d58e6048",
+   "source": [
+    "xarray/core/computation.py"
+   ],
+   "tests": [
+    "xarray/tests/test_computation.py"
+   ],
+   "issue_sha256": "96fa37e0c21ff705c55cdf125c413b37779b3ef6566658861e3d00d6cf2fa8c4"
+  },
+  {
+   "id": "pydata__xarray-7393",
+   "repo": "pydata/xarray",
+   "base": "41fef6f1352be994cd90056d47440fe9aa4c068f",
+   "source": [
+    "xarray/core/indexing.py"
+   ],
+   "tests": [
+    "xarray/tests/test_indexes.py"
+   ],
+   "issue_sha256": "7a754d9fc6c6c54623c0bbff6a45db2b812026258275ff61e8fa85d1c4f81f40"
+  },
+  {
+   "id": "pytest-dev__pytest-6202",
+   "repo": "pytest-dev/pytest",
+   "base": "3a668ea6ff24b0c8f00498c3144c63bac561d925",
+   "source": [
+    "src/_pytest/python.py"
+   ],
+   "tests": [
+    "testing/test_collection.py"
+   ],
+   "issue_sha256": "5a155e2295b1a561c0bb815941a93974af85fe064020a90a98d80a10930867bc"
+  },
+  {
+   "id": "scikit-learn__scikit-learn-12973",
+   "repo": "scikit-learn/scikit-learn",
+   "base": "a7b8b9e9e16d4e15fabda5ae615086c2e1c47d8a",
+   "source": [
+    "sklearn/linear_model/least_angle.py"
+   ],
+   "tests": [
+    "sklearn/linear_model/tests/test_least_angle.py"
+   ],
+   "issue_sha256": "9f4c3ac86062600df1bbf16897c088a862213cb9418d09da8d0d6e32163ba223"
+  },
+  {
+   "id": "scikit-learn__scikit-learn-14496",
+   "repo": "scikit-learn/scikit-learn",
+   "base": "d49a6f13af2f22228d430ac64ac2b518937800d0",
+   "source": [
+    "sklearn/cluster/optics_.py"
+   ],
+   "tests": [
+    "sklearn/cluster/tests/test_optics.py"
+   ],
+   "issue_sha256": "7860d59abe6e6a85ed92cbc43c7b632982164bc89105df4df399793154bb15df"
+  },
+  {
+   "id": "scikit-learn__scikit-learn-14983",
+   "repo": "scikit-learn/scikit-learn",
+   "base": "06632c0d185128a53c57ccc73b25b6408e90bb89",
+   "source": [
+    "sklearn/model_selection/_split.py"
+   ],
+   "tests": [
+    "sklearn/model_selection/tests/test_split.py"
+   ],
+   "issue_sha256": "ca3d0c700c131e4b74bc7b9370f8e9c38093b25298dc682251e7c5185877f222"
+  },
+  {
+   "id": "sphinx-doc__sphinx-8056",
+   "repo": "sphinx-doc/sphinx",
+   "base": "e188d56ed1248dead58f3f8018c0e9a3f99193f7",
+   "source": [
+    "sphinx/ext/napoleon/docstring.py"
+   ],
+   "tests": [
+    "tests/test_ext_napoleon_docstring.py"
+   ],
+   "issue_sha256": "4ad73beedadd0040b395a860a9ece993226dfb83750d36cef213cb166e04589b"
+  },
+  {
+   "id": "sphinx-doc__sphinx-9258",
+   "repo": "sphinx-doc/sphinx",
+   "base": "06107f838c28ab6ca6bfc2cc208e15997fcb2146",
+   "source": [
+    "sphinx/domains/python.py"
+   ],
+   "tests": [
+    "tests/test_domain_py.py"
+   ],
+   "issue_sha256": "4163acebdf504c769400387fdf4abdce2b57c5d5634a7845a8a347af1de7464f"
+  },
+  {
+   "id": "sphinx-doc__sphinx-9673",
+   "repo": "sphinx-doc/sphinx",
+   "base": "5fb51fb1467dc5eea7505402c3c5d9b378d3b441",
+   "source": [
+    "sphinx/ext/autodoc/typehints.py"
+   ],
+   "tests": [
+    "tests/test_ext_autodoc_configs.py"
+   ],
+   "issue_sha256": "7926d944c30024620395f3792e0585e9f9105999c2de9d57269a75f648dc5b2b"
+  },
+  {
+   "id": "sympy__sympy-13877",
+   "repo": "sympy/sympy",
+   "base": "1659712001810f5fc563a443949f8e3bb38af4bd",
+   "source": [
+    "sympy/matrices/matrices.py",
+    "sympy/utilities/randtest.py"
+   ],
+   "tests": [
+    "sympy/matrices/tests/test_matrices.py"
+   ],
+   "issue_sha256": "e8eb7f7fe32ffe357b6a54186c56ae0f9326084bf90504838895599d08e0dbc8"
+  },
+  {
+   "id": "sympy__sympy-18211",
+   "repo": "sympy/sympy",
+   "base": "b4f1aa3540fe68d078d76e78ba59d022dd6df39f",
+   "source": [
+    "sympy/core/relational.py"
+   ],
+   "tests": [
+    "sympy/core/tests/test_relational.py"
+   ],
+   "issue_sha256": "e2e6d8d8bb9ce663b29aaccb73683ba91e87ceb98a7d613750de91f2d4b245a5"
+  },
+  {
+   "id": "sympy__sympy-23413",
+   "repo": "sympy/sympy",
+   "base": "10de1a18a0efac0b19b611e40c928250dda688bf",
+   "source": [
+    "sympy/polys/matrices/normalforms.py"
+   ],
+   "tests": [
+    "sympy/matrices/tests/test_normalforms.py",
+    "sympy/polys/matrices/tests/test_normalforms.py"
+   ],
+   "issue_sha256": "ab4fff5ca11234b934a212b8d896ccf0c1aaa53e998524f54bff44dc41daa64d"
+  }
+ ],
  "click": [
   {
    "id": "pallets__click-3896",
