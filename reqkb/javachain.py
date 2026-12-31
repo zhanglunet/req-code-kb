@@ -142,13 +142,16 @@ class _Reader:
     # --- what Spring runs without a call ----------------------------------------------------
 
     def surround(self) -> None:
-        """Interceptors and filters come before the endpoints they are for,
+        """Interceptors, filters and what makes the values of parameters come
+        before the endpoints they are for,
         aspects with the methods they are for; of all these only those that
         use tables."""
         found = [one for one in self.around.advice() if self._uses_tables(one.target)]
         self.done.clear()  # read without them
         self.advice = found
         hooks = [(hook, tuple(t for t in hook.targets if self._uses_tables(t))) for hook in self.around.hooks()]
+        resolvers = [one._replace(targets=tuple(t for t in one.targets if self._uses_tables(t)))
+                     for one in self.around.resolvers()]
         for route in self.routes.routes:
             if route.handler is not None:
                 route.before += [t for t in self._aspects(route.handler) if t not in route.before]
@@ -160,6 +163,9 @@ class _Reader:
                 if targets and (not hook.only or matches(hook.only, url)) and not matches(hook.never, url) \
                         and self.around.together(hook.home, route.path):
                     route.before += [t for t in targets if t not in route.before]
+            for one in resolvers if route.handler is not None else ():
+                if one.targets and self.around.together(one.home, route.path) and self.around.resolves(one, route.handler):
+                    route.before += [t for t in one.targets if t not in route.before]
 
     def _uses_tables(self, target: Target) -> bool:
         waiting, seen = [self.place(target)], set()

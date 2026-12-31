@@ -16,6 +16,7 @@
  {"name": "jhipster-sample-app", "url": "https://github.com/jhipster/jhipster-sample-app", "commit": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2", "use": "development", "languages": ["java"], "graph": false},
  {"name": "apollo", "url": "https://github.com/apolloconfig/apollo", "commit": "a8eeeb618a0d598bfac17b8888b869b2793db19f", "use": "development", "languages": ["java"], "graph": false},
  {"name": "dolphinscheduler", "url": "https://github.com/apache/dolphinscheduler", "commit": "8d6a475ef7933c847bad362a54be76780955cf78", "use": "development", "languages": ["java"], "graph": false},
- {"name": "shopizer", "url": "https://github.com/shopizer-ecommerce/shopizer", "commit": "6a4a0a65a3408ee8f62597b51d1b3aac24b77dee", "use": "held-out", "languages": ["java"], "graph": false},
- {"name": "inlong", "url": "https://github.com/apache/inlong", "commit": "904158dd2414aa3734e408d3a85d526ac128f68a", "use": "held-out", "seconds": 1500, "languages": ["java"], "graph": false}
+ {"name": "shopizer", "url": "https://github.com/shopizer-ecommerce/shopizer", "commit": "6a4a0a65a3408ee8f62597b51d1b3aac24b77dee", "use": "development", "languages": ["java"], "graph": false},
+ {"name": "inlong", "url": "https://github.com/apache/inlong", "commit": "904158dd2414aa3734e408d3a85d526ac128f68a", "use": "held-out", "seconds": 1500, "languages": ["java"], "graph": false},
+ {"name": "hawkbit", "url": "https://github.com/eclipse-hawkbit/hawkbit", "commit": "a717cb5f9af6d7e0782bc52606b78b71db27d4b4", "use": "held-out", "languages": ["java"], "graph": false}
 ]
