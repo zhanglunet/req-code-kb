@@ -31,6 +31,7 @@ def tables(sql: str, dialect: str) -> tuple[set, set]:
     if NO_TABLE.match(sql):
         return set(), set()
     try:
+        sql = re.sub(r"\{oj\s([^{}]*)\}", r"\1", sql)  # how JDBC writes an outer join
         tree = sqlglot.parse_one(re.sub(r"%\(\w+\)s|%s", "NULL", sql), read=dialect)
     except sqlglot.errors.SqlglotError:
         unread.append(sql[:100])
@@ -124,7 +125,7 @@ def main() -> None:
     text = json.dumps(truth, separators=(",", ":"), ensure_ascii=False).encode()
     with open(out, "wb") as f, gzip.GzipFile(fileobj=f, mode="wb", mtime=0) as z:
         z.write(text)
-    print(name, {k: len(v) for k, v in truth.items() if isinstance(v, (list, dict))}, "SQL not read:", len(unread), unread[:2])
+    print(name, {k: len(v) for k, v in truth.items() if isinstance(v, (list, dict))}, "SQL not read:", len(unread), sorted(set(unread))[:4])
 
 
 if __name__ == "__main__":

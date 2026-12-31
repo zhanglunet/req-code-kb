@@ -182,7 +182,7 @@ reqkb mcp --store <存放发布包的目录>
 
 ## 准不准
 
-用 19 个开源项目自动打分，标准答案来自这些项目自己的测试和编译器。怎么跑、目前多少分，见[自我评测](docs/self-eval.md)，每轮的变化见[评测页](https://req-code-kb.pages.dev/evaluation/)。
+用 20 个开源项目自动打分，标准答案来自这些项目自己的测试和编译器。怎么跑、目前多少分，见[自我评测](docs/self-eval.md)，每轮的变化见[评测页](https://req-code-kb.pages.dev/evaluation/)。
 
 网站上也能看这些文档：<https://req-code-kb.pages.dev/docs/>，还有可以直接查的[在线演示](https://req-code-kb.pages.dev/demo/)。
 

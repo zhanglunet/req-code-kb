@@ -157,7 +157,8 @@ reqkb chain --language java
   Feign 客户端的请求会连到同一个仓库里对应的接口。`@PreAuthorize("@ss.hasPermi(…)")` 里调用的方法（写在接口的方法或它的类上）、
   `@ModelAttribute` 的方法标为先执行。
 - **接口前后自动执行的**：拦截器（`addInterceptors` 里登记的，按 `addPathPatterns` 和 `excludePathPatterns` 挑接口）、过滤器
-  （`FilterRegistrationBean`、Spring Security 的 `addFilterBefore` 等、`@WebFilter`，以及本身就是 Bean 的）标为先执行；
+  （`FilterRegistrationBean`、Spring Security 的 `addFilterBefore` 等、`@WebFilter`，以及本身就是 Bean 的）、
+  给接口参数取值的代码（`HandlerMethodArgumentResolver`，按 `supportsParameter` 里写的类型或注解挑接口）标为先执行；
   切面（`@Aspect`，切点认得 `@annotation`、`@within`、`within`、`execution` 和它们的组合）从外面调用它管的方法时一起列出，类里自己调用自己的（`this.save()`）不算。只列会读写表的。
   `authenticate(…)` 会接到项目自己写的 `UserDetailsService` 或 `AuthenticationProvider`。
 - **创建对象时**：`new` 会接着查构造函数、上一级的构造函数，以及字段的初始值和初始化代码块。Spring 自己创建的对象在启动时就建好了，不算进接口。

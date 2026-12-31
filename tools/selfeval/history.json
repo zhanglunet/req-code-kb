@@ -97,7 +97,7 @@
    "Django-CRM": {"routes": {"found": 342, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2409, "maybe": 708, "missed": 1788, "said seen": 2656, "said doubtful": 114}, "calls": {"real": 5267, "sure": 4848, "maybe": 9, "missed": 410, "said seen": 4449, "said doubtful": 9}},
    "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}}
   }},
- {"name": "第六轮", "date": "2026-12-30", "prs": [127, 128], "note": "第一次给 5 个 Java 项目打分；Java 接口下列出拦截器、过滤器和切面读写的表", "layers": {"0": [2998, 682, 5], "1": [3379, 643, 198], "2": [1415, 325, 171], "3+": [1373, 888, 363], "∞": [1053, 359, 2871]},
+ {"name": "第六轮", "date": "2026-12-31", "prs": [127, 128, 129], "note": "第一次给 6 个 Java 项目打分；Java 接口下列出拦截器、过滤器、切面和参数取值代码读写的表，认出所有实体共用的保存方法", "layers": {"0": [2998, 682, 5], "1": [3470, 666, 198], "2": [1552, 341, 188], "3+": [1673, 900, 381], "∞": [1099, 342, 3002]},
   "scores": {
    "healthchecks": {"routes": {"found": 178, "real": 178, "wrong": 0}, "tables": {"real": 697, "sure": 693, "maybe": 0, "missed": 4, "said seen": 753, "said doubtful": 3}, "calls": {"real": 871, "sure": 798, "maybe": 31, "missed": 42, "said seen": 786, "said doubtful": 5}},
    "full-stack-fastapi-template": {"routes": {"found": 23, "real": 23, "wrong": 0}, "tables": {"real": 27, "sure": 26, "maybe": 0, "missed": 1, "said seen": 38, "said doubtful": 0}, "calls": {"real": 31, "sure": 31, "maybe": 0, "missed": 0, "said seen": 29, "said doubtful": 0}},
@@ -114,9 +114,10 @@
    "Django-CRM": {"routes": {"found": 347, "real": 347, "wrong": 0}, "tables": {"real": 4905, "sure": 2463, "maybe": 719, "missed": 1723, "said seen": 2713, "said doubtful": 116}, "calls": {"real": 5267, "sure": 4851, "maybe": 9, "missed": 407, "said seen": 4472, "said doubtful": 9}},
    "karakeep": {"calls": {"real": 2622, "sure": 2503, "maybe": 2, "missed": 117, "said seen": 1413, "said doubtful": 38}},
    "jhipster-sample-app": {"routes": {"found": 37, "real": 37, "wrong": 0}, "tables": {"real": 65, "sure": 43, "maybe": 17, "missed": 5, "said seen": 55, "said doubtful": 0}, "calls": {"real": 419, "sure": 406, "maybe": 0, "missed": 13, "said seen": 128, "said doubtful": 4}},
-   "apollo": {"routes": {"found": 217, "real": 364, "wrong": 0}, "tables": {"real": 109, "sure": 98, "maybe": 3, "missed": 8, "said seen": 119, "said doubtful": 3}, "calls": {"real": 3971, "sure": 3927, "maybe": 10, "missed": 34, "said seen": 1595, "said doubtful": 54}},
+   "apollo": {"routes": {"found": 217, "real": 364, "wrong": 0}, "tables": {"real": 109, "sure": 98, "maybe": 3, "missed": 8, "said seen": 119, "said doubtful": 3}, "calls": {"real": 3971, "sure": 3927, "maybe": 10, "missed": 34, "said seen": 1583, "said doubtful": 54}},
    "dolphinscheduler": {"routes": {"found": 237, "real": 237, "wrong": 0}, "tables": {"real": 402, "sure": 246, "maybe": 155, "missed": 1, "said seen": 268, "said doubtful": 20}, "calls": {"real": 1312, "sure": 1298, "maybe": 0, "missed": 14, "said seen": 1184, "said doubtful": 6}},
-   "shopizer": {"routes": {"found": 317, "real": 321, "wrong": 4}, "tables": {"real": 283, "sure": 152, "maybe": 71, "missed": 60, "said seen": 141, "said doubtful": 60}, "calls": {"real": 1850, "sure": 1824, "maybe": 4, "missed": 22, "said seen": 479, "said doubtful": 1}},
-   "inlong": {"routes": {"found": 317, "real": 317, "wrong": 17}, "tables": {"real": 18, "sure": 17, "maybe": 0, "missed": 1, "said seen": 19, "said doubtful": 1}, "calls": {"real": 577, "sure": 559, "maybe": 1, "missed": 17, "said seen": 222, "said doubtful": 1}}
+   "shopizer": {"routes": {"found": 317, "real": 321, "wrong": 4}, "tables": {"real": 363, "sure": 324, "maybe": 28, "missed": 11, "said seen": 322, "said doubtful": 2}, "calls": {"real": 1850, "sure": 1824, "maybe": 4, "missed": 22, "said seen": 486, "said doubtful": 1}},
+   "inlong": {"routes": {"found": 317, "real": 317, "wrong": 17}, "tables": {"real": 18, "sure": 17, "maybe": 0, "missed": 1, "said seen": 19, "said doubtful": 1}, "calls": {"real": 577, "sure": 559, "maybe": 1, "missed": 17, "said seen": 222, "said doubtful": 1}},
+   "hawkbit": {"routes": {"found": 169, "real": 169, "wrong": 7}, "tables": {"real": 694, "sure": 402, "maybe": 77, "missed": 215, "said seen": 430, "said doubtful": 1}, "calls": {"real": 3190, "sure": 2913, "maybe": 30, "missed": 247, "said seen": 2524, "said doubtful": 231}}
   }}
 ]

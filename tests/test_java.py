@@ -142,6 +142,49 @@ class Chains(unittest.TestCase):
                 "    registry.addInterceptor(new LoginInterceptor()).addPathPatterns(System.getenv(\"PATHS\"));\n  }\n}\n"})
         self.assertFalse(any("users" in v for v in found.values()))  # for which paths is not known
 
+    def test_a_configuration_that_spring_does_not_make(self):
+        found = self.chains({
+            **self.ORDER,
+            "LoginInterceptor": "import org.springframework.web.servlet.*;\nclass LoginInterceptor implements HandlerInterceptor {\n"
+                "  Users users;\n  public boolean preHandle(Object a, Object b, Object c) { users.findAll(); return true; }\n}\n",
+            "Web": "import org.springframework.web.servlet.config.annotation.*;\nclass Web implements WebMvcConfigurer {\n"
+                "  public void addInterceptors(InterceptorRegistry r) { r.addInterceptor(new LoginInterceptor()); }\n}\n"})
+        self.assertFalse(any("users" in v for v in found.values()))
+
+    def test_values_of_parameters(self):
+        web = "import org.springframework.web.servlet.config.annotation.*;\nimport org.springframework.context.annotation.*;\n" \
+            "import org.springframework.web.method.support.*;\nimport java.util.*;\n@Configuration class Web implements WebMvcConfigurer {\n" \
+            "  Resolver resolver;\n  public void addArgumentResolvers(List<HandlerMethodArgumentResolver> all) { %s; }\n}\n"
+        resolver = "import org.springframework.web.method.support.*;\nimport org.springframework.core.MethodParameter;\n" \
+            "@org.springframework.stereotype.Component class Resolver implements HandlerMethodArgumentResolver {\n  Users users;\n" \
+            "  public boolean supportsParameter(MethodParameter p) { return %s; }\n" \
+            "  public Object resolveArgument(MethodParameter p, Object a, Object b, Object c) { return users.findAll(); }\n}\n"
+        controller = WEB + "@RestController class OrderController {\n  @GetMapping(\"/a\") void a(User user) {}\n" \
+            "  @GetMapping(\"/b\") void b(@Current Admin user) {}\n  @GetMapping(\"/c\") void c(@Current String name) {}\n" \
+            "  @GetMapping(\"/d\") void d(String name) {}\n}\n"
+        added = web % "all.add(resolver)"
+        for said, config, on in (("p.getParameterType().equals(User.class)", added, ["/a"]),
+                                 ("User.class.isAssignableFrom(p.getParameterType())", added, ["/a", "/b"]),
+                                 ("p.hasParameterAnnotation(Current.class)", added, ["/b", "/c"]),
+                                 ("p.hasParameterAnnotation(Current.class) && p.getParameterType().equals(Admin.class)", added, ["/b"]),
+                                 ("true", added, []), ("p.getParameterType().equals(User.class)", web % "", [])):
+            with self.subTest(said):
+                found = self.chains({**self.ORDER, "Admin": "class Admin extends User {}\n", "Current": "@interface Current {}\n",
+                                     "Resolver": resolver % said, "Web": config, "OrderController": controller})
+                self.assertEqual(sorted(k[4:] for k, v in found.items() if "users" in v), on)
+
+    def test_a_service_for_every_entity(self):
+        found = self.chains({
+            "Thing": JPA + "@Entity class Thing {\n  @Id @TableGenerator(name = \"g\", table = \"NUMBERS\") Long id;\n}\n",
+            "Things": DATA + "interface Things extends JpaRepository<Thing, Long> {}\n",
+            "Base": DATA + "abstract class Base<K, E> {\n  private JpaRepository<E, K> repository;\n"
+                           "  void add(E one) { repository.saveAndFlush(one); }\n  void drop(E one) { repository.delete(one); }\n}\n",
+            "Service": "@org.springframework.stereotype.Service class Service extends Base<Long, Thing> {}\n",
+            "Web": WEB + "@RestController class Web {\n  Service service;\n"
+                         "  @PostMapping(\"/add\") void add(Thing t) { service.add(t); }\n"
+                         "  @PostMapping(\"/drop\") void drop(Thing t) { service.drop(t); }\n}\n"})
+        self.assertEqual({k: sorted(v) for k, v in found.items()}, {"POST /add": ["numbers", "thing"], "POST /drop": ["thing"]})
+
     def test_filters(self):
         filters = "import jakarta.servlet.*;\n%sclass %s implements Filter {\n  Users users;\n" \
                   "  public void doFilter(ServletRequest a, ServletResponse b, FilterChain c) { users.findAll(); }\n}\n"
@@ -167,6 +210,9 @@ class Chains(unittest.TestCase):
                                ("enabled", {"Web": registered.replace("    return", "    bean.setEnabled(true);\n    return")},
                                 ["/open/orders"]),
                                ("disabled", {"Web": registered.replace("    return", "    bean.setEnabled(false);\n    return")}, []),
+                               ("a bean by its interface", {"Web": secured.replace(
+                                   "@Bean Object chain(HttpSecurity http) { http.addFilterBefore(login, Other.class); return http.build(); }",
+                                   "@Bean jakarta.servlet.Filter login() { return new LoginFilter(); }")}, ["/open/orders", "/orders"]),
                                ("nowhere", {"Web": "class Web {}\n"}, []),
                                ("first", {"Web": security + chain % ("Web", '.antMatcher("/**")' + login),
                                           "Open": security + "@org.springframework.core.annotation.Order(1) "

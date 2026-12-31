@@ -1,6 +1,6 @@
 """What Spring runs around the code of a Java project without a call that
-says so: interceptors and filters before a request, and aspects around a
-method.
+says so: interceptors and filters before a request, what makes the values of
+an endpoint's parameters, and aspects around a method.
 
 Only what is registered in a way that can be read counts. A pointcut or a
 condition that is not understood matches nothing: rather nothing than a
@@ -21,6 +21,7 @@ _FILTERS = ("doFilter", "doFilterInternal")
 _INTO_CHAIN = {"addFilterBefore", "addFilterAfter", "addFilterAt", "addFilter"}  # of Spring Security
 _ADVICE = {"Before", "After", "Around", "AfterReturning", "AfterThrowing"}
 _APPS = {"SpringBootApplication", "EnableAutoConfiguration"}
+_SET_UP = _APPS | {"SpringBootConfiguration", "AutoConfiguration", "EnableWebMvc", "EnableWebSecurity"}
 
 
 class Hook(NamedTuple):
@@ -31,6 +32,16 @@ class Hook(NamedTuple):
     never: tuple[str, ...]
     home: str  # the file that registers it
     how: str = ""
+
+
+class Resolver(NamedTuple):
+    """Makes the value of parameters of some classes, or with some annotation."""
+
+    targets: tuple[Target, ...]
+    types: frozenset[str]
+    below: bool  # also of the classes below
+    marks: frozenset[str]
+    home: str
 
 
 class _Chain(NamedTuple):
@@ -106,7 +117,7 @@ class Around:
             for number in made["methods"]:
                 method = project.method(path, number)
                 calls = [(n, node) for n in method["uses"] if (node := project.node(path, n))[0] in ("c", "new")]
-                if method["name"] == "addInterceptors":
+                if method["name"] == "addInterceptors" and self._is_set_up(key):
                     found += self._interceptors(path, on, calls)
                 found += self._registered(path, on, method, calls)
                 if any(p[0] and p[0][0].rpartition(".")[2] == "HttpSecurity" for p in method["params"]):
@@ -128,6 +139,63 @@ class Around:
             for one in chain.filters:
                 self._add(found, one, _FILTERS, chain.only, others, chain.home)
         return list(dict.fromkeys(found))
+
+    def _is_set_up(self, key: str) -> bool:
+        """Whether Spring makes the class, or one below, and so asks it."""
+        project = self.project
+        return any(project.is_bean(k) or project.annotations(project.types[k]["annotations"]).keys() & _SET_UP
+                   for k in (key, *project.concretes(key)))
+
+    def resolvers(self) -> list[Resolver]:
+        """Those that addArgumentResolvers adds, with what supportsParameter asks for."""
+        project = self.project
+        found = []
+        for key, made in project.types.items():
+            path = project.paths[key]
+            if is_test_file(path) or not self._is_set_up(key):
+                continue
+            on = JType(key, exact=True)
+            for number in made["methods"]:
+                method = project.method(path, number)
+                if method["name"] != "addArgumentResolvers":
+                    continue
+                for node in (project.node(path, n) for n in method["uses"]):
+                    one = project.args(path, node[3][:1], on)[0] if node[0] == "c" and node[2] == "add" and node[3] else None
+                    if one is not None and one.ours and (made_by := self._resolver(one, path)):
+                        found.append(made_by)
+        return found
+
+    def _resolver(self, on: JType, home: str) -> Resolver | None:
+        project = self.project
+        types: set[str] = set()
+        marks: set[str] = set()
+        below = False
+        for target in project.look_up(on, "supportsParameter", None):
+            for node in (project.node(target.path, n) for n in project.of(target)["uses"]):
+                if node[0] != "c":
+                    continue
+                for number in [n for n in (node[1], *node[3]) if n is not None]:
+                    if (of := project.node(target.path, number))[0] != "cls":
+                        continue
+                    type_ = project.type_of(of[1], target.path, project.types[target.owner]["name"])
+                    if type_ and node[2] in ("hasParameterAnnotation", "getParameterAnnotation"):
+                        marks.add(type_.last.rpartition(":")[2])
+                    elif type_ and node[2] in ("equals", "isAssignableFrom"):
+                        types.add(type_.name)
+                        below |= node[2] == "isAssignableFrom"
+        targets = tuple(t for t in project.look_up(on, "resolveArgument", None) if project.of(t)["body"])
+        return Resolver(targets, frozenset(types), below, frozenset(marks), home) if targets and (types or marks) else None
+
+    def resolves(self, one: Resolver, handler: Target) -> bool:
+        project = self.project
+        around = project.types[handler.owner]["name"]
+        for type_, _, listed, _ in project.of(handler)["params"]:
+            made = project.type_of(type_, handler.path, around)
+            fits = not one.types or made is not None and any(
+                t.name in one.types for t in (project.lineage(made) if one.below and made.ours else [made]))
+            if fits and one.marks <= project.annotations(listed).keys():
+                return True
+        return False
 
     def _chain(self, path: str, on: JType, calls: list[tuple[int, list]], order: int | None) -> _Chain:
         """http.securityMatcher("/api/**").addFilterBefore(filter, …)"""
@@ -220,8 +288,10 @@ class Around:
                     self._add(found, one, _FILTERS, self._servlet(only), (), path)
         if "Bean" in project.annotations(method["annotations"]):
             made = project.type_of(method["returns"], path, project.types[on.name]["name"])
-            if made and made.ours and self._is_filter(made):
-                self._add(found, made, _FILTERS, (), (), path, "bean")
+            # @Bean Filter login() { return new LoginFilter(); }
+            for one in [made] if made and made.ours else project.args(path, method["results"], on):
+                if one and one.ours and self._is_filter(one):
+                    self._add(found, one, _FILTERS, (), (), path, "bean")
         yield from found
 
     def _filter(self, path: str, number: int, on: JType) -> JType | None:

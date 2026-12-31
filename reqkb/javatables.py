@@ -433,6 +433,18 @@ class JavaTables:
             if on.ours and self.project.types[on.name]["kind"] != "interface" and self.project.property(on, name):
                 return
             yield from self.with_rows(found[0], how, whole=jpa and not name.startswith(("count", "exists")))
+            if jpa and name.startswith("save"):
+                yield from ((table, MENTION) for table in self._numbered_by(found[0]))
+
+    def _numbered_by(self, key: str) -> Iterator[str]:
+        """The table that JPA takes the number of a new row from."""
+        for owner in self.project.lineage(JType(key)):
+            for one in self._properties(owner.name) if owner.ours else ():
+                given = self.project.annotations(one["annotations"]).get("TableGenerator", {})
+                if "table" in given:
+                    name = self.project.text(self.project.paths[owner.name], given["table"], owner)
+                    if name and HOLE not in name:
+                        yield _snake(name)
 
     def gives(self, on: JType, name: str) -> JType | None:
         """What such a method returns."""
@@ -556,6 +568,9 @@ class JavaTables:
                 uses += [(t, _BUILT[name]) for t, _ in tables_in(f"select 1 from {text}")]
             return uses, []
         last = inner.last if inner is not None and not inner.ours else ""
+        if last and (made := _row(inner)) and made.ours:  # JpaRepository<E, K> in a class for every E
+            if uses := list(self.ready_made(inner, name)):
+                return uses, []
         types = project.args(path, args, on)
         rows = []
         for at, type_ in enumerate(types):

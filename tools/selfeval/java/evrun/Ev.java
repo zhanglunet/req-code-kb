@@ -129,7 +129,7 @@ public final class Ev {
         Now n = now.get();
         if (n.request == null || text == null || n.busy) return;
         boolean fetched = StackWalker.getInstance().walk(s -> s.anyMatch(f -> FETCH.contains(f.getClassName())));
-        n.request.sql.add(new Sql(text.length() > 20000 ? text.substring(0, 20000) : text, fetched));
+        n.request.sql.add(new Sql(text, fetched));
     }
 
     // --- requests

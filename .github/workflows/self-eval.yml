@@ -1,6 +1,6 @@
 name: self-eval
 
-# How much reqkb finds in 19 open-source projects, compared with the branch
+# How much reqkb finds in 20 open-source projects, compared with the branch
 # the pull request goes to (docs/self-eval.md). It informs and never blocks.
 on:
   pull_request:
